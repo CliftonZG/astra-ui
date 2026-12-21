@@ -24,23 +24,58 @@ fn estimate_text_width(label: &str, font_size: f32) -> f32 {
     label.chars().count() as f32 * font_size * 0.56
 }
 
+fn split_bool_suffix(raw: &str) -> (&str, Option<bool>) {
+    if let Some(prefix) = raw.strip_suffix(":true") {
+        (prefix, Some(true))
+    } else if let Some(prefix) = raw.strip_suffix(":false") {
+        (prefix, Some(false))
+    } else {
+        match raw {
+            "true" => ("", Some(true)),
+            "false" => ("", Some(false)),
+            _ => (raw, None),
+        }
+    }
+}
+
+fn split_checkbox_state(raw: &str) -> (&str, bool, bool) {
+    if let Some(prefix) = raw.strip_suffix(":indeterminate") {
+        (prefix, false, true)
+    } else if let Some(prefix) = raw.strip_suffix(":true") {
+        (prefix, true, false)
+    } else if let Some(prefix) = raw.strip_suffix(":false") {
+        (prefix, false, false)
+    } else {
+        (raw, false, false)
+    }
+}
+
+fn parse_unit_float(raw: &str, default: f32) -> f32 {
+    raw.parse::<f32>().ok().map_or(default, |v| v.clamp(0.0, 1.0))
+}
+
 /// Computes realistic intrinsic `(width, height)` for a [`ViewNode`] from its kind, label,
 /// font size, and padding instead of hardcoded constants.
 #[must_use]
 pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let pad = node.modifiers.padding.unwrap_or(0.0).max(0.0);
-    let label = node.label.as_deref().unwrap_or("");
-    let text_w = estimate_text_width(label, font_size);
+    let raw_label = node.label.as_deref().unwrap_or("");
+    let display_label = match node.kind.as_str() {
+        "Switch" => split_bool_suffix(raw_label).0,
+        "Checkbox" => split_checkbox_state(raw_label).0,
+        _ => raw_label,
+    };
+    let text_w = estimate_text_width(display_label, font_size);
     let line_h = font_size * 1.4;
 
     let (w, h) = match node.kind.as_str() {
         "Text" => (text_w.max(24.0), line_h),
         "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
-        "Switch" => ((text_w + 56.0).max(52.0), 28.0),
-        "Checkbox" => ((text_w + 30.0).max(28.0), 24.0),
-        "Slider" => (180.0, 24.0),
-        "ProgressBar" => (180.0, 12.0),
+        "Switch" => ((text_w + 58.0).max(52.0), 28.0),
+        "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
+        "Slider" => (220.0, 24.0),
+        "ProgressBar" => (220.0, 12.0),
         "TextField" => (220.0, 38.0),
         _ => (0.0, 0.0),
     };
@@ -115,23 +150,35 @@ pub fn paint_view_node(
             });
         }
         "Switch" => {
+            let (clean_label, state_opt) = split_bool_suffix(label);
+            let on = state_opt.unwrap_or(false);
             let track = Rect::new(rect.x, rect.y + (rect.height - 22.0) * 0.5, 42.0, 22.0);
-            let active = flags.focused || flags.hovered;
             dl.push(DrawCommand::RoundedRect {
                 rect: track,
                 radius: 11.0,
-                color: if active { to_rgba(theme.accent) } else { to_rgba(theme.surface) },
+                color: if on { to_rgba(theme.accent) } else { to_rgba(theme.surface) },
             });
-            let knob = Rect::new(track.x + 22.0, track.y + 3.0, 16.0, 16.0);
+            dl.push(DrawCommand::RoundedBorder {
+                rect: track,
+                radius: 11.0,
+                width: 1.0,
+                color: if on || flags.hovered {
+                    to_rgba(theme.accent)
+                } else {
+                    with_alpha(text_col, 0.30)
+                },
+            });
+            let knob_x = if on { track.x + 23.0 } else { track.x + 3.0 };
+            let knob = Rect::new(knob_x, track.y + 3.0, 16.0, 16.0);
             dl.push(DrawCommand::RoundedRect {
                 rect: knob,
                 radius: 8.0,
                 color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
             });
-            if !label.is_empty() {
+            if !clean_label.is_empty() {
                 dl.push(DrawCommand::AlignedTextRun {
-                    rect: Rect::new(track.x + 50.0, rect.y, (rect.width - 50.0).max(0.0), rect.height),
-                    text: label.to_owned(),
+                    rect: Rect::new(track.x + 52.0, rect.y, (rect.width - 52.0).max(0.0), rect.height),
+                    text: clean_label.to_owned(),
                     font_size,
                     style: TextWeightStyle::Sans,
                     align: TextAlign::Start,
@@ -140,26 +187,41 @@ pub fn paint_view_node(
             }
         }
         "Checkbox" => {
+            let (clean_label, checked, indeterminate) = split_checkbox_state(label);
             let box_r = Rect::new(rect.x, rect.y + (rect.height - 18.0) * 0.5, 18.0, 18.0);
+            let filled = checked || indeterminate;
             dl.push(DrawCommand::RoundedRect {
                 rect: box_r,
                 radius: 4.0,
-                color: to_rgba(theme.surface),
+                color: if filled { to_rgba(theme.accent) } else { to_rgba(theme.surface) },
             });
             dl.push(DrawCommand::RoundedBorder {
                 rect: box_r,
                 radius: 4.0,
                 width: 1.0,
-                color: if flags.hovered || flags.focused {
+                color: if filled || flags.hovered || flags.focused {
                     to_rgba(theme.accent)
                 } else {
                     with_alpha(text_col, 0.35)
                 },
             });
-            if !label.is_empty() {
+            if checked {
+                dl.push(DrawCommand::Icon {
+                    rect: Rect::new(box_r.x + 2.5, box_r.y + 2.5, 13.0, 13.0),
+                    name: "check".into(),
+                    color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                });
+            } else if indeterminate {
+                dl.push(DrawCommand::RoundedRect {
+                    rect: Rect::new(box_r.x + 4.0, box_r.y + 8.0, 10.0, 2.0),
+                    radius: 1.0,
+                    color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                });
+            }
+            if !clean_label.is_empty() {
                 dl.push(DrawCommand::AlignedTextRun {
                     rect: Rect::new(box_r.x + 26.0, rect.y, (rect.width - 26.0).max(0.0), rect.height),
-                    text: label.to_owned(),
+                    text: clean_label.to_owned(),
                     font_size,
                     style: TextWeightStyle::Sans,
                     align: TextAlign::Start,
@@ -168,18 +230,44 @@ pub fn paint_view_node(
             }
         }
         "Slider" => {
-            let track = Rect::new(rect.x, rect.y + (rect.height - 4.0) * 0.5, rect.width, 4.0);
+            let value = parse_unit_float(label, 0.5);
+            let pad_x = 8.0;
+            let track_w = (rect.width - pad_x * 2.0).max(1.0);
+            let track = Rect::new(rect.x + pad_x, rect.y + (rect.height - 4.0) * 0.5, track_w, 4.0);
             dl.push(DrawCommand::RoundedRect { rect: track, radius: 2.0, color: to_rgba(theme.surface) });
-            let fill = Rect::new(track.x, track.y, track.width * 0.5, 4.0);
-            dl.push(DrawCommand::RoundedRect { rect: fill, radius: 2.0, color: to_rgba(theme.accent) });
-            let knob = Rect::new(track.x + fill.width - 8.0, rect.y + (rect.height - 16.0) * 0.5, 16.0, 16.0);
-            dl.push(DrawCommand::RoundedRect { rect: knob, radius: 8.0, color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } });
+            let fill_w = (track.width * value).max(0.0);
+            dl.push(DrawCommand::RoundedRect { rect: Rect::new(track.x, track.y, fill_w, 4.0), radius: 2.0, color: to_rgba(theme.accent) });
+            let knob_r = if flags.hovered || flags.focused { 9.0 } else { 8.0 };
+            let knob_cx = track.x + fill_w;
+            let knob_cy = rect.y + rect.height * 0.5;
+            if flags.hovered || flags.focused {
+                dl.push(DrawCommand::RoundedRect {
+                    rect: Rect::new(knob_cx - 12.0, knob_cy - 12.0, 24.0, 24.0),
+                    radius: 12.0,
+                    color: with_alpha(to_rgba(theme.accent), 0.22),
+                });
+            }
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(knob_cx - knob_r, knob_cy - knob_r, knob_r * 2.0, knob_r * 2.0),
+                radius: knob_r,
+                color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            });
+            dl.push(DrawCommand::RoundedBorder {
+                rect: Rect::new(knob_cx - knob_r, knob_cy - knob_r, knob_r * 2.0, knob_r * 2.0),
+                radius: knob_r,
+                width: 1.5,
+                color: to_rgba(theme.accent),
+            });
         }
         "ProgressBar" => {
+            let progress = parse_unit_float(label, 0.0);
             let track = Rect::new(rect.x, rect.y + (rect.height - 6.0) * 0.5, rect.width, 6.0);
             dl.push(DrawCommand::RoundedRect { rect: track, radius: 3.0, color: to_rgba(theme.surface) });
-            let fill = Rect::new(track.x, track.y, track.width * 0.65, 6.0);
-            dl.push(DrawCommand::RoundedRect { rect: fill, radius: 3.0, color: to_rgba(theme.accent) });
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(track.x, track.y, (track.width * progress).max(0.0), 6.0),
+                radius: 3.0,
+                color: to_rgba(theme.accent),
+            });
         }
         "TextField" => {
             dl.push(DrawCommand::RoundedRect { rect, radius, color: to_rgba(theme.surface) });

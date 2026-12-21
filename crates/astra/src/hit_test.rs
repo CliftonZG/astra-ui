@@ -56,6 +56,12 @@ impl HitTestTree {
         self.targets.iter().rev().find(|t| t.contains(x, y))
     }
 
+    /// Returns the hit target matching `action` (`on_click_id`).
+    #[must_use]
+    pub fn target_by_action(&self, action: &str) -> Option<&HitTarget> {
+        self.targets.iter().find(|t| t.action.as_deref() == Some(action))
+    }
+
     /// Updates hover state for `(x, y)` and returns `(previous_hovered, next_hovered)` when changed.
     pub fn update_hover(&mut self, x: f32, y: f32) -> Option<(Option<u64>, Option<u64>)> {
         let next = self.hit_test(x, y).map(|t| t.id);

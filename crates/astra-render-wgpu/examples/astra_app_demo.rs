@@ -17,6 +17,10 @@ use winit::window::{Window, WindowId};
 struct DemoState {
     count: i32,
     dark: bool,
+    live_preview: bool,
+    reduced_motion: bool,
+    slider_value: f32,
+    dragging_slider: bool,
     status: &'static str,
 }
 
@@ -37,7 +41,15 @@ impl DemoHost {
             window: None,
             backend: None,
             app: AstraApp::new(ThemeTokens::dark(), StyleSheet::default()),
-            state: DemoState { count: 0, dark: true, status: "Ready" },
+            state: DemoState {
+                count: 0,
+                dark: true,
+                live_preview: true,
+                reduced_motion: false,
+                slider_value: 0.65,
+                dragging_slider: false,
+                status: "Ready",
+            },
             size: (760.0, 520.0),
             scale: 2.0,
             cursor: (0.0, 0.0),
@@ -47,22 +59,36 @@ impl DemoHost {
 
     fn build_view(&self) -> impl View {
         let mode_label = if self.state.dark { "Switch to Light" } else { "Switch to Dark" };
+        let pct = (self.state.slider_value * 100.0).round() as u32;
         col![16.0;
             text("Astra UI — Core Spine Demo").font_size(26.0).font_weight("Bold"),
-            text(format!("Count: {}  ·  Status: {}", self.state.count, self.state.status)).font_size(16.0),
+            text(format!("Count: {}  ·  Value: {pct}%  ·  {}", self.state.count, self.state.status)).font_size(15.0),
             row![12.0;
                 button("-1").style(ButtonStyle::Secondary).on_click_id("dec"),
                 button("+1").style(ButtonStyle::Primary).on_click_id("inc"),
                 button("Reset").style(ButtonStyle::Destructive).on_click_id("reset"),
                 button(mode_label).style(ButtonStyle::Ghost).on_click_id("toggle_theme"),
             ],
-            switch("Enable live preview", true),
-            checkbox("Reduced motion", false),
-            slider(0.5, 0.0, 1.0),
-            progress_bar(0.65),
+            switch("Enable live preview", self.state.live_preview).on_click_id("toggle_preview"),
+            checkbox("Reduced motion", self.state.reduced_motion).on_click_id("toggle_motion"),
+            slider(self.state.slider_value, 0.0, 1.0).on_click_id("slider"),
+            progress_bar(self.state.slider_value),
         ]
         .padding(28.0)
         .width_fill()
+    }
+
+    fn update_slider_from_x(&mut self, x: f32) {
+        if let Some(target) = self.app.hit_targets.target_by_action("slider") {
+            let pad = 8.0;
+            let track_w = (target.rect.width - pad * 2.0).max(1.0);
+            let next = ((x - (target.rect.x + pad)) / track_w).clamp(0.0, 1.0);
+            if (next - self.state.slider_value).abs() > 0.001 {
+                self.state.slider_value = next;
+                self.state.status = "Adjusted slider";
+                self.needs_remount = true;
+            }
+        }
     }
 
     fn handle_action(&mut self, action: &str) {
@@ -77,7 +103,21 @@ impl DemoHost {
             }
             "reset" => {
                 self.state.count = 0;
+                self.state.slider_value = 0.5;
                 self.state.status = "Reset";
+            }
+            "toggle_preview" => {
+                self.state.live_preview = !self.state.live_preview;
+                self.state.status = if self.state.live_preview { "Preview ON" } else { "Preview OFF" };
+            }
+            "toggle_motion" => {
+                self.state.reduced_motion = !self.state.reduced_motion;
+                self.state.status = if self.state.reduced_motion { "Reduced motion ON" } else { "Reduced motion OFF" };
+            }
+            "slider" => {
+                self.state.dragging_slider = true;
+                self.update_slider_from_x(self.cursor.0);
+                return;
             }
             "toggle_theme" => {
                 self.state.dark = !self.state.dark;
@@ -152,6 +192,13 @@ impl ApplicationHandler for DemoHost {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as f32 / self.scale as f32, position.y as f32 / self.scale as f32);
+                if self.state.dragging_slider {
+                    self.update_slider_from_x(self.cursor.0);
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
+                    return;
+                }
                 let prev = self.app.hit_targets.hovered_id();
                 let next = self.app.pointer_move(self.cursor.0, self.cursor.1);
                 if prev != next {
@@ -159,6 +206,9 @@ impl ApplicationHandler for DemoHost {
                         w.request_redraw();
                     }
                 }
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
+                self.state.dragging_slider = false;
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 if let Some(action) = self.app.pointer_click(self.cursor.0, self.cursor.1) {
