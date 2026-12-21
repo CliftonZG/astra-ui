@@ -14,6 +14,14 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod inspector;
+pub mod overlays;
+pub mod profiler;
+
+pub use inspector::{InspectedNode, InspectorRect, InspectorSnapshot};
+pub use overlays::{DebugOverlays, OverlayKind};
+pub use profiler::{FrameBudget, FrameSample, RefreshTarget};
+
 /// Reason a widget or render node was invalidated during a frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InvalidationReason {

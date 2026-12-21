@@ -1,0 +1,12 @@
+[package]
+name = "astra-animation"
+version = "0.1.0"
+edition = "2021"
+description = "Physics springs, cubic bezier easing, tweens, and idle-aware animation clock for Astra UI."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

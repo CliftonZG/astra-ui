@@ -18,6 +18,7 @@
 //! assert!(frame.layouts_recomputed > 0);
 //! ```
 
+pub use astra_animation as animation;
 pub use astra_devtools as devtools;
 pub use astra_macros::component;
 pub use astra_platform as platform;
@@ -36,13 +37,23 @@ use astra_widgets::{View, ViewNode, WidgetTree};
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
     pub use crate::{component, AstraApp};
+    pub use astra_animation::{
+        Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
+        SpringSpec, SpringState, TweenSpec,
+    };
     pub use astra_reactive::{
         batch, transaction, untracked, Effect, Memo, ReactiveRuntime, Signal, State, Store,
     };
+    pub use astra_render::{BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId};
     pub use astra_style_layout::{
-        Alignment, Color, Constraints, FontWeight, Length, Style, StyleSheet, ThemeTokens,
+        Alignment, Color, Constraints, FontWeight, Length, Overflow, Style, StyleSheet,
+        TextOverflow, TextWrap, ThemeTokens,
     };
-    pub use astra_widgets::{Button, ButtonStyle, HStack, Text, VStack, View, VirtualListModel, ZStack};
+    pub use astra_widgets::{
+        Badge, Button, ButtonStyle, Checkbox, Chip, Dialog, DropdownSelect, HStack, ProgressBar,
+        RadioGroup, Scaffold, SegmentedControl, Slider, SnackbarHost, Switch, TabRow, Text,
+        VStack, View, VirtualListModel, ZStack,
+    };
 }
 
 /// Top-level coordinator driving Astra's incremental 7-stage frame pipeline.

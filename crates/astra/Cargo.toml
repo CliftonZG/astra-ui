@@ -6,6 +6,7 @@ description = "Astra UI facade coordinating reactive state, incremental style/la
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+astra-animation = { path = "../astra-animation" }
 astra-macros = { path = "../astra-macros" }
 astra-devtools = { path = "../astra-devtools" }
 astra-reactive = { path = "../../submodules/astra-reactive" }
