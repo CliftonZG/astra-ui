@@ -107,10 +107,54 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (f32, f32, f32) {
     (r + m, g + m, b + m)
 }
 
+struct FpsWindow {
+    samples: VecDeque<f32>,
+    last_frame: Option<Instant>,
+}
+
+impl FpsWindow {
+    fn new() -> Self {
+        Self { samples: VecDeque::with_capacity(120), last_frame: None }
+    }
+
+    fn record_frame(&mut self, now: Instant) {
+        if let Some(prev) = self.last_frame {
+            let dt = now.duration_since(prev).as_secs_f32();
+            if dt > 0.0005 && dt < 0.25 {
+                if self.samples.len() >= 120 {
+                    self.samples.pop_front();
+                }
+                self.samples.push_back(1.0 / dt);
+            }
+        }
+        self.last_frame = Some(now);
+    }
+
+    /// Returns `(min, max, avg, median)` FPS over the rolling active-scroll window.
+    fn summary(&self) -> (f32, f32, f32, f32) {
+        if self.samples.is_empty() {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+        let mut sorted: Vec<f32> = self.samples.iter().copied().collect();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let min = sorted[0];
+        let max = sorted[sorted.len() - 1];
+        let avg = sorted.iter().sum::<f32>() / sorted.len() as f32;
+        let mid = sorted.len() / 2;
+        let median = if sorted.len().is_multiple_of(2) {
+            (sorted[mid - 1] + sorted[mid]) * 0.5
+        } else {
+            sorted[mid]
+        };
+        (min, max, avg, median)
+    }
+}
+
 struct GalleryApp {
     window: Option<Arc<Window>>,
     backend: Option<WgpuBackend>,
     cache: LruTextureCache,
+    fps: FpsWindow,
     mode: LayoutMode,
     size: (f32, f32),
     scale: f64,
@@ -126,6 +170,7 @@ impl GalleryApp {
             window: None,
             backend: None,
             cache: LruTextureCache::new(),
+            fps: FpsWindow::new(),
             mode: LayoutMode::Grid,
             size: (1180.0, 760.0),
             scale: 2.0,
@@ -153,6 +198,8 @@ impl GalleryApp {
 
     fn render(&mut self) {
         let t0 = Instant::now();
+        self.fps.record_frame(t0);
+        let (fps_min, fps_max, fps_avg, fps_med) = self.fps.summary();
         let (w, h) = self.size;
         let max_s = self.max_scroll();
         self.scroll = self.scroll.clamp(0.0, max_s);
@@ -262,17 +309,16 @@ impl GalleryApp {
             0.0
         };
         let hud = format!(
-            "{TOTAL_ITEMS} thumbs  ·  Vis: {visible_count} (#{first_visible})  ·  LRU: {}/{MAX_GPU_TEXTURES} ({vram_mb:.1}MB)  ·  Full: {}  DmgHits: {}  Dmg: {dmg_pct:.1}% ({})  ·  {:.2}ms",
+            "{TOTAL_ITEMS} · Vis {visible_count} (#{first_visible}) · LRU {}/{MAX_GPU_TEXTURES} ({vram_mb:.1}MB) · Full {} DmgHits {} ({dmg_pct:.0}%) · Frame {:.2}ms · FPS avg {fps_avg:.0} med {fps_med:.0} min {fps_min:.0} max {fps_max:.0}",
             self.cache.len(),
             st.full_backdrop_renders,
             st.backdrop_cache_hits,
-            st.last_path,
             self.last_frame_ms,
         );
         dl.push(DrawCommand::AlignedTextRun {
-            rect: Rect::new(PAD, 0.0, (w - 200.0).max(120.0), HEADER_H),
+            rect: Rect::new(PAD, 0.0, (w - 160.0).max(120.0), HEADER_H),
             text: hud,
-            font_size: 12.5,
+            font_size: 11.5,
             style: TextWeightStyle::SansMedium,
             align: TextAlign::Start,
             color: text_hi,
