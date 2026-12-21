@@ -1,0 +1,20 @@
+[package]
+name = "astra-render-wgpu"
+version = "0.1.0"
+edition = "2021"
+description = "Hardware-accelerated wgpu backend for Astra UI retained display lists (Metal/Vulkan/DX12/WebGPU)."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+astra-render = { path = "../../submodules/astra-render" }
+wgpu = "24"
+winit = "0.30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+astra = { path = "../astra" }
+astra-devtools = { path = "../astra-devtools" }
+astra-reactive = { path = "../../submodules/astra-reactive" }
+astra-style-layout = { path = "../../submodules/astra-style-layout" }
+astra-widgets = { path = "../../submodules/astra-widgets" }
