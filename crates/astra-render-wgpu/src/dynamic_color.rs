@@ -159,7 +159,97 @@ fn read_android_snapshot() -> Option<SystemThemeSnapshot> {
     })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "macos")]
+fn read_platform_snapshot() -> SystemThemeSnapshot {
+    use astra_platform::DynamicColorSource;
+    use std::ffi::{c_char, c_void, CStr};
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    let mut dark_mode = true;
+    let mut dynamic_color = DynamicColorSource::None;
+
+    unsafe {
+        let msg0: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let msg1: extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let msg_rgba: extern "C" fn(
+            *mut c_void,
+            *mut c_void,
+            *mut f64,
+            *mut f64,
+            *mut f64,
+            *mut f64,
+        ) = std::mem::transmute(objc_msgSend as *const c_void);
+        let msg_utf8: extern "C" fn(*mut c_void, *mut c_void) -> *const c_char =
+            std::mem::transmute(objc_msgSend as *const c_void);
+
+        // Read macOS live accent color in sRGB via NSColor.controlAccentColor.
+        let ns_color = objc_getClass(c"NSColor".as_ptr());
+        let ns_color_space = objc_getClass(c"NSColorSpace".as_ptr());
+        if !ns_color.is_null() && !ns_color_space.is_null() {
+            let accent = msg0(ns_color, sel_registerName(c"controlAccentColor".as_ptr()));
+            let srgb = msg0(ns_color_space, sel_registerName(c"sRGBColorSpace".as_ptr()));
+            if !accent.is_null() && !srgb.is_null() {
+                let converted = msg1(
+                    accent,
+                    sel_registerName(c"colorUsingColorSpace:".as_ptr()),
+                    srgb,
+                );
+                if !converted.is_null() {
+                    let (mut r, mut g, mut b, mut a) = (0.0_f64, 0.0_f64, 0.0_f64, 1.0_f64);
+                    msg_rgba(
+                        converted,
+                        sel_registerName(c"getRed:green:blue:alpha:".as_ptr()),
+                        &mut r,
+                        &mut g,
+                        &mut b,
+                        &mut a,
+                    );
+                    dynamic_color = DynamicColorSource::SeedColor([
+                        (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+                    ]);
+                }
+            }
+        }
+
+        // Read live appearance only if NSApp is initialized.
+        let ns_app_cls = objc_getClass(c"NSApplication".as_ptr());
+        if !ns_app_cls.is_null() {
+            let app = msg0(ns_app_cls, sel_registerName(c"sharedApplication".as_ptr()));
+            if !app.is_null() {
+                let appearance = msg0(app, sel_registerName(c"effectiveAppearance".as_ptr()));
+                if !appearance.is_null() {
+                    let name = msg0(appearance, sel_registerName(c"name".as_ptr()));
+                    if !name.is_null() {
+                        let ptr = msg_utf8(name, sel_registerName(c"UTF8String".as_ptr()));
+                        if !ptr.is_null() {
+                            if let Ok(s) = CStr::from_ptr(ptr).to_str() {
+                                dark_mode = s.contains("Dark");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SystemThemeSnapshot {
+        dark_mode,
+        contrast_level: 0.0,
+        dynamic_color,
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 fn read_platform_snapshot() -> SystemThemeSnapshot {
     SystemThemeSnapshot::default()
 }
