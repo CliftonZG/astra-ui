@@ -139,10 +139,21 @@ struct ManagedApp<B> {
     scale_factor: f64,
     cursor: (f32, f32),
     hits: Vec<HitTarget>,
+    occluded: bool,
 }
 
 impl<V: View, B: FnMut(&mut ActionContext) -> V> ManagedApp<B> {
+    fn is_window_idle(&self) -> bool {
+        self.occluded
+            || self.size.0 <= 0.0
+            || self.size.1 <= 0.0
+            || self.window.as_ref().and_then(|w| w.is_minimized()).unwrap_or(false)
+    }
+
     fn render_now(&mut self) {
+        if self.is_window_idle() {
+            return;
+        }
         let Some(ref mut backend) = self.backend else { return };
         let (w, h) = self.size;
         let pal = RunnerPalette::for_mode(self.config.dark_mode);
@@ -190,7 +201,19 @@ impl<V: View, B: FnMut(&mut ActionContext) -> V> ApplicationHandler for ManagedA
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Occluded(occ) => {
+                self.occluded = occ;
+                if !occ {
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
+                }
+            }
             WindowEvent::Resized(sz) => {
+                if sz.width == 0 || sz.height == 0 {
+                    self.size = (0.0, 0.0);
+                    return;
+                }
                 if let Some(ref mut b) = self.backend {
                     b.on_resize(sz.width, sz.height);
                 }
@@ -229,7 +252,7 @@ impl<V: View, B: FnMut(&mut ActionContext) -> V> ApplicationHandler for ManagedA
                     }
                 }
             }
-            WindowEvent::RedrawRequested => self.render_now(),
+            WindowEvent::RedrawRequested if !self.is_window_idle() => self.render_now(),
             _ => {}
         }
     }
@@ -361,6 +384,7 @@ pub fn run_app<V: View>(config: AppConfig, build: impl FnMut(&mut ActionContext)
         scale_factor: 2.0,
         cursor: (0.0, 0.0),
         hits: Vec::new(),
+        occluded: false,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
