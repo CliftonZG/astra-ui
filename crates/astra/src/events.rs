@@ -4,9 +4,27 @@
 //! `Enter`/`Space` activation, global [`astra_widgets::ShortcutRegistry`] bindings, and
 //! focused `TextField` editing through one backend-agnostic [`AstraApp::dispatch_event`] API.
 
-use crate::text_input::TextInputEvent;
+use crate::text_input::{byte_index_at_x, TextInputEvent};
 use crate::AstraApp;
+use astra_platform::ClipboardPort;
+use astra_text::FontStyle;
 use astra_widgets::ScrollPhase;
+
+/// In-memory [`ClipboardPort`] fallback used by default and in headless tests.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryClipboard {
+    content: Option<String>,
+}
+
+impl ClipboardPort for MemoryClipboard {
+    fn read_text(&self) -> Option<String> {
+        self.content.clone()
+    }
+
+    fn write_text(&mut self, text: &str) {
+        self.content = Some(text.to_owned());
+    }
+}
 
 /// Platform-independent modifier flags (`primary` = `Cmd` on macOS, `Ctrl` elsewhere).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,6 +39,8 @@ pub struct KeyMods {
 pub enum UiEvent {
     PointerMove { x: f32, y: f32 },
     PointerDown { x: f32, y: f32 },
+    PointerMultiClick { x: f32, y: f32, count: u8 },
+    PointerUp,
     Scroll { x: f32, y: f32, dx: f32, dy: f32, phase: ScrollPhase },
     KeyDown { key: String, mods: KeyMods },
     Text(TextInputEvent),
@@ -43,6 +63,10 @@ impl AstraApp {
     pub fn dispatch_event(&mut self, event: UiEvent) -> EventOutcome {
         match event {
             UiEvent::PointerMove { x, y } => {
+                if let Some(drag_id) = self.dragging_text_id {
+                    let changed = self.drag_select_text(drag_id, x);
+                    return EventOutcome { action: None, needs_redraw: changed, handled: true };
+                }
                 let prev = self.hit_targets.hovered_id();
                 let next = self.pointer_move(x, y);
                 let changed = prev != next;
@@ -51,13 +75,37 @@ impl AstraApp {
             UiEvent::PointerDown { x, y } => {
                 let prev_focus = self.hit_targets.focused_id();
                 let action = self.pointer_click(x, y);
+                self.dragging_text_id = self.hit_targets.focused_id().filter(|&id| self.is_text_field_node(id));
                 let focus_changed = self.hit_targets.focused_id() != prev_focus;
-                let handled = action.is_some() || focus_changed;
+                let handled = action.is_some() || focus_changed || self.dragging_text_id.is_some();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
                     handled,
                 }
+            }
+            UiEvent::PointerMultiClick { x, y, count } => {
+                let action = self.pointer_click(x, y);
+                self.dragging_text_id = None;
+                let mut selected = false;
+                if let Some(fid) = self.hit_targets.focused_id().filter(|&id| self.is_text_field_node(id)) {
+                    let state = self.text_states.entry(fid).or_default();
+                    if count == 2 {
+                        state.select_word_at_cursor();
+                        selected = true;
+                    } else if count >= 3 {
+                        state.select_line_at_cursor();
+                        selected = true;
+                    }
+                    if selected {
+                        self.render.mark_paint_dirty(fid);
+                    }
+                }
+                EventOutcome { action, needs_redraw: true, handled: selected || action_or_focus(self) }
+            }
+            UiEvent::PointerUp => {
+                let was_dragging = self.dragging_text_id.take().is_some();
+                EventOutcome { action: None, needs_redraw: false, handled: was_dragging }
             }
             UiEvent::Scroll { x, y, dx, dy, phase } => {
                 let changed = self.handle_scroll(x, y, dx, dy, phase);
@@ -99,6 +147,11 @@ impl AstraApp {
 
         if let Some(fid) = self.hit_targets.focused_id() {
             if self.is_text_field_node(fid) {
+                if mods.primary {
+                    if let Some(outcome) = self.handle_text_clipboard_key(fid, key) {
+                        return outcome;
+                    }
+                }
                 if let Some(text_ev) = map_key_to_text_event(key, mods) {
                     let changed = self.handle_text_event(text_ev);
                     return EventOutcome { action: None, needs_redraw: changed, handled: true };
@@ -114,6 +167,51 @@ impl AstraApp {
         EventOutcome::default()
     }
 
+    fn drag_select_text(&mut self, id: u64, x: f32) -> bool {
+        let (Some(node), Some(lr)) = (self.nodes.get(&id), self.layout.rect(id)) else {
+            return false;
+        };
+        let fs = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
+        let state = self.text_states.entry(id).or_default();
+        let next = byte_index_at_x(&state.text, x - (lr.x + 10.0), fs, FontStyle::Sans, &mut self.text_engine);
+        if next == state.cursor && state.selection_anchor.is_some() {
+            return false;
+        }
+        if state.selection_anchor.is_none() {
+            state.selection_anchor = Some(state.cursor);
+        }
+        state.cursor = next;
+        self.render.mark_paint_dirty(id);
+        true
+    }
+
+    fn handle_text_clipboard_key(&mut self, fid: u64, key: &str) -> Option<EventOutcome> {
+        if key.eq_ignore_ascii_case("c") {
+            let copied = self.text_states.get(&fid).and_then(|s| s.selected_text().map(str::to_owned));
+            if let Some(text) = copied {
+                self.clipboard.write_text(&text);
+            }
+            return Some(EventOutcome { action: None, needs_redraw: false, handled: true });
+        }
+        if key.eq_ignore_ascii_case("x") {
+            let cut = self.text_states.get_mut(&fid).and_then(|s| s.cut_selection());
+            if let Some(text) = cut {
+                self.clipboard.write_text(&text);
+                self.render.mark_paint_dirty(fid);
+                return Some(EventOutcome { action: None, needs_redraw: true, handled: true });
+            }
+            return Some(EventOutcome { action: None, needs_redraw: false, handled: true });
+        }
+        if key.eq_ignore_ascii_case("v") {
+            if let Some(pasted) = self.clipboard.read_text() {
+                let changed = self.handle_text_event(TextInputEvent::Insert(pasted));
+                return Some(EventOutcome { action: None, needs_redraw: changed, handled: true });
+            }
+            return Some(EventOutcome { action: None, needs_redraw: false, handled: true });
+        }
+        None
+    }
+
     fn mark_focus_change_dirty(&mut self, prev: Option<u64>, next: Option<u64>) {
         if let Some(id) = prev {
             self.render.mark_paint_dirty(id);
@@ -126,6 +224,10 @@ impl AstraApp {
     fn is_text_field_node(&self, id: u64) -> bool {
         self.nodes.get(&id).is_some_and(|n| n.kind == "TextField")
     }
+}
+
+fn action_or_focus(app: &AstraApp) -> bool {
+    app.hit_targets.focused_id().is_some()
 }
 
 fn map_key_to_text_event(key: &str, mods: KeyMods) -> Option<TextInputEvent> {

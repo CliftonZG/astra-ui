@@ -247,3 +247,36 @@ fn spacer_icon_dot_and_color_modifiers_compose_declaratively() {
     assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::Hairline { .. })));
     assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::Icon { name, .. } if name == "git_branch")));
 }
+
+#[test]
+fn text_field_drag_select_multi_click_and_clipboard_work() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let view = col![12.0; TextField { placeholder: "Edit...".into() }].padding(16.0);
+    app.mount_and_render(view, constraints);
+
+    let tf_r = app.layout.rect(2).unwrap();
+    let mid_y = tf_r.y + tf_r.height * 0.5;
+    app.dispatch_event(UiEvent::PointerDown { x: tf_r.x + 12.0, y: mid_y });
+    app.dispatch_event(UiEvent::PointerUp);
+    assert!(app.handle_text_event(TextInputEvent::Insert("hello world".into())));
+
+    // Double-click near right half selects "world".
+    app.dispatch_event(UiEvent::PointerMultiClick { x: tf_r.x + 90.0, y: mid_y, count: 2 });
+    assert_eq!(app.text_states[&2].selected_text(), Some("world"));
+
+    // Cmd+C copies, Cmd+X cuts, Cmd+V pastes back.
+    let cmd = KeyMods { primary: true, shift: false, alt: false };
+    app.dispatch_event(UiEvent::KeyDown { key: "c".into(), mods: cmd });
+    assert_eq!(app.clipboard.read_text().as_deref(), Some("world"));
+    app.dispatch_event(UiEvent::KeyDown { key: "x".into(), mods: cmd });
+    assert_eq!(app.text_field_value(2), Some("hello "));
+    app.dispatch_event(UiEvent::KeyDown { key: "v".into(), mods: cmd });
+    assert_eq!(app.text_field_value(2), Some("hello world"));
+
+    // Drag selection from left edge to far right selects the full buffer.
+    app.dispatch_event(UiEvent::PointerDown { x: tf_r.x + 10.0, y: mid_y });
+    app.dispatch_event(UiEvent::PointerMove { x: tf_r.x + 240.0, y: mid_y });
+    app.dispatch_event(UiEvent::PointerUp);
+    assert_eq!(app.text_states[&2].selected_text(), Some("hello world"));
+}
