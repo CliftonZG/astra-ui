@@ -20,6 +20,7 @@
 
 pub mod events;
 pub mod hit_test;
+pub mod measure;
 pub mod painter;
 pub mod reconcile;
 pub mod scroll;
@@ -46,7 +47,8 @@ use astra_style_layout::{
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
-use painter::{measure_view_node_with_engine, paint_view_node, PaintContext, PaintFlags};
+use measure::measure_view_node_with_engine;
+use painter::{paint_view_node, PaintContext, PaintFlags};
 use reconcile::{
     build_style, collect_nodes, diff_same_topology, semantics_role_for, PrebuiltView,
     ReconcileStats,
