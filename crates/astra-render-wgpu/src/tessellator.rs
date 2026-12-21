@@ -63,6 +63,17 @@ pub struct DrawBatch {
     pub vertices: Vec<Vertex>,
 }
 
+/// Painter-ordered output of [`tessellate_display_list_with_effects`].
+#[derive(Debug, Clone, Default)]
+pub struct TessellatedLayer {
+    /// UI commands emitted *before* any glass surface (e.g., drop shadows underneath glass).
+    pub pre_glass: Vec<DrawBatch>,
+    /// Frosted / Liquid Glass backdrop surfaces.
+    pub glass: Vec<GlassBatch>,
+    /// UI commands emitted *after* glass surfaces (crisp text, inputs, borders on top of glass).
+    pub post_glass: Vec<DrawBatch>,
+}
+
 /// Tessellates a [`DisplayList`] into clip-grouped SDF & Swash glyph-atlas draw batches
 /// (defaulting to [`EffectQuality::Balanced`]).
 pub fn tessellate_display_list(
@@ -73,7 +84,7 @@ pub fn tessellate_display_list(
     text_engine: &mut TextEngine,
     text_style: FontStyle,
 ) -> Vec<DrawBatch> {
-    tessellate_display_list_with_effects(
+    let mut layer = tessellate_display_list_with_effects(
         list,
         surface_w,
         surface_h,
@@ -81,11 +92,12 @@ pub fn tessellate_display_list(
         text_engine,
         text_style,
         EffectQuality::Balanced,
-    )
-    .0
+    );
+    layer.pre_glass.extend(layer.post_glass);
+    layer.pre_glass
 }
 
-/// Tessellates a [`DisplayList`] into UI SDF/glyph batches AND separate glass backdrop batches.
+/// Tessellates a [`DisplayList`] into painter-ordered `pre_glass` / `glass` / `post_glass` batches.
 pub fn tessellate_display_list_with_effects(
     list: &DisplayList,
     surface_w: f32,
@@ -94,16 +106,21 @@ pub fn tessellate_display_list_with_effects(
     text_engine: &mut TextEngine,
     text_style: FontStyle,
     effect_quality: EffectQuality,
-) -> (Vec<DrawBatch>, Vec<GlassBatch>) {
+) -> TessellatedLayer {
     let w = surface_w.max(1.0);
     let h = surface_h.max(1.0);
     let dpi = scale_factor.clamp(1.0, 4.0);
     let mut clip_stack: Vec<Rect> = Vec::new();
     let mut opacity_stack: Vec<f32> = vec![1.0];
-    let mut batches: Vec<DrawBatch> = vec![DrawBatch {
+    let mut pre_batches: Vec<DrawBatch> = vec![DrawBatch {
+        clip: None,
+        vertices: Vec::new(),
+    }];
+    let mut post_batches: Vec<DrawBatch> = vec![DrawBatch {
         clip: None,
         vertices: Vec::with_capacity(list.len() * 6),
     }];
+    let mut seen_glass = false;
     let mut glass_batches: Vec<GlassBatch> = vec![GlassBatch {
         clip: None,
         vertices: Vec::new(),
@@ -111,6 +128,7 @@ pub fn tessellate_display_list_with_effects(
 
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
+        let batches = if seen_glass { &mut post_batches } else { &mut pre_batches };
         match cmd {
             DrawCommand::FillRect { rect, color } => {
                 push_sdf_quad(
@@ -210,7 +228,11 @@ pub fn tessellate_display_list_with_effects(
                     None => *rect,
                 };
                 clip_stack.push(next_clip);
-                batches.push(DrawBatch {
+                pre_batches.push(DrawBatch {
+                    clip: Some(next_clip),
+                    vertices: Vec::new(),
+                });
+                post_batches.push(DrawBatch {
                     clip: Some(next_clip),
                     vertices: Vec::new(),
                 });
@@ -222,7 +244,11 @@ pub fn tessellate_display_list_with_effects(
             DrawCommand::PopClip => {
                 clip_stack.pop();
                 let next = clip_stack.last().copied();
-                batches.push(DrawBatch {
+                pre_batches.push(DrawBatch {
+                    clip: next,
+                    vertices: Vec::new(),
+                });
+                post_batches.push(DrawBatch {
                     clip: next,
                     vertices: Vec::new(),
                 });
@@ -284,6 +310,7 @@ pub fn tessellate_display_list_with_effects(
                         rim_light,
                         ..
                     } => {
+                        seen_glass = true;
                         push_glass_quad(
                             &mut glass_batches.last_mut().expect("glass").vertices,
                             *rect,
@@ -303,6 +330,7 @@ pub fn tessellate_display_list_with_effects(
                         saturation,
                         ..
                     } => {
+                        seen_glass = true;
                         push_glass_quad(
                             &mut glass_batches.last_mut().expect("glass").vertices,
                             *rect,
@@ -339,9 +367,23 @@ pub fn tessellate_display_list_with_effects(
         }
     }
 
-    batches.retain(|b| !b.vertices.is_empty());
+    pre_batches.retain(|b| !b.vertices.is_empty());
+    post_batches.retain(|b| !b.vertices.is_empty());
     glass_batches.retain(|b| !b.vertices.is_empty());
-    (batches, glass_batches)
+    if !seen_glass {
+        // No glass in this layer: keep everything in post_glass for zero extra passes.
+        pre_batches.extend(post_batches);
+        return TessellatedLayer {
+            pre_glass: Vec::new(),
+            glass: Vec::new(),
+            post_glass: pre_batches,
+        };
+    }
+    TessellatedLayer {
+        pre_glass: pre_batches,
+        glass: glass_batches,
+        post_glass: post_batches,
+    }
 }
 
 fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {

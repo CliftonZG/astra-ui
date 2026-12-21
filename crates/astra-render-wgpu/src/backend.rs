@@ -27,12 +27,14 @@ pub struct WgpuBackend {
     glass: GlassPipeline,
     effect_quality: EffectQuality,
     backdrop_vbuf: ReusableVertexBuffer,
+    overlay_pre_vbuf: ReusableVertexBuffer,
     overlay_vbuf: ReusableVertexBuffer,
     blit_vbuf: wgpu::Buffer,
     text_engine: TextEngine,
     scale_factor: f32,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
+    overlay_pre_batches: Vec<DrawBatch>,
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
     pub stats: GpuFrameStats,
@@ -252,6 +254,7 @@ impl WgpuBackend {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let backdrop_vbuf = ReusableVertexBuffer::new(&device, "astra-backdrop-vbuf", 4096);
+        let overlay_pre_vbuf = ReusableVertexBuffer::new(&device, "astra-overlay-pre-vbuf", 128);
         let overlay_vbuf = ReusableVertexBuffer::new(&device, "astra-overlay-vbuf", 256);
 
         Ok(Self {
@@ -269,6 +272,7 @@ impl WgpuBackend {
             glass,
             effect_quality: EffectQuality::Ultra,
             backdrop_vbuf,
+            overlay_pre_vbuf,
             overlay_vbuf,
             blit_vbuf,
             text_engine: TextEngine::new(),
@@ -280,6 +284,7 @@ impl WgpuBackend {
                 a: 1.0,
             },
             backdrop_batches: Vec::new(),
+            overlay_pre_batches: Vec::new(),
             overlay_batches: Vec::new(),
             overlay_glass_batches: Vec::new(),
             stats: GpuFrameStats {
@@ -324,6 +329,7 @@ impl WgpuBackend {
     }
 
     pub fn begin_overlay(&mut self) {
+        self.overlay_pre_batches.clear();
         self.overlay_batches.clear();
         self.overlay_glass_batches.clear();
     }
@@ -335,7 +341,7 @@ impl WgpuBackend {
         logical_h: f32,
         style: FontStyle,
     ) {
-        let (batches, _) = tessellate_display_list_with_effects(
+        let layer = tessellate_display_list_with_effects(
             list,
             logical_w,
             logical_h,
@@ -344,7 +350,8 @@ impl WgpuBackend {
             style,
             self.effect_quality,
         );
-        self.backdrop_batches.extend(batches);
+        self.backdrop_batches.extend(layer.pre_glass);
+        self.backdrop_batches.extend(layer.post_glass);
     }
 
     pub fn submit_overlay_styled(
@@ -354,7 +361,7 @@ impl WgpuBackend {
         logical_h: f32,
         style: FontStyle,
     ) {
-        let (batches, glass_batches) = tessellate_display_list_with_effects(
+        let layer = tessellate_display_list_with_effects(
             list,
             logical_w,
             logical_h,
@@ -363,8 +370,9 @@ impl WgpuBackend {
             style,
             self.effect_quality,
         );
-        self.overlay_batches.extend(batches);
-        self.overlay_glass_batches.extend(glass_batches);
+        self.overlay_pre_batches.extend(layer.pre_glass);
+        self.overlay_glass_batches.extend(layer.glass);
+        self.overlay_batches.extend(layer.post_glass);
     }
 
     /// Backwards-compatible helper submitting directly into the backdrop layer.
@@ -376,10 +384,12 @@ impl WgpuBackend {
     pub fn present_full_backdrop(&mut self) {
         self.upload_atlas_if_dirty();
         let (bd_verts, bd_ranges) = flatten_batches(&self.backdrop_batches);
+        let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
         self.backdrop_vbuf.upload(&self.device, &self.queue, &bd_verts);
+        self.overlay_pre_vbuf.upload(&self.device, &self.queue, &pre_verts);
         self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
-        self.last_quad_count = (bd_verts.len() + ov_verts.len()) / 6;
+        self.last_quad_count = (bd_verts.len() + pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
@@ -425,7 +435,23 @@ impl WgpuBackend {
             },
         );
 
-        // 3. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
+        // 3. Draw pre-glass overlay UI (e.g., soft shadows underneath glass cards).
+        if !pre_verts.is_empty() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-overlay-pre-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.composed_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            self.draw_ranges(&mut pass, self.overlay_pre_vbuf.buffer(), &pre_ranges);
+        }
+
+        // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
         if !self.overlay_glass_batches.is_empty() {
             self.glass.rebuild_blur_if_needed(
                 &self.device,
@@ -493,9 +519,11 @@ impl WgpuBackend {
         }
 
         self.upload_atlas_if_dirty();
+        let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
+        self.overlay_pre_vbuf.upload(&self.device, &self.queue, &pre_verts);
         self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
-        self.last_quad_count = ov_verts.len() / 6;
+        self.last_quad_count = (pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
@@ -528,7 +556,38 @@ impl WgpuBackend {
             );
         }
 
-        // 2. Draw any frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
+        // 2a. Draw pre-glass overlay UI (shadows underneath glass), strictly scissored.
+        if !pre_verts.is_empty() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-partial-overlay-pre-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.composed_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.atlas_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.overlay_pre_vbuf.buffer().slice(..));
+            for &dmg in damage_rects {
+                for &(batch_clip, start, count) in &pre_ranges {
+                    if count == 0 { continue; }
+                    let effective = match batch_clip {
+                        Some(clip) => match dmg.intersect(clip) { Some(r) => r, None => continue },
+                        None => dmg,
+                    };
+                    if let Some((sx, sy, sw, sh)) = self.clamp_scissor(effective) {
+                        pass.set_scissor_rect(sx, sy, sw, sh);
+                        pass.draw(start..start + count, 0..1);
+                    }
+                }
+            }
+        }
+
+        // 2b. Draw any frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
         if !self.overlay_glass_batches.is_empty() {
             self.glass.rebuild_blur_if_needed(
                 &self.device,

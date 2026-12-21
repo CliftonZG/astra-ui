@@ -112,12 +112,15 @@ fn fs_main(in: GlassOutput) -> @location(0) vec4<f32> {
     let vibrant = apply_saturation(bg, saturation);
     let tinted = mix(vibrant, in.tint.rgb, clamp(in.tint.a, 0.0, 1.0));
 
-    // Directional Fresnel specular highlight strictly along the curved rim + crisp 1.5px inner edge.
+    // Directional Fresnel specular highlight strictly along the curved rim + crisp 1.5px edge.
     let light_dir = normalize(vec2<f32>(-0.55, -0.83));
     let fresnel = pow(rim_t, 3.0);
     let spec = clamp(dot(n, light_dir) * 0.5 + 0.5, 0.0, 1.0);
     let edge_line = smoothstep(-1.5, 0.0, d) * mask;
-    let highlight = (fresnel * spec * 0.28 + edge_line * (0.20 + spec * 0.35)) * rim_light;
+    let bg_luma = dot(tinted, vec3<f32>(0.2126, 0.7152, 0.0722));
+    // In Light Mode (bright surfaces), add a delicate dark hairline along the lower-right rim for crisp separation.
+    let light_mode_hairline = select(0.0, -0.09 * edge_line * (1.0 - spec * 0.65), bg_luma > 0.55);
+    let highlight = (fresnel * spec * 0.28 + edge_line * (0.18 + spec * 0.38)) * rim_light + light_mode_hairline;
 
     let dither = (hash12(in.clip_pos.xy) - 0.5) * (1.0 / 255.0);
     let final_rgb = clamp(tinted + vec3<f32>(highlight + dither), vec3<f32>(0.0), vec3<f32>(1.0));

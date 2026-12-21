@@ -319,11 +319,16 @@ impl StudioApp {
                     let mw = 520.0;
                     let mx = (w - mw) * 0.5;
                     let mr = Rect::new(mx, 86.0, mw, 360.0);
-                    dl.push(DrawCommand::Shadow { rect: mr, radius: 14.0, blur: 12.0, color: rgba(0.0, 0.0, 0.0, 0.42) });
+                    let shadow_col = if dark {
+                        rgba(0.0, 0.0, 0.0, 0.42)
+                    } else {
+                        rgba(0.05, 0.08, 0.14, 0.16)
+                    };
+                    dl.push(DrawCommand::Shadow { rect: mr, radius: 14.0, blur: 14.0, color: shadow_col });
                     let glass_tint = if dark {
                         rgba(0.09, 0.105, 0.135, 0.46)
                     } else {
-                        rgba(0.95, 0.96, 0.985, 0.52)
+                        rgba(0.99, 0.995, 1.0, 0.62)
                     };
                     dl.push(DrawCommand::BackdropSurface {
                         rect: mr,
@@ -340,7 +345,12 @@ impl StudioApp {
                         policy: EffectPolicy::FollowGlobal,
                     });
                     let inp = Rect::new(mx + 12.0, 98.0, mw - 24.0, 32.0);
-                    dl.push(DrawCommand::RoundedRect { rect: inp, radius: 7.0, color: rgba(pal.surface.r, pal.surface.g, pal.surface.b, 0.65) });
+                    let inp_col = if dark {
+                        rgba(pal.surface.r, pal.surface.g, pal.surface.b, 0.65)
+                    } else {
+                        rgba(1.0, 1.0, 1.0, 0.78)
+                    };
+                    dl.push(DrawCommand::RoundedRect { rect: inp, radius: 7.0, color: inp_col });
                     let q_txt = if qo_query.is_empty() { "Type file name to open..." } else { &qo_query };
                     dl.push(DrawCommand::TextRun { origin: (inp.x + 10.0, inp.y + 8.0), text: q_txt.to_string(), font_size: 12.5, color: if qo_query.is_empty() { pal.muted } else { pal.fg } });
                     for (idx, ((rel, _), label)) in qo_hits.iter().zip(qo_labels.iter()).enumerate() {
