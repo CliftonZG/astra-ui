@@ -1,0 +1,9 @@
+[package]
+name = "astra-macros"
+version = "0.1.0"
+edition = "2021"
+description = "Procedural macros (#[component]) for Astra UI declarative components."
+license = "MIT OR Apache-2.0"
+
+[lib]
+proc-macro = true

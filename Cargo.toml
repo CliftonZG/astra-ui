@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/astra-macros",
+    "crates/astra-devtools",
+    "crates/astra",
+]

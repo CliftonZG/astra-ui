@@ -1,0 +1,20 @@
+[submodule "submodules/astra-reactive"]
+	path = submodules/astra-reactive
+	url = https://github.com/CliftonZG/astra-reactive.git
+	branch = main
+[submodule "submodules/astra-style-layout"]
+	path = submodules/astra-style-layout
+	url = https://github.com/CliftonZG/astra-style-layout.git
+	branch = main
+[submodule "submodules/astra-render"]
+	path = submodules/astra-render
+	url = https://github.com/CliftonZG/astra-render.git
+	branch = main
+[submodule "submodules/astra-platform"]
+	path = submodules/astra-platform
+	url = https://github.com/CliftonZG/astra-platform.git
+	branch = main
+[submodule "submodules/astra-widgets"]
+	path = submodules/astra-widgets
+	url = https://github.com/CliftonZG/astra-widgets.git
+	branch = main

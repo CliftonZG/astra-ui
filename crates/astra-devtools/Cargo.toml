@@ -1,0 +1,10 @@
+[package]
+name = "astra-devtools"
+version = "0.1.0"
+edition = "2021"
+description = "Live rendering, reactivity, layout, and paint invalidation profiler for Astra UI."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

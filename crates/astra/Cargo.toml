@@ -1,0 +1,15 @@
+[package]
+name = "astra"
+version = "0.1.0"
+edition = "2021"
+description = "Astra UI facade coordinating reactive state, incremental style/layout, retained rendering, and widgets."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+astra-macros = { path = "../astra-macros" }
+astra-devtools = { path = "../astra-devtools" }
+astra-reactive = { path = "../../submodules/astra-reactive" }
+astra-style-layout = { path = "../../submodules/astra-style-layout" }
+astra-render = { path = "../../submodules/astra-render" }
+astra-platform = { path = "../../submodules/astra-platform" }
+astra-widgets = { path = "../../submodules/astra-widgets" }
