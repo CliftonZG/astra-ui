@@ -18,7 +18,7 @@ pub mod window_chrome;
 
 pub use app_runner::{run_app, ActionContext, AppConfig};
 pub use backend::WgpuBackend;
-pub use dynamic_color::read_system_seed_color;
+pub use dynamic_color::{read_system_seed_color, NativeSystemThemePort};
 pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
