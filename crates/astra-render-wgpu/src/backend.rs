@@ -3,6 +3,7 @@
 
 use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_text::{FontStyle, TextEngine, ATLAS_SIZE};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
@@ -36,6 +37,7 @@ pub struct WgpuBackend {
     scale_factor: f32,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
+    backdrop_node_batches: BTreeMap<u64, Vec<DrawBatch>>,
     overlay_pre_batches: Vec<DrawBatch>,
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
@@ -286,6 +288,7 @@ impl WgpuBackend {
                 a: 1.0,
             },
             backdrop_batches: Vec::new(),
+            backdrop_node_batches: BTreeMap::new(),
             overlay_pre_batches: Vec::new(),
             overlay_batches: Vec::new(),
             overlay_glass_batches: Vec::new(),
@@ -335,6 +338,37 @@ impl WgpuBackend {
 
     pub fn begin_backdrop(&mut self) {
         self.backdrop_batches.clear();
+    }
+
+    /// Re-tessellates and caches vertex batches for a single backdrop node ID.
+    pub fn update_backdrop_node(
+        &mut self,
+        node_id: u64,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        let layer = tessellate_display_list_with_effects(
+            list,
+            logical_w,
+            logical_h,
+            self.scale_factor,
+            &mut self.text_engine,
+            style,
+            self.effect_quality,
+        );
+        let mut combined = layer.pre_glass;
+        combined.extend(layer.post_glass);
+        self.backdrop_node_batches.insert(node_id, combined);
+    }
+
+    /// Flattens all cached per-node backdrop batches into the next frame without re-tessellating clean nodes.
+    pub fn submit_cached_backdrop(&mut self) {
+        self.backdrop_batches.clear();
+        for batches in self.backdrop_node_batches.values() {
+            self.backdrop_batches.extend(batches.iter().cloned());
+        }
     }
 
     pub fn begin_overlay(&mut self) {

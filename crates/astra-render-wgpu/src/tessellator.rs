@@ -215,9 +215,9 @@ pub fn tessellate_display_list_with_effects(
                 color,
             } => {
                 let c = scale_alpha(*color, opacity);
-                let shaped = text_engine.shape_line(text, text_style, *font_size, dpi);
+                let shaped = text_engine.shape_line_cached(text, text_style, *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                for g in shaped.glyphs {
+                for g in &shaped.glyphs {
                     let gw = g.region.width as f32 / dpi;
                     let gh = g.region.height as f32 / dpi;
                     let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
@@ -381,9 +381,9 @@ pub fn tessellate_display_list_with_effects(
                     TextWeightStyle::MonoBold => FontStyle::MonoBold,
                     TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
                 };
-                let shaped = text_engine.shape_line(text, fs, *font_size, dpi);
+                let shaped = text_engine.shape_line_cached(text, fs, *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                for g in shaped.glyphs {
+                for g in &shaped.glyphs {
                     let gw = g.region.width as f32 / dpi;
                     let gh = g.region.height as f32 / dpi;
                     let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
