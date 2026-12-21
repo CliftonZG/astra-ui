@@ -106,8 +106,8 @@ pub mod prelude {
         Badge, BarChartModel, BarDatum, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics,
         DataPoint, Dialog, DropdownSelect, EditableTextState, FormFieldState, HStack, OverlayRect,
         PieArc, PieChartModel, PieSlice, ProgressBar, RadioGroup, Scaffold, ScrollAxis,
-        ScrollPhase, ScrollState2D, ScrollThumbMetrics, SegmentedControl, Shortcut,
-        ShortcutRegistry, Slider, SnackbarHost, SparklineModel, Switch, TabRow, Text,
+        ScrollPhase, ScrollState2D, ScrollThumbMetrics, ScrollbarStyle, SegmentedControl,
+        Shortcut, ShortcutRegistry, Slider, SnackbarHost, SparklineModel, Switch, TabRow, Text,
         TooltipState, VStack, ValidationState, View, ViewExt, VirtualListModel, ZStack,
     };
 }

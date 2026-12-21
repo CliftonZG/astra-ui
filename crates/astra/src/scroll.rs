@@ -6,7 +6,9 @@
 
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 use astra_style_layout::ThemeTokens;
-use astra_widgets::{ScrollAxis, ScrollState2D, View, ViewId, ViewModifier, ViewNode, VirtualListModel};
+use astra_widgets::{
+    ScrollAxis, ScrollState2D, ScrollbarStyle, View, ViewId, ViewModifier, ViewNode, VirtualListModel,
+};
 
 /// Encoded layout metadata carried on `ScrollView` / `LazyColumn` / `LazyRow` [`ViewNode`]s.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -96,7 +98,14 @@ pub fn is_scroll_kind(kind: &str) -> bool {
     matches!(kind, "ScrollView" | "LazyColumn" | "LazyRow")
 }
 
-/// Paints a subtle clipped viewport frame and proportional overlay scrollbar thumb.
+struct ScrollbarPaintCtx<'a> {
+    style: &'a ScrollbarStyle,
+    hovered: bool,
+    active: bool,
+}
+
+/// Paints a subtle clipped viewport frame and proportional overlay scrollbar thumb
+/// using the customizable [`ScrollbarStyle`] tokens.
 pub fn paint_scroll_chrome(
     rect: Rect,
     spec: ScrollSpec,
@@ -104,38 +113,62 @@ pub fn paint_scroll_chrome(
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
+    let style = ScrollbarStyle::default();
+    paint_scroll_chrome_styled(
+        rect,
+        spec,
+        state,
+        theme,
+        ScrollbarPaintCtx { style: &style, hovered: false, active: false },
+        dl,
+    );
+}
+
+/// Paints a clipped overlay scrollbar configured via [`ScrollbarStyle`].
+fn paint_scroll_chrome_styled(
+    rect: Rect,
+    spec: ScrollSpec,
+    state: &ScrollState2D,
+    theme: &ThemeTokens,
+    ctx: ScrollbarPaintCtx<'_>,
+    dl: &mut DisplayList,
+) {
+    let ScrollbarPaintCtx { style, hovered, active } = ctx;
     let fg = theme.foreground;
     let track_bg = ColorRgba { r: fg.r, g: fg.g, b: fg.b, a: 0.06 };
-    let thumb_fg = ColorRgba { r: fg.r, g: fg.g, b: fg.b, a: 0.32 };
+    let [r, g, b, a] = style.color_for(hovered, active);
+    let thumb_fg = ColorRgba { r, g, b, a };
     match spec.axis {
         ScrollAxis::Vertical => {
-            let m = state.thumb_metrics_y(rect.height, spec.content_extent, (rect.height - 8.0).max(0.0), 24.0);
-            if m.visible {
-                let x = rect.x + rect.width - 8.0;
+            let vp = (rect.x, rect.y, rect.width, rect.height);
+            if let Some((rx, ry, rw, rh)) = style.vertical_thumb_rect(vp, state, spec.content_extent) {
+                let (tx, ty, tw, tl) = style.vertical_track(vp);
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(x, rect.y + 4.0, 5.0, (rect.height - 8.0).max(0.0)),
-                    radius: 2.5,
+                    rect: Rect::new(tx, ty, tw, tl),
+                    radius: style.corner_radius,
                     color: track_bg,
                 });
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(x, rect.y + 4.0 + m.offset, 5.0, m.length),
-                    radius: 2.5,
+                    rect: Rect::new(rx, ry, rw, rh),
+                    radius: style.corner_radius,
                     color: thumb_fg,
                 });
             }
         }
         ScrollAxis::Horizontal => {
-            let m = state.thumb_metrics_x(rect.width, spec.content_extent, (rect.width - 8.0).max(0.0), 24.0);
+            let track_len = (rect.width - style.inset_top - style.inset_bottom).max(0.0);
+            let m = state.thumb_metrics_x(rect.width, spec.content_extent, track_len, style.min_thumb_len);
             if m.visible {
-                let y = rect.y + rect.height - 8.0;
+                let w = style.width.max(1.0);
+                let y = rect.y + rect.height - style.inset_right - w;
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(rect.x + 4.0, y, (rect.width - 8.0).max(0.0), 5.0),
-                    radius: 2.5,
+                    rect: Rect::new(rect.x + style.inset_top, y, track_len, w),
+                    radius: style.corner_radius,
                     color: track_bg,
                 });
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(rect.x + 4.0 + m.offset, y, m.length, 5.0),
-                    radius: 2.5,
+                    rect: Rect::new(rect.x + style.inset_top + m.offset, y, m.length, w),
+                    radius: style.corner_radius,
                     color: thumb_fg,
                 });
             }
