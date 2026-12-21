@@ -46,7 +46,11 @@ pub mod prelude {
         Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
         SpringSpec, SpringState, TweenSpec,
     };
-    pub use astra_platform::{GesturePhase, PlatformKind, ResponsiveBreakpoint, ZoomState};
+    pub use astra_platform::{
+        AdaptiveTokens, DesignLanguage, DisplayId, DisplayInfo, GesturePhase, HapticPort,
+        HapticStyle, MultiWindowRegistry, PlatformKind, ResponsiveBreakpoint, SafeAreaInsets,
+        ZoomState,
+    };
     pub use astra_reactive::{
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
         with_reactive_scope, CxMemo, CxSignal, Effect, Memo, ReactiveRuntime, Signal, State, Store,
@@ -57,9 +61,9 @@ pub mod prelude {
         TextOverflow, TextWrap, ThemeTokens,
     };
     pub use astra_widgets::{
-        Badge, Button, ButtonStyle, Checkbox, Chip, Dialog, DropdownSelect, HStack, ProgressBar,
-        RadioGroup, Scaffold, ScrollThumbMetrics, SegmentedControl, Slider, SnackbarHost, Switch,
-        TabRow, Text, VStack, View, ViewExt, VirtualListModel, ZStack,
+        Badge, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics, Dialog, DropdownSelect,
+        HStack, ProgressBar, RadioGroup, Scaffold, ScrollThumbMetrics, SegmentedControl, Slider,
+        SnackbarHost, Switch, TabRow, Text, VStack, View, ViewExt, VirtualListModel, ZStack,
     };
 }
 
