@@ -59,6 +59,14 @@ pub fn push_image_quad(
     ]);
 }
 
+/// Clip-grouped quad batch targeting a single cached GPU image texture.
+#[derive(Debug, Clone)]
+pub struct ImageDrawBatch {
+    pub clip: Option<Rect>,
+    pub texture_id: u64,
+    pub vertices: Vec<ImageVertex>,
+}
+
 struct CachedTexture {
     _texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,

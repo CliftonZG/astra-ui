@@ -95,6 +95,23 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
                 color: to_rgb(*color),
             })
         }
+        DrawCommand::LinearGradient {
+            rect,
+            start_color,
+            end_color,
+            ..
+        } => {
+            let mid = ColorRgba {
+                r: (start_color.r + end_color.r) * 0.5,
+                g: (start_color.g + end_color.g) * 0.5,
+                b: (start_color.b + end_color.b) * 0.5,
+                a: (start_color.a + end_color.a) * 0.5,
+            };
+            Some(EmbeddedOp::FillRect {
+                region: rect_to_display_region(*rect),
+                color: to_rgb(mid),
+            })
+        }
         DrawCommand::StrokeRect { rect, color, .. }
         | DrawCommand::RoundedBorder { rect, color, .. } => Some(EmbeddedOp::StrokeRect {
             region: rect_to_display_region(*rect),

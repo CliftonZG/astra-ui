@@ -34,7 +34,7 @@ pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 pub use gpu_context::GpuContext;
 pub use haptics::NativeHapticPort;
-pub use image_pipeline::{push_image_quad, ImagePipeline, ImageVertex};
+pub use image_pipeline::{push_image_quad, ImageDrawBatch, ImagePipeline, ImageVertex};
 pub use tessellator::{
     srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
     TessellatedLayer, Vertex,
@@ -208,5 +208,49 @@ mod tests {
         assert_eq!(drained[0].message, "second");
         assert_eq!(drained[1].message, "third");
         assert!(bridge.drain_announcements().is_empty());
+    }
+
+    #[test]
+    fn linear_gradient_interpolates_corner_colors() {
+        let mut engine = TextEngine::new();
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::LinearGradient {
+            rect: Rect::new(0.0, 0.0, 200.0, 80.0),
+            radius: 8.0,
+            angle_deg: 0.0,
+            start_color: ColorRgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+            end_color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+        });
+        let batches = tessellate_display_list(&dl, 400.0, 200.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(batches.len(), 1);
+        let verts = &batches[0].vertices;
+        assert_eq!(verts.len(), 6);
+        let min_r = verts.iter().map(|v| v.color[0]).fold(f32::INFINITY, f32::min);
+        let max_r = verts.iter().map(|v| v.color[0]).fold(f32::NEG_INFINITY, f32::max);
+        assert!(min_r < 0.01 && max_r > 0.99);
+    }
+
+    #[test]
+    fn rounded_image_populates_layer_image_batches() {
+        let mut engine = TextEngine::new();
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::RoundedImage {
+            rect: Rect::new(10.0, 10.0, 120.0, 90.0),
+            radius: 12.0,
+            texture_id: 77,
+            tint: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.9 },
+        });
+        let layer = tessellate_display_list_with_effects(
+            &dl,
+            400.0,
+            200.0,
+            2.0,
+            &mut engine,
+            FontStyle::Sans,
+            astra_render::EffectQuality::Balanced,
+        );
+        assert_eq!(layer.images.len(), 1);
+        assert_eq!(layer.images[0].texture_id, 77);
+        assert_eq!(layer.images[0].vertices.len(), 6);
     }
 }

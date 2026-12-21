@@ -1,9 +1,11 @@
 //! Converts `astra_render::DisplayList` commands into clip-batched SDF + glyph-atlas vertices.
 
 use crate::glass::{push_glass_quad, GlassBatch};
+use crate::image_pipeline::{push_image_quad, ImageDrawBatch};
 use crate::tessellator_geom::{
-    map_text_style, push_glyph_quad, push_hairline_quad, push_ripple_quad, push_sdf_quad,
-    push_shaped_line, scale_alpha, HairlineSpec, RippleSpec, SdfParams, SurfaceMetrics,
+    map_text_style, push_glyph_quad, push_gradient_quad, push_hairline_quad, push_ripple_quad,
+    push_sdf_quad, push_shaped_line, scale_alpha, GradientSpec, HairlineSpec, RippleSpec,
+    SdfParams, SurfaceMetrics,
 };
 pub use crate::tessellator_geom::srgb_to_linear;
 use astra_render::{
@@ -79,6 +81,8 @@ pub struct TessellatedLayer {
     pub glass: Vec<GlassBatch>,
     /// UI commands emitted *after* glass surfaces (crisp text, inputs, borders on top of glass).
     pub post_glass: Vec<DrawBatch>,
+    /// Rounded-corner RGBA8 image quads emitted via [`DrawCommand::ImageBlit`] / [`DrawCommand::RoundedImage`].
+    pub images: Vec<ImageDrawBatch>,
 }
 
 /// Tessellates a [`DisplayList`] into clip-grouped SDF & Swash glyph-atlas draw batches
@@ -133,6 +137,7 @@ pub fn tessellate_display_list_with_effects(
         clip: None,
         vertices: Vec::new(),
     }];
+    let mut image_batches: Vec<ImageDrawBatch> = Vec::new();
 
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
@@ -143,6 +148,19 @@ pub fn tessellate_display_list_with_effects(
             }
             DrawCommand::RoundedRect { rect, radius, color } => {
                 push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: *radius, param1: 0.0, mode: 0.0 }, surface);
+            }
+            DrawCommand::LinearGradient { rect, radius, angle_deg, start_color, end_color } => {
+                push_gradient_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    GradientSpec {
+                        rect: *rect,
+                        radius: *radius,
+                        angle_deg: *angle_deg,
+                        start_color: scale_alpha(*start_color, opacity),
+                        end_color: scale_alpha(*end_color, opacity),
+                    },
+                    surface,
+                );
             }
             DrawCommand::RoundedBorder { rect, radius, width, color } => {
                 push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: *radius, param1: *width, mode: 1.0 }, surface);
@@ -303,7 +321,28 @@ pub fn tessellate_display_list_with_effects(
                     surface,
                 );
             }
-            DrawCommand::ImageBlit { .. } | DrawCommand::RoundedImage { .. } => {}
+            DrawCommand::ImageBlit { rect, texture_id } => {
+                let mut vertices = Vec::with_capacity(6);
+                push_image_quad(&mut vertices, *rect, w, h, 0.0, opacity);
+                if !vertices.is_empty() {
+                    image_batches.push(ImageDrawBatch {
+                        clip: clip_stack.last().copied(),
+                        texture_id: *texture_id,
+                        vertices,
+                    });
+                }
+            }
+            DrawCommand::RoundedImage { rect, radius, texture_id, tint } => {
+                let mut vertices = Vec::with_capacity(6);
+                push_image_quad(&mut vertices, *rect, w, h, *radius, tint.a * opacity);
+                if !vertices.is_empty() {
+                    image_batches.push(ImageDrawBatch {
+                        clip: clip_stack.last().copied(),
+                        texture_id: *texture_id,
+                        vertices,
+                    });
+                }
+            }
         }
     }
 
@@ -317,11 +356,13 @@ pub fn tessellate_display_list_with_effects(
             pre_glass: Vec::new(),
             glass: Vec::new(),
             post_glass: pre_batches,
+            images: image_batches,
         };
     }
     TessellatedLayer {
         pre_glass: pre_batches,
         glass: glass_batches,
         post_glass: post_batches,
+        images: image_batches,
     }
 }

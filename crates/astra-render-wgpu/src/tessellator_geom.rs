@@ -38,6 +38,60 @@ pub(crate) struct HairlineSpec {
     pub y1: f32,
 }
 
+/// Geometry and endpoint colors for a rounded linear gradient quad.
+#[derive(Clone, Copy)]
+pub(crate) struct GradientSpec {
+    pub rect: Rect,
+    pub radius: f32,
+    pub angle_deg: f32,
+    pub start_color: [f32; 4],
+    pub end_color: [f32; 4],
+}
+
+pub(crate) fn push_gradient_quad(
+    out: &mut Vec<Vertex>,
+    spec: GradientSpec,
+    surface: SurfaceMetrics,
+) {
+    let rect = spec.rect;
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return;
+    }
+    let rad = spec.angle_deg.to_radians();
+    let (dx, dy) = (rad.cos(), rad.sin());
+    let proj = |u: f32, v: f32| {
+        let p = (u - 0.5) * dx + (v - 0.5) * dy;
+        let span = dx.abs() * 0.5 + dy.abs() * 0.5;
+        if span > 1e-5 { (p / (span * 2.0) + 0.5).clamp(0.0, 1.0) } else { 0.0 }
+    };
+    let lerp_color = |t: f32| -> [f32; 4] {
+        [
+            spec.start_color[0] + (spec.end_color[0] - spec.start_color[0]) * t,
+            spec.start_color[1] + (spec.end_color[1] - spec.start_color[1]) * t,
+            spec.start_color[2] + (spec.end_color[2] - spec.start_color[2]) * t,
+            spec.start_color[3] + (spec.end_color[3] - spec.start_color[3]) * t,
+        ]
+    };
+    let c_tl = lerp_color(proj(0.0, 0.0));
+    let c_tr = lerp_color(proj(1.0, 0.0));
+    let c_br = lerp_color(proj(1.0, 1.0));
+    let c_bl = lerp_color(proj(0.0, 1.0));
+    let tl = to_ndc(rect.x, rect.y, surface);
+    let tr = to_ndc(rect.x + rect.width, rect.y, surface);
+    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, surface);
+    let bl = to_ndc(rect.x, rect.y + rect.height, surface);
+    let half = [rect.width * 0.5, rect.height * 0.5];
+    let params = [spec.radius, 0.0, 0.0, 0.0];
+    out.extend_from_slice(&[
+        Vertex { pos: tl, color: c_tl, uv: [0.0, 0.0], rect_half_size: half, params },
+        Vertex { pos: bl, color: c_bl, uv: [0.0, 1.0], rect_half_size: half, params },
+        Vertex { pos: tr, color: c_tr, uv: [1.0, 0.0], rect_half_size: half, params },
+        Vertex { pos: tr, color: c_tr, uv: [1.0, 0.0], rect_half_size: half, params },
+        Vertex { pos: bl, color: c_bl, uv: [0.0, 1.0], rect_half_size: half, params },
+        Vertex { pos: br, color: c_br, uv: [1.0, 1.0], rect_half_size: half, params },
+    ]);
+}
+
 /// Converts a single sRGB color channel in `[0.0, 1.0]` to linear light space.
 ///
 /// Swapchains using an `*Srgb` format automatically encode linear shader outputs back

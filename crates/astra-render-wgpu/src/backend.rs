@@ -10,6 +10,7 @@ use winit::window::Window;
 use crate::glass::{GlassBatch, GlassPassTargets, GlassPipeline};
 use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 use crate::gpu_context::GpuContext;
+use crate::image_pipeline::{ImageDrawBatch, ImagePipeline};
 use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache, NodeUpdateCtx};
 use crate::tessellator::{
     srgb_to_linear, tessellate_display_list_with_effects, DrawBatch, Vertex,
@@ -28,6 +29,7 @@ pub struct WgpuBackend {
     layer_sampler: wgpu::Sampler,
     layers: LayerSurfaceCache,
     glass: GlassPipeline,
+    image_pipeline: ImagePipeline,
     effect_quality: EffectQuality,
     backdrop_vbuf: ReusableVertexBuffer,
     overlay_pre_vbuf: ReusableVertexBuffer,
@@ -41,6 +43,7 @@ pub struct WgpuBackend {
     overlay_pre_batches: Vec<DrawBatch>,
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
+    overlay_image_batches: Vec<ImageDrawBatch>,
     pub stats: GpuFrameStats,
     pub last_quad_count: usize,
     pub frames_presented: u64,
@@ -245,6 +248,7 @@ impl WgpuBackend {
             contents: bytemuck::cast_slice(&blit_verts),
             usage: wgpu::BufferUsages::VERTEX,
         });
+        let image_pipeline = ImagePipeline::new(device, config.format);
         let backdrop_vbuf = ReusableVertexBuffer::new(device, "astra-backdrop-vbuf", 4096);
         let overlay_pre_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-pre-vbuf", 128);
         let overlay_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-vbuf", 256);
@@ -261,6 +265,7 @@ impl WgpuBackend {
             layer_sampler,
             layers,
             glass,
+            image_pipeline,
             effect_quality: EffectQuality::Ultra,
             backdrop_vbuf,
             overlay_pre_vbuf,
@@ -279,6 +284,7 @@ impl WgpuBackend {
             overlay_pre_batches: Vec::new(),
             overlay_batches: Vec::new(),
             overlay_glass_batches: Vec::new(),
+            overlay_image_batches: Vec::new(),
             stats: GpuFrameStats {
                 last_path: "init",
                 ..GpuFrameStats::default()
@@ -297,6 +303,17 @@ impl WgpuBackend {
             b: f64::from(srgb_to_linear(b as f32)),
             a,
         };
+    }
+
+    /// Uploads or replaces a cached RGBA8 sRGB image texture on the GPU.
+    pub fn upload_image(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) {
+        self.image_pipeline
+            .upload_rgba(&self.gpu.device, &self.gpu.queue, id, width, height, rgba);
+    }
+
+    /// Removes a cached GPU image texture by `id`.
+    pub fn remove_image(&mut self, id: u64) -> bool {
+        self.image_pipeline.remove(id)
     }
 
     pub fn set_scale_factor(&mut self, scale_factor: f64) {
@@ -369,6 +386,7 @@ impl WgpuBackend {
         self.overlay_pre_batches.clear();
         self.overlay_batches.clear();
         self.overlay_glass_batches.clear();
+        self.overlay_image_batches.clear();
     }
 
     pub fn submit_backdrop_styled(
@@ -420,6 +438,7 @@ impl WgpuBackend {
         }
         self.overlay_pre_batches.extend(layer.pre_glass);
         self.overlay_glass_batches.extend(layer.glass);
+        self.overlay_image_batches.extend(layer.images);
         self.overlay_batches.extend(layer.post_glass);
     }
 
@@ -539,6 +558,29 @@ impl WgpuBackend {
                 occlusion_query_set: None,
             });
             self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &ov_ranges);
+        }
+        for img in &self.overlay_image_batches {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-overlay-image-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.composed_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            self.image_pipeline.draw_image(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &mut pass,
+                img.texture_id,
+                &img.vertices,
+            );
         }
 
         // 4. Present composed texture to swapchain.
