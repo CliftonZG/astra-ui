@@ -18,3 +18,7 @@
 	path = submodules/astra-widgets
 	url = https://github.com/CliftonZG/astra-widgets.git
 	branch = main
+[submodule "submodules/astra-text"]
+	path = submodules/astra-text
+	url = https://github.com/CliftonZG/astra-text.git
+	branch = main

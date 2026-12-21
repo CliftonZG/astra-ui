@@ -1,11 +1,12 @@
-//! Hardware-accelerated `wgpu` backend implementing `astra_render::RenderBackend`.
+//! Hardware-accelerated `wgpu` backend with SDF shapes, Swash R8 glyph atlas, and scissor clipping.
 
-use astra_render::{DisplayList, RenderBackend};
+use astra_render::{DisplayList, Rect, RenderBackend};
+use astra_text::{FontStyle, TextEngine, ATLAS_SIZE};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::tessellator::{tessellate_display_list, Vertex};
+use crate::tessellator::{tessellate_display_list, DrawBatch};
 
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
@@ -14,16 +15,21 @@ pub struct WgpuBackend {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    atlas_texture: wgpu::Texture,
+    atlas_bind_group: wgpu::BindGroup,
+    text_engine: TextEngine,
+    scale_factor: f32,
     clear_color: wgpu::Color,
-    pending_vertices: Vec<Vertex>,
+    pending_batches: Vec<DrawBatch>,
     pub last_quad_count: usize,
     pub frames_presented: u64,
 }
 
 impl WgpuBackend {
-    /// Initializes a `wgpu` surface, device, queue, and alpha-blended UI pipeline for `window`.
+    /// Initializes a `wgpu` surface, device, queue, R8 glyph atlas, and unified SDF pipeline.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let size = window.inner_size();
+        let scale_factor = window.scale_factor().clamp(1.0, 4.0) as f32;
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
             .create_surface(window)
@@ -67,24 +73,83 @@ impl WgpuBackend {
         };
         surface.configure(&device, &config);
 
+        let atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("astra-glyph-atlas"),
+            size: wgpu::Extent3d {
+                width: ATLAS_SIZE,
+                height: ATLAS_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let atlas_view = atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("astra-glyph-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..wgpu::SamplerDescriptor::default()
+        });
+
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("astra-atlas-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("astra-atlas-bg"),
+            layout: &bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&atlas_sampler),
+                },
+            ],
+        });
+
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("astra-ui-shader"),
+            label: Some("astra-ui-sdf-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("astra-ui-pipeline-layout"),
-            bind_group_layouts: &[],
+            bind_group_layouts: &[&bind_group_layout],
             push_constant_ranges: &[],
         });
 
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("astra-ui-pipeline"),
+            label: Some("astra-ui-sdf-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Vertex::desc()],
+                buffers: &[crate::tessellator::Vertex::desc()],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -118,46 +183,129 @@ impl WgpuBackend {
             queue,
             config,
             pipeline,
+            atlas_texture,
+            atlas_bind_group,
+            text_engine: TextEngine::new(),
+            scale_factor,
             clear_color: wgpu::Color {
                 r: 0.08,
                 g: 0.09,
                 b: 0.11,
                 a: 1.0,
             },
-            pending_vertices: Vec::new(),
+            pending_batches: Vec::new(),
             last_quad_count: 0,
             frames_presented: 0,
         })
     }
 
-    /// Sets the background clear color for the next presented frame.
     pub fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) {
         self.clear_color = wgpu::Color { r, g, b, a };
     }
 
-    /// Submits a retained display list using logical window size `(logical_w, logical_h)`.
-    pub fn submit_display_list_logical(&mut self, list: &DisplayList, logical_w: f32, logical_h: f32) {
-        let verts = tessellate_display_list(list, logical_w, logical_h);
-        self.pending_vertices.extend(verts);
+    pub fn set_scale_factor(&mut self, scale_factor: f64) {
+        self.scale_factor = scale_factor.clamp(1.0, 4.0) as f32;
     }
 
-    /// Returns the active surface dimensions in physical pixels.
+    /// Borrows the live [`TextEngine`] for shaped width measurement and atlas diagnostics.
+    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
+        &mut self.text_engine
+    }
+
     #[must_use]
-    pub fn surface_size(&self) -> (u32, u32) {
-        (self.config.width, self.config.height)
+    pub fn atlas_glyph_count(&self) -> usize {
+        self.text_engine.atlas().glyph_count()
+    }
+
+    /// Submits a retained display list using logical window size and font style.
+    pub fn submit_display_list_logical(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+    ) {
+        self.submit_display_list_styled(list, logical_w, logical_h, FontStyle::Sans);
+    }
+
+    /// Submits a retained display list with an explicit [`FontStyle`].
+    pub fn submit_display_list_styled(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        let batches = tessellate_display_list(
+            list,
+            logical_w,
+            logical_h,
+            self.scale_factor,
+            &mut self.text_engine,
+            style,
+        );
+        self.pending_batches.extend(batches);
+    }
+
+    fn upload_atlas_if_dirty(&mut self) {
+        if !self.text_engine.atlas().is_dirty() {
+            return;
+        }
+        let atlas = self.text_engine.atlas();
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.atlas_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            atlas.pixels(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(atlas.width()),
+                rows_per_image: Some(atlas.height()),
+            },
+            wgpu::Extent3d {
+                width: atlas.width(),
+                height: atlas.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+        self.text_engine.atlas_mut().clear_dirty();
+    }
+
+    fn clamp_scissor(&self, clip: Rect) -> Option<(u32, u32, u32, u32)> {
+        let max_w = self.config.width;
+        let max_h = self.config.height;
+        let x0 = (clip.x * self.scale_factor).floor().max(0.0) as u32;
+        let y0 = (clip.y * self.scale_factor).floor().max(0.0) as u32;
+        let x1 = ((clip.x + clip.width) * self.scale_factor).ceil().max(0.0) as u32;
+        let y1 = ((clip.y + clip.height) * self.scale_factor).ceil().max(0.0) as u32;
+        let x0 = x0.min(max_w);
+        let y0 = y0.min(max_h);
+        let w = x1.min(max_w).saturating_sub(x0);
+        let h = y1.min(max_h).saturating_sub(y0);
+        if w == 0 || h == 0 {
+            None
+        } else {
+            Some((x0, y0, w, h))
+        }
     }
 }
 
 impl RenderBackend for WgpuBackend {
     fn begin_frame(&mut self) {
-        self.pending_vertices.clear();
+        self.pending_batches.clear();
     }
 
     fn submit_display_list(&mut self, list: &DisplayList) {
-        self.submit_display_list_logical(list, self.config.width as f32, self.config.height as f32);
+        let lw = self.config.width as f32 / self.scale_factor;
+        let lh = self.config.height as f32 / self.scale_factor;
+        self.submit_display_list_logical(list, lw, lh);
     }
 
     fn present(&mut self) {
+        self.upload_atlas_if_dirty();
+
         let frame = match self.surface.get_current_texture() {
             Ok(tex) => tex,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -171,13 +319,20 @@ impl RenderBackend for WgpuBackend {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
 
-        let vertex_count = self.pending_vertices.len() as u32;
-        self.last_quad_count = self.pending_vertices.len() / 6;
+        let mut all_verts = Vec::new();
+        let mut ranges: Vec<(Option<Rect>, u32, u32)> = Vec::with_capacity(self.pending_batches.len());
+        for batch in &self.pending_batches {
+            let start = all_verts.len() as u32;
+            let count = batch.vertices.len() as u32;
+            all_verts.extend_from_slice(&batch.vertices);
+            ranges.push((batch.clip, start, count));
+        }
 
-        let vertex_buffer = if vertex_count > 0 {
+        self.last_quad_count = all_verts.len() / 6;
+        let vertex_buffer = if !all_verts.is_empty() {
             Some(self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("astra-ui-vertex-buffer"),
-                contents: bytemuck::cast_slice(&self.pending_vertices),
+                contents: bytemuck::cast_slice(&all_verts),
                 usage: wgpu::BufferUsages::VERTEX,
             }))
         } else {
@@ -203,9 +358,23 @@ impl RenderBackend for WgpuBackend {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.atlas_bind_group, &[]);
             if let Some(ref buf) = vertex_buffer {
                 pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..vertex_count, 0..1);
+                for (clip, start, count) in ranges {
+                    if count == 0 {
+                        continue;
+                    }
+                    if let Some(rect) = clip {
+                        let Some((sx, sy, sw, sh)) = self.clamp_scissor(rect) else {
+                            continue;
+                        };
+                        pass.set_scissor_rect(sx, sy, sw, sh);
+                    } else {
+                        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                    }
+                    pass.draw(start..start + count, 0..1);
+                }
             }
         }
 
