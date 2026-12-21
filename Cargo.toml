@@ -6,4 +6,5 @@ members = [
     "crates/astra",
     "crates/astra-render-wgpu",
     "crates/astra-render-software",
+    "crates/astra-studio-shell",
 ]
