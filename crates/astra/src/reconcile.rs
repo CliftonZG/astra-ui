@@ -35,9 +35,20 @@ pub(crate) fn build_style(node: &ViewNode) -> Style {
     style
 }
 
+pub(crate) fn node_padding(node: &ViewNode) -> Edges {
+    if let Some([t, r, b, l]) = node.modifiers.padding_edges {
+        Edges { top: t.max(0.0), right: r.max(0.0), bottom: b.max(0.0), left: l.max(0.0) }
+    } else if let Some(p) = node.modifiers.padding {
+        Edges::all(p.max(0.0))
+    } else {
+        Edges::default()
+    }
+}
+
 pub(crate) fn apply_layout_modifiers(node: &ViewNode, mut ln: LayoutNode) -> LayoutNode {
-    if let Some(p) = node.modifiers.padding {
-        ln.padding = Edges::all(p.max(0.0));
+    let edges = node_padding(node);
+    if edges.top > 0.0 || edges.right > 0.0 || edges.bottom > 0.0 || edges.left > 0.0 {
+        ln.padding = edges;
     }
     if node.modifiers.width_fill {
         ln.width = Length::Fill;

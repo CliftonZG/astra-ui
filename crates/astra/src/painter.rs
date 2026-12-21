@@ -89,7 +89,7 @@ pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
 
 fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>) -> (f32, f32) {
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
-    let pad = node.modifiers.padding.unwrap_or(0.0).max(0.0);
+    let pad = crate::reconcile::node_padding(node);
     let raw_label = node.label.as_deref().unwrap_or("");
     let display_label = match node.kind.as_str() {
         "Switch" => split_bool_suffix(raw_label).0,
@@ -120,7 +120,7 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
         }
         _ => (0.0, 0.0),
     };
-    (w + pad * 2.0, h + pad * 2.0)
+    (w + pad.left + pad.right, h + pad.top + pad.bottom)
 }
 
 /// Per-node visual interaction state passed to [`paint_view_node`].
@@ -231,15 +231,25 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
             }
         }
         "Text" => {
-            if let Some(color) = explicit_bg {
+            let pad = crate::reconcile::node_padding(node);
+            let inner = Rect::new(
+                rect.x + pad.left,
+                rect.y + pad.top,
+                (rect.width - pad.left - pad.right).max(0.0),
+                (rect.height - pad.top - pad.bottom).max(0.0),
+            );
+            let align = if let Some(color) = explicit_bg {
                 dl.push(DrawCommand::RoundedRect { rect, radius, color });
-            }
+                TextAlign::Center
+            } else {
+                TextAlign::Start
+            };
             dl.push(DrawCommand::AlignedTextRun {
-                rect,
+                rect: inner,
                 text: label.to_owned(),
                 font_size,
                 style: weight,
-                align: TextAlign::Start,
+                align,
                 color: text_col,
             });
         }
