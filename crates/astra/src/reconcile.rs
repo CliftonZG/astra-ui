@@ -5,7 +5,7 @@
 //! instead of tearing down and remounting the entire tree.
 
 use astra_platform::SemanticsRole;
-use astra_style_layout::Style;
+use astra_style_layout::{AlignItems, Edges, JustifyContent, LayoutNode, Length, Style};
 use astra_widgets::{View, ViewNode};
 use std::collections::BTreeMap;
 
@@ -33,6 +33,36 @@ pub(crate) fn build_style(node: &ViewNode) -> Style {
         style = style.corner_radius(cr);
     }
     style
+}
+
+pub(crate) fn apply_layout_modifiers(node: &ViewNode, mut ln: LayoutNode) -> LayoutNode {
+    if let Some(p) = node.modifiers.padding {
+        ln.padding = Edges::all(p.max(0.0));
+    }
+    if node.modifiers.width_fill {
+        ln.width = Length::Fill;
+    }
+    if let Some(grow) = node.modifiers.flex_grow {
+        ln.flex_grow = grow.max(0.0);
+    }
+    if let Some(ref align) = node.modifiers.align_items {
+        ln.align_items = match align.to_ascii_lowercase().as_str() {
+            "center" => AlignItems::Center,
+            "end" => AlignItems::End,
+            "stretch" => AlignItems::Stretch,
+            _ => AlignItems::Start,
+        };
+    }
+    if let Some(ref justify) = node.modifiers.justify_content {
+        ln.justify_content = match justify.to_ascii_lowercase().as_str() {
+            "center" => JustifyContent::Center,
+            "end" => JustifyContent::End,
+            "space-between" | "spacebetween" => JustifyContent::SpaceBetween,
+            "space-around" | "spacearound" => JustifyContent::SpaceAround,
+            _ => JustifyContent::Start,
+        };
+    }
+    ln
 }
 
 pub(crate) fn collect_nodes<'a>(node: &'a ViewNode, out: &mut BTreeMap<u64, &'a ViewNode>) {

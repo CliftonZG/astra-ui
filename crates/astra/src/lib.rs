@@ -40,8 +40,8 @@ use astra_platform::{SemanticsNode, SemanticsState, SemanticsTree};
 use astra_reactive::{ReactiveRuntime, ScopeId};
 use astra_render::{DisplayList, HeadlessBackend, Rect, RenderBackend, RenderTree, ResourcePool};
 use astra_style_layout::{
-    Constraints, Edges, FlexDirection, LayoutNode, LayoutTree, SelectorState, StyleSheet,
-    StyleTree, ThemeTokens,
+    Constraints, FlexDirection, LayoutNode, LayoutTree, SelectorState, StyleSheet, StyleTree,
+    ThemeTokens,
 };
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
@@ -64,7 +64,8 @@ pub mod prelude {
     };
     pub use crate::text_input::TextInputEvent;
     pub use crate::ui::{
-        button, checkbox, hstack, progress_bar, slider, switch, text, vstack, zstack,
+        button, checkbox, dot, hstack, icon, progress_bar, slider, spacer, switch, text, vstack,
+        zstack, Dot, Icon, Spacer,
     };
     pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{
@@ -454,12 +455,7 @@ impl AstraApp {
             "HStack" => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
             _ => LayoutNode::leaf(node.id.0, iw, ih),
         };
-        if let Some(p) = node.modifiers.padding {
-            layout_node.padding = Edges::all(p.max(0.0));
-        }
-        if node.modifiers.width_fill {
-            layout_node.width = astra_style_layout::Length::Fill;
-        }
+        layout_node = reconcile::apply_layout_modifiers(node, layout_node);
         layout_node.parent = parent_id;
         self.layout.insert(layout_node);
         if let Some(pid) = parent_id {

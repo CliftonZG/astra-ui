@@ -108,6 +108,11 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
+        "Spacer" => (0.0, 0.0),
+        "Icon" | "Dot" => {
+            let s = node.spacing.max(2.0);
+            (s, s)
+        }
         "ScrollView" | "LazyColumn" | "LazyRow" => {
             ScrollSpec::decode(raw_label).map_or((300.0, 200.0), |s| s.viewport_size())
         }
@@ -152,10 +157,31 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
         .unwrap_or(8.0);
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let weight = text_weight_from_modifier(node.modifiers.font_weight.as_deref());
-    let text_col = to_rgba(theme.foreground);
+    let text_col = node
+        .modifiers
+        .foreground
+        .map(|[r, g, b, a]| ColorRgba { r, g, b, a })
+        .unwrap_or_else(|| to_rgba(theme.foreground));
+    let explicit_bg = node.modifiers.background.map(|[r, g, b, a]| ColorRgba { r, g, b, a });
     let label = node.label.as_deref().unwrap_or("");
 
     match node.kind.as_str() {
+        "Spacer" => {}
+        "Icon" => {
+            dl.push(DrawCommand::Icon {
+                rect,
+                name: label.to_owned(),
+                color: text_col,
+            });
+        }
+        "Dot" => {
+            let r = rect.width.min(rect.height) * 0.5;
+            dl.push(DrawCommand::RoundedRect {
+                rect,
+                radius: r,
+                color: explicit_bg.unwrap_or(text_col),
+            });
+        }
         "ScrollView" | "LazyColumn" | "LazyRow" => {
             if let Some(spec) = ScrollSpec::decode(label) {
                 let default_state = ScrollState2D::new();
@@ -177,17 +203,15 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
             }
         }
         "VStack" | "HStack" | "ZStack" => {
-            if let Some(s) = style {
-                if s.background.a > 0.0 {
-                    dl.push(DrawCommand::RoundedRect {
-                        rect,
-                        radius,
-                        color: to_rgba(s.background),
-                    });
-                }
+            let bg = explicit_bg.or_else(|| style.filter(|s| s.background.a > 0.0).map(|s| to_rgba(s.background)));
+            if let Some(color) = bg {
+                dl.push(DrawCommand::RoundedRect { rect, radius, color });
             }
         }
         "Text" => {
+            if let Some(color) = explicit_bg {
+                dl.push(DrawCommand::RoundedRect { rect, radius, color });
+            }
             dl.push(DrawCommand::AlignedTextRun {
                 rect,
                 text: label.to_owned(),

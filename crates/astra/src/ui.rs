@@ -17,7 +17,91 @@
 //! ];
 //! ```
 
-use astra_widgets::{Button, Checkbox, HStack, ProgressBar, Slider, Switch, Text, VStack, ZStack};
+use astra_widgets::{Button, Checkbox, HStack, ProgressBar, Slider, Switch, Text, VStack, View, ViewId, ViewModifier, ViewNode, ZStack};
+
+/// Flexible empty spacer leaf that expands to consume free main-axis space inside a stack.
+pub struct Spacer;
+
+impl View for Spacer {
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let id = ViewId(*next_id);
+        *next_id += 1;
+        ViewNode {
+            id,
+            kind: "Spacer".into(),
+            label: None,
+            spacing: 0.0,
+            modifiers: ViewModifier {
+                flex_grow: Some(1.0),
+                ..ViewModifier::default()
+            },
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Vector SDF icon widget rendered via `astra-text`'s built-in icon atlas.
+pub struct Icon {
+    pub name: String,
+    pub size: f32,
+}
+
+impl View for Icon {
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let id = ViewId(*next_id);
+        *next_id += 1;
+        ViewNode {
+            id,
+            kind: "Icon".into(),
+            label: Some(self.name),
+            spacing: self.size.max(4.0),
+            modifiers: ViewModifier::default(),
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Solid circular dot / badge primitive.
+pub struct Dot {
+    pub diameter: f32,
+}
+
+impl View for Dot {
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let id = ViewId(*next_id);
+        *next_id += 1;
+        let d = self.diameter.max(2.0);
+        ViewNode {
+            id,
+            kind: "Dot".into(),
+            label: None,
+            spacing: d,
+            modifiers: ViewModifier {
+                corner_radius: Some(d * 0.5),
+                ..ViewModifier::default()
+            },
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Creates a flexible empty [`Spacer`] that expands inside `row!` / `col!`.
+#[must_use]
+pub fn spacer() -> Spacer {
+    Spacer
+}
+
+/// Creates an SDF [`Icon`] with logical pixel size `size`.
+#[must_use]
+pub fn icon(name: impl Into<String>, size: f32) -> Icon {
+    Icon { name: name.into(), size }
+}
+
+/// Creates a circular status [`Dot`] with logical diameter `diameter`.
+#[must_use]
+pub fn dot(diameter: f32) -> Dot {
+    Dot { diameter }
+}
 
 /// Creates a text label view.
 #[must_use]
