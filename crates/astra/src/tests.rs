@@ -177,3 +177,46 @@ fn lazy_column_and_row_scroll_axis_locked_and_dirty_only_self() {
     assert_eq!(start, 0);
     assert_eq!(end, 8);
 }
+
+#[test]
+fn dispatch_event_handles_tab_focus_activation_shortcuts_and_text_input() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    app.shortcuts.bind(Shortcut::cmd_or_ctrl("k"), "command_palette".into());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let view = col![12.0;
+        button("Save").on_click_id("save"),
+        TextField { placeholder: "Name...".into() },
+    ]
+    .padding(16.0);
+    app.mount_and_render(view, constraints);
+
+    // Tab focuses first focusable node (Button "Save"), Enter activates its action.
+    let tab1 = app.dispatch_event(UiEvent::KeyDown { key: "Tab".into(), mods: KeyMods::default() });
+    assert!(tab1.handled && tab1.needs_redraw);
+    assert_eq!(app.hit_targets.focused_id(), Some(2));
+
+    let enter = app.dispatch_event(UiEvent::KeyDown { key: "Enter".into(), mods: KeyMods::default() });
+    assert_eq!(enter.action.as_deref(), Some("save"));
+
+    // Next Tab moves to TextField; typing routes through handle_text_event.
+    app.dispatch_event(UiEvent::KeyDown { key: "Tab".into(), mods: KeyMods::default() });
+    assert_eq!(app.hit_targets.focused_id(), Some(3));
+    app.dispatch_event(UiEvent::KeyDown { key: "A".into(), mods: KeyMods::default() });
+    assert_eq!(app.text_field_value(3), Some("A"));
+
+    // Global shortcut fires regardless of focus.
+    let sc = app.dispatch_event(UiEvent::KeyDown {
+        key: "k".into(),
+        mods: KeyMods { primary: true, shift: false, alt: false },
+    });
+    assert_eq!(sc.action.as_deref(), Some("command_palette"));
+
+    // Shift+Tab wraps back to Button "Save"; Escape clears focus.
+    app.dispatch_event(UiEvent::KeyDown {
+        key: "Tab".into(),
+        mods: KeyMods { primary: false, shift: true, alt: false },
+    });
+    assert_eq!(app.hit_targets.focused_id(), Some(2));
+    app.dispatch_event(UiEvent::KeyDown { key: "Escape".into(), mods: KeyMods::default() });
+    assert_eq!(app.hit_targets.focused_id(), None);
+}

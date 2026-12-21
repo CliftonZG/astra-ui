@@ -72,6 +72,46 @@ impl HitTestTree {
         self.targets.iter().find(|t| t.action.as_deref() == Some(action))
     }
 
+    /// Returns the hit target matching `id`.
+    #[must_use]
+    pub fn target_by_id(&self, id: u64) -> Option<&HitTarget> {
+        self.targets.iter().find(|t| t.id == id)
+    }
+
+    /// Sets focus explicitly and returns `(prev, next)` when it changed.
+    pub fn set_focus(&mut self, id: Option<u64>) -> Option<(Option<u64>, Option<u64>)> {
+        if id == self.focused_id {
+            return None;
+        }
+        let prev = self.focused_id;
+        self.focused_id = id;
+        Some((prev, id))
+    }
+
+    /// Moves keyboard focus forward to the next focusable target (wrapping around).
+    pub fn focus_next(&mut self) -> Option<(Option<u64>, Option<u64>)> {
+        self.cycle_focus(true)
+    }
+
+    /// Moves keyboard focus backward to the previous focusable target (wrapping around).
+    pub fn focus_prev(&mut self) -> Option<(Option<u64>, Option<u64>)> {
+        self.cycle_focus(false)
+    }
+
+    fn cycle_focus(&mut self, forward: bool) -> Option<(Option<u64>, Option<u64>)> {
+        let focusable: Vec<u64> = self.targets.iter().filter(|t| t.focusable).map(|t| t.id).collect();
+        if focusable.is_empty() {
+            return None;
+        }
+        let next = match self.focused_id.and_then(|cur| focusable.iter().position(|&id| id == cur)) {
+            Some(idx) if forward => focusable[(idx + 1) % focusable.len()],
+            Some(idx) => focusable[(idx + focusable.len() - 1) % focusable.len()],
+            None if forward => focusable[0],
+            None => focusable[focusable.len() - 1],
+        };
+        self.set_focus(Some(next))
+    }
+
     /// Updates hover state for `(x, y)` and returns `(previous_hovered, next_hovered)` when changed.
     pub fn update_hover(&mut self, x: f32, y: f32) -> Option<(Option<u64>, Option<u64>)> {
         let next = self.hit_test(x, y).map(|t| t.id);

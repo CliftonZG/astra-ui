@@ -18,6 +18,7 @@
 //! assert!(frame.layouts_recomputed > 0);
 //! ```
 
+pub mod events;
 pub mod hit_test;
 pub mod painter;
 pub mod reconcile;
@@ -55,6 +56,7 @@ use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
 
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
+    pub use crate::events::{EventOutcome, KeyMods, UiEvent};
     pub use crate::hit_test::{HitTarget, HitTestTree};
     pub use crate::reconcile::{NodePatch, ReconcileStats};
     pub use crate::scroll::{
@@ -125,6 +127,7 @@ pub struct AstraApp {
     pub text_engine: TextEngine,
     pub text_states: BTreeMap<u64, EditableTextState>,
     pub scroll_states: BTreeMap<u64, ScrollState2D>,
+    pub shortcuts: astra_widgets::ShortcutRegistry<String>,
     nodes: BTreeMap<u64, ViewNode>,
     last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
@@ -156,6 +159,7 @@ impl AstraApp {
             text_engine: TextEngine::new(),
             text_states: BTreeMap::new(),
             scroll_states: BTreeMap::new(),
+            shortcuts: astra_widgets::ShortcutRegistry::new(),
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
