@@ -84,9 +84,11 @@ fn fs_main(in: GlassOutput) -> @location(0) vec4<f32> {
     }
 
     var uv_sample = in.screen_uv;
-    let rim_t = clamp(1.0 + d / thickness, 0.0, 1.0);
+    let rim_t = smoothstep(-thickness, 0.0, d);
     let rim_curve = rim_t * rim_t;
-    let n = sd_normal(local, in.rect_half_size, r);
+    // Use a softened corner radius for the normal so bevel lighting bends smoothly without 45° creases.
+    let smooth_r = clamp(max(r, thickness * 0.85), 0.0, min(in.rect_half_size.x, in.rect_half_size.y));
+    let n = sd_normal(local, in.rect_half_size, smooth_r);
 
     var bg: vec3<f32>;
     if is_liquid {
@@ -110,12 +112,12 @@ fn fs_main(in: GlassOutput) -> @location(0) vec4<f32> {
     let vibrant = apply_saturation(bg, saturation);
     let tinted = mix(vibrant, in.tint.rgb, clamp(in.tint.a, 0.0, 1.0));
 
-    // Directional Fresnel specular highlight along the top-left rim + crisp 1px inner bevel.
+    // Directional Fresnel specular highlight strictly along the curved rim + crisp 1.5px inner edge.
     let light_dir = normalize(vec2<f32>(-0.55, -0.83));
     let fresnel = pow(rim_t, 3.0);
     let spec = clamp(dot(n, light_dir) * 0.5 + 0.5, 0.0, 1.0);
-    let edge_line = 1.0 - smoothstep(-1.4, 0.0, d);
-    let highlight = (fresnel * spec * 0.35 + edge_line * (0.28 + spec * 0.25)) * rim_light;
+    let edge_line = smoothstep(-1.5, 0.0, d) * mask;
+    let highlight = (fresnel * spec * 0.28 + edge_line * (0.20 + spec * 0.35)) * rim_light;
 
     let dither = (hash12(in.clip_pos.xy) - 0.5) * (1.0 / 255.0);
     let final_rgb = clamp(tinted + vec3<f32>(highlight + dither), vec3<f32>(0.0), vec3<f32>(1.0));
