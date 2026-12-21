@@ -1,8 +1,13 @@
 //! Converts `astra_render::DisplayList` commands into clip-batched SDF + glyph-atlas vertices.
 
 use crate::glass::{push_glass_quad, GlassBatch};
+use crate::tessellator_geom::{
+    map_text_style, push_glyph_quad, push_ripple_quad, push_sdf_quad, push_shaped_line,
+    scale_alpha,
+};
+pub use crate::tessellator_geom::srgb_to_linear;
 use astra_render::{
-    BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, TextWeightStyle,
+    BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, TextAlign,
 };
 use astra_text::{FontStyle, TextEngine, VectorIcon};
 use bytemuck::{Pod, Zeroable};
@@ -373,22 +378,28 @@ pub fn tessellate_display_list_with_effects(
                 color,
             } => {
                 let c = scale_alpha(*color, opacity);
-                let fs = match style {
-                    TextWeightStyle::Sans => FontStyle::Sans,
-                    TextWeightStyle::SansMedium => FontStyle::SansMedium,
-                    TextWeightStyle::SansBold => FontStyle::SansBold,
-                    TextWeightStyle::Mono => FontStyle::Mono,
-                    TextWeightStyle::MonoBold => FontStyle::MonoBold,
-                    TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
-                };
-                let shaped = text_engine.shape_line_cached(text, fs, *font_size, dpi);
+                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                for g in &shaped.glyphs {
-                    let gw = g.region.width as f32 / dpi;
-                    let gh = g.region.height as f32 / dpi;
-                    let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
-                    push_glyph_quad(out, r, c, [g.region.u0, g.region.v0, g.region.u1, g.region.v1], w, h);
-                }
+                push_shaped_line(out, &shaped, origin.0, origin.1, dpi, c, w, h);
+            }
+            DrawCommand::AlignedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+            } => {
+                let c = scale_alpha(*color, opacity);
+                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let origin_x = match align {
+                    TextAlign::Start => rect.x,
+                    TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
+                    TextAlign::End => rect.x + rect.width - shaped.width,
+                };
+                let origin_y = rect.y + (rect.height - shaped.line_height) * 0.5;
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                push_shaped_line(out, &shaped, origin_x, origin_y, dpi, c, w, h);
             }
             DrawCommand::Icon { rect, name, color } => {
                 if let Some(icon) = VectorIcon::from_name(name) {
@@ -454,119 +465,4 @@ pub fn tessellate_display_list_with_effects(
         glass: glass_batches,
         post_glass: post_batches,
     }
-}
-
-/// Converts a single sRGB color channel in `[0.0, 1.0]` to linear light space.
-///
-/// Swapchains using an `*Srgb` format automatically encode linear shader outputs back
-/// to sRGB, so converting input sRGB colors to linear prevents double-gamma washout.
-#[inline]
-#[must_use]
-pub fn srgb_to_linear(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {
-    [
-        srgb_to_linear(c.r),
-        srgb_to_linear(c.g),
-        srgb_to_linear(c.b),
-        c.a * opacity,
-    ]
-}
-
-fn to_ndc(x: f32, y: f32, w: f32, h: f32) -> [f32; 2] {
-    [(x / w) * 2.0 - 1.0, 1.0 - (y / h) * 2.0]
-}
-
-#[allow(clippy::too_many_arguments)]
-fn push_ripple_quad(
-    out: &mut Vec<Vertex>,
-    rect: Rect,
-    radius: f32,
-    center: (f32, f32),
-    ripple_radius: f32,
-    color: [f32; 4],
-    w: f32,
-    h: f32,
-) {
-    if rect.width <= 0.0 || rect.height <= 0.0 || ripple_radius <= 0.0 {
-        return;
-    }
-    let u = ((center.0 - rect.x) / rect.width).clamp(0.0, 1.0);
-    let v = ((center.1 - rect.y) / rect.height).clamp(0.0, 1.0);
-    let packed = (u * 1024.0).round() * 2048.0 + (v * 1024.0).round();
-    let x0 = rect.x;
-    let y0 = rect.y;
-    let x1 = rect.x + rect.width;
-    let y1 = rect.y + rect.height;
-    let half = [rect.width * 0.5, rect.height * 0.5];
-    let params = [radius, ripple_radius, 4.0, packed];
-    let v0 = Vertex { pos: to_ndc(x0, y0, w, h), color, uv: [0.0, 0.0], rect_half_size: half, params };
-    let v1 = Vertex { pos: to_ndc(x1, y0, w, h), color, uv: [1.0, 0.0], rect_half_size: half, params };
-    let v2 = Vertex { pos: to_ndc(x1, y1, w, h), color, uv: [1.0, 1.0], rect_half_size: half, params };
-    let v3 = Vertex { pos: to_ndc(x0, y1, w, h), color, uv: [0.0, 1.0], rect_half_size: half, params };
-    out.extend_from_slice(&[v0, v1, v2, v0, v2, v3]);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn push_sdf_quad(
-    out: &mut Vec<Vertex>,
-    rect: Rect,
-    color: [f32; 4],
-    radius: f32,
-    param1: f32,
-    mode: f32,
-    w: f32,
-    h: f32,
-) {
-    if rect.width <= 0.0 || rect.height <= 0.0 {
-        return;
-    }
-    let tl = to_ndc(rect.x, rect.y, w, h);
-    let tr = to_ndc(rect.x + rect.width, rect.y, w, h);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, w, h);
-    let bl = to_ndc(rect.x, rect.y + rect.height, w, h);
-    let half = [rect.width * 0.5, rect.height * 0.5];
-    let params = [radius, param1, mode, 0.0];
-    out.extend_from_slice(&[
-        Vertex { pos: tl, color, uv: [0.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: br, color, uv: [1.0, 1.0], rect_half_size: half, params },
-    ]);
-}
-
-fn push_glyph_quad(
-    out: &mut Vec<Vertex>,
-    rect: Rect,
-    color: [f32; 4],
-    uvs: [f32; 4],
-    w: f32,
-    h: f32,
-) {
-    if rect.width <= 0.0 || rect.height <= 0.0 {
-        return;
-    }
-    let tl = to_ndc(rect.x, rect.y, w, h);
-    let tr = to_ndc(rect.x + rect.width, rect.y, w, h);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, w, h);
-    let bl = to_ndc(rect.x, rect.y + rect.height, w, h);
-    let half = [rect.width * 0.5, rect.height * 0.5];
-    let params = [0.0, 0.0, 3.0, 0.0];
-    out.extend_from_slice(&[
-        Vertex { pos: tl, color, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
-        Vertex { pos: br, color, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
-    ]);
 }

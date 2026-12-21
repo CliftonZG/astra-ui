@@ -119,6 +119,31 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             scale: (*font_size / 7.0).round().max(1.0) as u32,
             color: to_rgb(*color),
         }),
+        DrawCommand::AlignedTextRun {
+            rect,
+            text,
+            font_size,
+            align,
+            color,
+            ..
+        } => {
+            let scale = (*font_size / 7.0).round().max(1.0) as u32;
+            let text_w = text.chars().count() as f32 * 6.0 * scale as f32;
+            let text_h = 7.0 * scale as f32;
+            let x = match align {
+                astra_render::TextAlign::Start => rect.x,
+                astra_render::TextAlign::Center => rect.x + (rect.width - text_w) * 0.5,
+                astra_render::TextAlign::End => rect.x + rect.width - text_w,
+            };
+            let y = rect.y + (rect.height - text_h) * 0.5;
+            Some(EmbeddedOp::Text5x7 {
+                x: x.max(0.0) as u32,
+                y: y.max(0.0) as u32,
+                text: text.as_str(),
+                scale,
+                color: to_rgb(*color),
+            })
+        }
         DrawCommand::BackdropSurface { rect, material, .. } => {
             // Embedded/software profile automatically resolves every material to Opaque (zero blur cost).
             let astra_render::BackdropMaterial::Solid { color } = material.resolve_for(

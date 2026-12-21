@@ -15,6 +15,7 @@ pub mod haptics;
 pub mod image_pipeline;
 mod node_cache;
 pub mod tessellator;
+mod tessellator_geom;
 pub mod window_chrome;
 
 pub use app_runner::{run_app, ActionContext, AppConfig};
@@ -108,5 +109,30 @@ mod tests {
         assert_eq!(verts[0].rect_half_size, [200.0, 150.0]);
         assert_eq!(verts[0].params[0], 12.0);
         assert!((verts[0].params[1] - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn aligned_text_run_shifts_x_for_start_center_end() {
+        let mut engine = TextEngine::new();
+        if !engine.has_fonts() {
+            return;
+        }
+        let min_x_for = |align: astra_render::TextAlign, engine: &mut TextEngine| -> f32 {
+            let mut dl = DisplayList::new();
+            dl.push(DrawCommand::AlignedTextRun {
+                rect: Rect::new(0.0, 0.0, 400.0, 40.0),
+                text: "OK".into(),
+                font_size: 14.0,
+                style: astra_render::TextWeightStyle::Sans,
+                align,
+                color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            });
+            let batches = tessellate_display_list(&dl, 400.0, 100.0, 2.0, engine, FontStyle::Sans);
+            batches[0].vertices.iter().map(|v| v.pos[0]).fold(f32::INFINITY, f32::min)
+        };
+        let x_start = min_x_for(astra_render::TextAlign::Start, &mut engine);
+        let x_center = min_x_for(astra_render::TextAlign::Center, &mut engine);
+        let x_end = min_x_for(astra_render::TextAlign::End, &mut engine);
+        assert!(x_start < x_center && x_center < x_end);
     }
 }

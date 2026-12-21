@@ -57,7 +57,9 @@ pub mod prelude {
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
         with_reactive_scope, CxMemo, CxSignal, Effect, Memo, ReactiveRuntime, Signal, State, Store,
     };
-    pub use astra_render::{BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId};
+    pub use astra_render::{
+        BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId, TextAlign,
+    };
     pub use astra_style_layout::{
         Alignment, Color, Constraints, FontWeight, Length, Material3ColorScheme, Overflow,
         ShapeMorph, ShapeScale, StateLayerRole, Style, StyleSheet, TextOverflow, TextWrap,
@@ -65,9 +67,9 @@ pub mod prelude {
     };
     pub use astra_widgets::{
         Badge, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics, Dialog, DropdownSelect,
-        EditableTextState, HStack, ProgressBar, RadioGroup, Scaffold, ScrollState2D,
-        ScrollThumbMetrics, SegmentedControl, Slider, SnackbarHost, Switch, TabRow, Text, VStack,
-        View, ViewExt, VirtualListModel, ZStack,
+        EditableTextState, HStack, OverlayRect, ProgressBar, RadioGroup, Scaffold, ScrollState2D,
+        ScrollThumbMetrics, SegmentedControl, Slider, SnackbarHost, Switch, TabRow, Text,
+        TooltipState, VStack, View, ViewExt, VirtualListModel, ZStack,
     };
 }
 
