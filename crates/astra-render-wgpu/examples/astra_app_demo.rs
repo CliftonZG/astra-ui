@@ -40,6 +40,7 @@ struct DemoHost {
     cursor: (f32, f32),
     modifiers: Modifiers,
     needs_remount: bool,
+    backdrop_valid: bool,
     fps: FpsWindow,
     res: ResourceMonitor,
     last_cpu_ms: f32,
@@ -71,6 +72,7 @@ impl DemoHost {
             cursor: (0.0, 0.0),
             modifiers: Modifiers::default(),
             needs_remount: true,
+            backdrop_valid: false,
             fps: FpsWindow::new(),
             res: ResourceMonitor::spawn(),
             last_cpu_ms: 0.0,
@@ -151,6 +153,7 @@ impl DemoHost {
                     ThemeTokens::light()
                 };
                 self.state.status = if self.state.dark { "Dark theme" } else { "Light theme" };
+                self.backdrop_valid = false;
             }
             _ => return,
         }
@@ -192,12 +195,13 @@ impl DemoHost {
 
             let (w, h) = self.size;
             let fy = (h - footer_h).max(0.0);
-            let mut hud_dl = DisplayList::new();
-            hud_dl.push(DrawCommand::FillRect {
-                rect: Rect::new(0.0, fy, w, footer_h),
+            let hud_rect = Rect::new(0.0, fy, w, footer_h);
+            let mut combined_dl = self.app.display_list().clone();
+            combined_dl.push(DrawCommand::FillRect {
+                rect: hud_rect,
                 color: ColorRgba { r: surf.r, g: surf.g, b: surf.b, a: 1.0 },
             });
-            hud_dl.push(DrawCommand::Hairline {
+            combined_dl.push(DrawCommand::Hairline {
                 x0: 0.0,
                 y0: fy + 0.5,
                 x1: w,
@@ -217,7 +221,7 @@ impl DemoHost {
                 u8::from(rec.remounted),
             );
             let hud_color = ColorRgba { r: text_hi.r, g: text_hi.g, b: text_hi.b, a: 0.9 };
-            hud_dl.push(DrawCommand::AlignedTextRun {
+            combined_dl.push(DrawCommand::AlignedTextRun {
                 rect: Rect::new(14.0, fy + 4.0, (w - 28.0).max(120.0), 18.0),
                 text: line1,
                 font_size: 10.5,
@@ -225,7 +229,7 @@ impl DemoHost {
                 align: TextAlign::Start,
                 color: hud_color,
             });
-            hud_dl.push(DrawCommand::AlignedTextRun {
+            combined_dl.push(DrawCommand::AlignedTextRun {
                 rect: Rect::new(14.0, fy + 22.0, (w - 28.0).max(120.0), 18.0),
                 text: line2,
                 font_size: 10.5,
@@ -235,17 +239,27 @@ impl DemoHost {
             });
 
             backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
-            backend.begin_frame();
-            backend.submit_backdrop_styled(
-                self.app.display_list(),
-                w,
-                h,
-                FontStyle::Sans,
-            );
             backend.begin_overlay();
-            backend.submit_overlay_styled(&hud_dl, w, h, FontStyle::Sans);
+            backend.submit_overlay_styled(&combined_dl, w, h, FontStyle::Sans);
             self.last_cpu_ms = t0.elapsed().as_secs_f32() * 1000.0;
-            backend.present();
+            if self.backdrop_valid && !rec.remounted {
+                let mut damage = vec![hud_rect];
+                if let Some(d) = self.app.last_damage_rect() {
+                    let pad = 6.0;
+                    damage.push(Rect::new(
+                        (d.x - pad).max(0.0),
+                        (d.y - pad).max(0.0),
+                        (d.width + pad * 2.0).min(w),
+                        (d.height + pad * 2.0).min(h),
+                    ));
+                }
+                backend.present_overlay_partial(&damage);
+            } else {
+                backend.begin_frame();
+                backend.submit_backdrop_styled(&DisplayList::new(), w, h, FontStyle::Sans);
+                backend.present();
+                self.backdrop_valid = true;
+            }
             self.last_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
 
             if t0.duration_since(self.last_log) >= Duration::from_millis(500) {
@@ -332,6 +346,7 @@ impl ApplicationHandler for DemoHost {
                 }
                 self.size = (sz.width as f32 / self.scale as f32, sz.height as f32 / self.scale as f32);
                 self.needs_remount = true;
+                self.backdrop_valid = false;
                 if let Some(ref w) = self.window {
                     w.request_redraw();
                 }

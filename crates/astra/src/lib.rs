@@ -124,6 +124,7 @@ pub struct AstraApp {
     last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
     last_reconcile: ReconcileStats,
+    last_damage_rect: Option<Rect>,
     frame_index: u64,
 }
 
@@ -153,6 +154,7 @@ impl AstraApp {
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
             last_reconcile: ReconcileStats::default(),
+            last_damage_rect: None,
             frame_index: 0,
         }
     }
@@ -238,6 +240,12 @@ impl AstraApp {
         self.last_reconcile
     }
 
+    /// Returns the union damage rectangle of nodes repainted during the most recent frame.
+    #[must_use]
+    pub fn last_damage_rect(&self) -> Option<Rect> {
+        self.last_damage_rect
+    }
+
     fn mount_view_node(&mut self, incoming: ViewNode, constraints: Constraints) -> FrameProfile {
         let root_id = self.widgets.mount(PrebuiltView(incoming));
         self.nodes.clear();
@@ -309,6 +317,7 @@ impl AstraApp {
         self.backend.submit_display_list(&composed);
         self.backend.present();
         self.last_display_list = composed;
+        self.last_damage_rect = paint_stats.damage_rect;
 
         self.devtools.record_frame(
             self.frame_index,
