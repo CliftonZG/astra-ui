@@ -1,0 +1,130 @@
+//! Unified paint-order hit-testing, hover tracking, focus state, and click dispatch.
+
+use astra_render::Rect;
+use astra_style_layout::LayoutTree;
+use astra_widgets::ViewNode;
+
+/// Interactive hit-test entry generated from the laid-out widget tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitTarget {
+    pub id: u64,
+    pub rect: Rect,
+    pub action: Option<String>,
+    pub focusable: bool,
+}
+
+impl HitTarget {
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.rect.x
+            && x <= self.rect.x + self.rect.width
+            && y >= self.rect.y
+            && y <= self.rect.y + self.rect.height
+    }
+}
+
+/// Result of dispatching a primary click against [`HitTestTree`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClickOutcome {
+    pub action: Option<String>,
+    pub focus_change: Option<(Option<u64>, Option<u64>)>,
+}
+
+/// Retained hit-test list rebuilt from layout geometry in front-to-back order.
+#[derive(Debug, Clone, Default)]
+pub struct HitTestTree {
+    targets: Vec<HitTarget>,
+    hovered_id: Option<u64>,
+    focused_id: Option<u64>,
+}
+
+impl HitTestTree {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Rebuilds hit targets from `root` and computed rects inside `layout`.
+    pub fn rebuild_from_layout(&mut self, root: &ViewNode, layout: &LayoutTree) {
+        self.targets.clear();
+        collect_targets(root, layout, &mut self.targets);
+    }
+
+    /// Returns the topmost interactive target containing `(x, y)`.
+    #[must_use]
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<&HitTarget> {
+        self.targets.iter().rev().find(|t| t.contains(x, y))
+    }
+
+    /// Updates hover state for `(x, y)` and returns `(previous_hovered, next_hovered)` when changed.
+    pub fn update_hover(&mut self, x: f32, y: f32) -> Option<(Option<u64>, Option<u64>)> {
+        let next = self.hit_test(x, y).map(|t| t.id);
+        if next == self.hovered_id {
+            return None;
+        }
+        let prev = self.hovered_id;
+        self.hovered_id = next;
+        Some((prev, next))
+    }
+
+    /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
+    pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
+        let target = self.hit_test(x, y).cloned();
+        let next_focus = target.as_ref().filter(|t| t.focusable).map(|t| t.id);
+        let focus_change = if next_focus != self.focused_id {
+            let prev = self.focused_id;
+            self.focused_id = next_focus;
+            Some((prev, next_focus))
+        } else {
+            None
+        };
+        ClickOutcome {
+            action: target.and_then(|t| t.action),
+            focus_change,
+        }
+    }
+
+    #[must_use]
+    pub fn hovered_id(&self) -> Option<u64> {
+        self.hovered_id
+    }
+
+    #[must_use]
+    pub fn focused_id(&self) -> Option<u64> {
+        self.focused_id
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.targets.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.targets.is_empty()
+    }
+}
+
+fn collect_targets(node: &ViewNode, layout: &LayoutTree, out: &mut Vec<HitTarget>) {
+    let interactive = node.modifiers.on_click.is_some()
+        || matches!(
+            node.kind.as_str(),
+            "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
+        );
+    if interactive {
+        if let Some(lr) = layout.rect(node.id.0) {
+            out.push(HitTarget {
+                id: node.id.0,
+                rect: Rect::new(lr.x, lr.y, lr.width, lr.height),
+                action: node.modifiers.on_click.clone(),
+                focusable: matches!(
+                    node.kind.as_str(),
+                    "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
+                ),
+            });
+        }
+    }
+    for child in &node.children {
+        collect_targets(child, layout, out);
+    }
+}
