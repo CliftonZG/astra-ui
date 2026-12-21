@@ -6,6 +6,7 @@
 
 pub mod app_runner;
 pub mod backend;
+pub mod clipboard;
 pub mod dynamic_color;
 pub mod glass;
 pub mod glyphs;
@@ -18,6 +19,7 @@ pub mod window_chrome;
 
 pub use app_runner::{run_app, ActionContext, AppConfig};
 pub use backend::WgpuBackend;
+pub use clipboard::{NativeClipboardPort, NativeSoftKeyboardPort};
 pub use dynamic_color::{
     install_system_theme_observer, read_system_seed_color, NativeSystemThemePort,
 };

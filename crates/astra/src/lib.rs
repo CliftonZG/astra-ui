@@ -50,8 +50,8 @@ pub mod prelude {
         AdaptiveTokens, DesignLanguage, DisplayId, DisplayInfo, DynamicColorRoles,
         DynamicColorSource, GesturePhase, HapticCapabilities, HapticEffect, HapticPolicy,
         HapticPort, HapticStep, HapticStyle, MultiWindowRegistry, PlatformKind,
-        ResponsiveBreakpoint, SafeAreaInsets, SystemThemePort, SystemThemeSnapshot, ThemeSource,
-        ZoomAnchor, ZoomState,
+        ResponsiveBreakpoint, SafeAreaInsets, SoftKeyboardPort, SystemThemePort,
+        SystemThemeSnapshot, ThemeSource, ZoomAnchor, ZoomState,
     };
     pub use astra_reactive::{
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
@@ -65,8 +65,9 @@ pub mod prelude {
     };
     pub use astra_widgets::{
         Badge, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics, Dialog, DropdownSelect,
-        HStack, ProgressBar, RadioGroup, Scaffold, ScrollThumbMetrics, SegmentedControl, Slider,
-        SnackbarHost, Switch, TabRow, Text, VStack, View, ViewExt, VirtualListModel, ZStack,
+        EditableTextState, HStack, ProgressBar, RadioGroup, Scaffold, ScrollState2D,
+        ScrollThumbMetrics, SegmentedControl, Slider, SnackbarHost, Switch, TabRow, Text, VStack,
+        View, ViewExt, VirtualListModel, ZStack,
     };
 }
 
