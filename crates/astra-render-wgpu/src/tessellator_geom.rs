@@ -1,8 +1,42 @@
-//! Low-level SDF, ripple, and glyph-atlas vertex emission helpers for the `wgpu` tessellator.
+//! Low-level SDF, ripple, hairline, and glyph-atlas vertex emission helpers for the `wgpu` tessellator.
 
 use crate::tessellator::Vertex;
 use astra_render::{ColorRgba, Rect, TextWeightStyle};
 use astra_text::{FontStyle, ShapedLine};
+
+/// Logical surface dimensions and DPI scale passed to tessellation helpers.
+#[derive(Clone, Copy)]
+pub(crate) struct SurfaceMetrics {
+    pub w: f32,
+    pub h: f32,
+    pub dpi: f32,
+}
+
+/// SDF fragment parameters packed into vertex attributes.
+#[derive(Clone, Copy)]
+pub(crate) struct SdfParams {
+    pub radius: f32,
+    pub param1: f32,
+    pub mode: f32,
+}
+
+/// Geometry descriptor for a radial ink ripple clipped to a rounded rectangle.
+#[derive(Clone, Copy)]
+pub(crate) struct RippleSpec {
+    pub rect: Rect,
+    pub radius: f32,
+    pub center: (f32, f32),
+    pub ripple_radius: f32,
+}
+
+/// Endpoints of an axis-aligned 1-physical-pixel hairline divider.
+#[derive(Clone, Copy)]
+pub(crate) struct HairlineSpec {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
 
 /// Converts a single sRGB color channel in `[0.0, 1.0]` to linear light space.
 ///
@@ -39,86 +73,73 @@ pub(crate) fn map_text_style(style: TextWeightStyle) -> FontStyle {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn push_shaped_line(
     out: &mut Vec<Vertex>,
     shaped: &ShapedLine,
-    origin_x: f32,
-    origin_y: f32,
-    dpi: f32,
+    origin: (f32, f32),
     color: [f32; 4],
-    w: f32,
-    h: f32,
+    surface: SurfaceMetrics,
 ) {
     for g in &shaped.glyphs {
-        let gw = g.region.width as f32 / dpi;
-        let gh = g.region.height as f32 / dpi;
-        let r = Rect::new(origin_x + g.x, origin_y + g.y, gw, gh);
+        let gw = g.region.width as f32 / surface.dpi;
+        let gh = g.region.height as f32 / surface.dpi;
+        let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
         push_glyph_quad(
             out,
             r,
             color,
             [g.region.u0, g.region.v0, g.region.u1, g.region.v1],
-            w,
-            h,
+            surface,
         );
     }
 }
 
-fn to_ndc(x: f32, y: f32, w: f32, h: f32) -> [f32; 2] {
-    [(x / w) * 2.0 - 1.0, 1.0 - (y / h) * 2.0]
+fn to_ndc(x: f32, y: f32, surface: SurfaceMetrics) -> [f32; 2] {
+    [(x / surface.w) * 2.0 - 1.0, 1.0 - (y / surface.h) * 2.0]
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn push_ripple_quad(
     out: &mut Vec<Vertex>,
-    rect: Rect,
-    radius: f32,
-    center: (f32, f32),
-    ripple_radius: f32,
+    spec: RippleSpec,
     color: [f32; 4],
-    w: f32,
-    h: f32,
+    surface: SurfaceMetrics,
 ) {
-    if rect.width <= 0.0 || rect.height <= 0.0 || ripple_radius <= 0.0 {
+    let rect = spec.rect;
+    if rect.width <= 0.0 || rect.height <= 0.0 || spec.ripple_radius <= 0.0 {
         return;
     }
-    let u = ((center.0 - rect.x) / rect.width).clamp(0.0, 1.0);
-    let v = ((center.1 - rect.y) / rect.height).clamp(0.0, 1.0);
+    let u = ((spec.center.0 - rect.x) / rect.width).clamp(0.0, 1.0);
+    let v = ((spec.center.1 - rect.y) / rect.height).clamp(0.0, 1.0);
     let packed = (u * 1024.0).round() * 2048.0 + (v * 1024.0).round();
     let x0 = rect.x;
     let y0 = rect.y;
     let x1 = rect.x + rect.width;
     let y1 = rect.y + rect.height;
     let half = [rect.width * 0.5, rect.height * 0.5];
-    let params = [radius, ripple_radius, 4.0, packed];
-    let v0 = Vertex { pos: to_ndc(x0, y0, w, h), color, uv: [0.0, 0.0], rect_half_size: half, params };
-    let v1 = Vertex { pos: to_ndc(x1, y0, w, h), color, uv: [1.0, 0.0], rect_half_size: half, params };
-    let v2 = Vertex { pos: to_ndc(x1, y1, w, h), color, uv: [1.0, 1.0], rect_half_size: half, params };
-    let v3 = Vertex { pos: to_ndc(x0, y1, w, h), color, uv: [0.0, 1.0], rect_half_size: half, params };
+    let params = [spec.radius, spec.ripple_radius, 4.0, packed];
+    let v0 = Vertex { pos: to_ndc(x0, y0, surface), color, uv: [0.0, 0.0], rect_half_size: half, params };
+    let v1 = Vertex { pos: to_ndc(x1, y0, surface), color, uv: [1.0, 0.0], rect_half_size: half, params };
+    let v2 = Vertex { pos: to_ndc(x1, y1, surface), color, uv: [1.0, 1.0], rect_half_size: half, params };
+    let v3 = Vertex { pos: to_ndc(x0, y1, surface), color, uv: [0.0, 1.0], rect_half_size: half, params };
     out.extend_from_slice(&[v0, v1, v2, v0, v2, v3]);
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn push_sdf_quad(
     out: &mut Vec<Vertex>,
     rect: Rect,
     color: [f32; 4],
-    radius: f32,
-    param1: f32,
-    mode: f32,
-    w: f32,
-    h: f32,
+    sdf: SdfParams,
+    surface: SurfaceMetrics,
 ) {
     if rect.width <= 0.0 || rect.height <= 0.0 {
         return;
     }
-    let tl = to_ndc(rect.x, rect.y, w, h);
-    let tr = to_ndc(rect.x + rect.width, rect.y, w, h);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, w, h);
-    let bl = to_ndc(rect.x, rect.y + rect.height, w, h);
+    let tl = to_ndc(rect.x, rect.y, surface);
+    let tr = to_ndc(rect.x + rect.width, rect.y, surface);
+    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, surface);
+    let bl = to_ndc(rect.x, rect.y + rect.height, surface);
     let half = [rect.width * 0.5, rect.height * 0.5];
-    let params = [radius, param1, mode, 0.0];
+    let params = [sdf.radius, sdf.param1, sdf.mode, 0.0];
     out.extend_from_slice(&[
         Vertex { pos: tl, color, uv: [0.0, 0.0], rect_half_size: half, params },
         Vertex { pos: bl, color, uv: [0.0, 1.0], rect_half_size: half, params },
@@ -134,16 +155,15 @@ pub(crate) fn push_glyph_quad(
     rect: Rect,
     color: [f32; 4],
     uvs: [f32; 4],
-    w: f32,
-    h: f32,
+    surface: SurfaceMetrics,
 ) {
     if rect.width <= 0.0 || rect.height <= 0.0 {
         return;
     }
-    let tl = to_ndc(rect.x, rect.y, w, h);
-    let tr = to_ndc(rect.x + rect.width, rect.y, w, h);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, w, h);
-    let bl = to_ndc(rect.x, rect.y + rect.height, w, h);
+    let tl = to_ndc(rect.x, rect.y, surface);
+    let tr = to_ndc(rect.x + rect.width, rect.y, surface);
+    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, surface);
+    let bl = to_ndc(rect.x, rect.y + rect.height, surface);
     let half = [rect.width * 0.5, rect.height * 0.5];
     let params = [0.0, 0.0, 3.0, 0.0];
     out.extend_from_slice(&[
@@ -156,30 +176,25 @@ pub(crate) fn push_glyph_quad(
     ]);
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn push_hairline_quad(
     out: &mut Vec<Vertex>,
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
+    spec: HairlineSpec,
     color: [f32; 4],
-    dpi: f32,
-    w: f32,
-    h: f32,
+    surface: SurfaceMetrics,
 ) {
+    let dpi = surface.dpi;
     let px = 1.0 / dpi;
     let snap = |v: f32| (v * dpi).round() / dpi;
-    let rect = if (x1 - x0).abs() >= (y1 - y0).abs() {
-        let sx0 = snap(x0.min(x1));
-        let sx1 = snap(x0.max(x1));
-        let sy = snap((y0 + y1) * 0.5);
+    let rect = if (spec.x1 - spec.x0).abs() >= (spec.y1 - spec.y0).abs() {
+        let sx0 = snap(spec.x0.min(spec.x1));
+        let sx1 = snap(spec.x0.max(spec.x1));
+        let sy = snap((spec.y0 + spec.y1) * 0.5);
         Rect::new(sx0, sy, (sx1 - sx0).max(0.0), px)
     } else {
-        let sx = snap((x0 + x1) * 0.5);
-        let sy0 = snap(y0.min(y1));
-        let sy1 = snap(y0.max(y1));
+        let sx = snap((spec.x0 + spec.x1) * 0.5);
+        let sy0 = snap(spec.y0.min(spec.y1));
+        let sy1 = snap(spec.y0.max(spec.y1));
         Rect::new(sx, sy0, px, (sy1 - sy0).max(0.0))
     };
-    push_sdf_quad(out, rect, color, 0.0, 0.0, 0.0, w, h);
+    push_sdf_quad(out, rect, color, SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 }, surface);
 }

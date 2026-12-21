@@ -24,6 +24,16 @@ pub(crate) struct BackdropNodeCache {
     nodes: BTreeMap<u64, CachedNode>,
 }
 
+/// Surface and styling context for updating a cached backdrop node.
+#[derive(Clone, Copy)]
+pub(crate) struct NodeUpdateCtx {
+    pub logical_w: f32,
+    pub logical_h: f32,
+    pub scale_factor: f32,
+    pub style: FontStyle,
+    pub effect_quality: EffectQuality,
+}
+
 impl BackdropNodeCache {
     pub(crate) fn new() -> Self {
         Self {
@@ -31,34 +41,29 @@ impl BackdropNodeCache {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn update_node(
         &mut self,
         node_id: u64,
         list: &DisplayList,
-        logical_w: f32,
-        logical_h: f32,
-        scale_factor: f32,
+        ctx: NodeUpdateCtx,
         text_engine: &mut TextEngine,
-        style: FontStyle,
-        effect_quality: EffectQuality,
     ) {
         let (batches, atlas_epoch) = tessellate_epoch_safe(
             list,
-            logical_w,
-            logical_h,
-            scale_factor,
+            ctx.logical_w,
+            ctx.logical_h,
+            ctx.scale_factor,
             text_engine,
-            style,
-            effect_quality,
+            ctx.style,
+            ctx.effect_quality,
         );
         self.nodes.insert(
             node_id,
             CachedNode {
                 list: list.clone(),
-                logical_w,
-                logical_h,
-                style,
+                logical_w: ctx.logical_w,
+                logical_h: ctx.logical_h,
+                style: ctx.style,
                 batches,
                 atlas_epoch,
             },
@@ -165,26 +170,15 @@ mod tests {
         let mut cache = BackdropNodeCache::new();
         let initial_epoch = engine.atlas_epoch();
 
-        cache.update_node(
-            1,
-            &text_list("Toolbar"),
-            800.0,
-            600.0,
-            2.0,
-            &mut engine,
-            FontStyle::Sans,
-            EffectQuality::Balanced,
-        );
-        cache.update_node(
-            2,
-            &text_list("Sidebar"),
-            800.0,
-            600.0,
-            2.0,
-            &mut engine,
-            FontStyle::Sans,
-            EffectQuality::Balanced,
-        );
+        let ctx = NodeUpdateCtx {
+            logical_w: 800.0,
+            logical_h: 600.0,
+            scale_factor: 2.0,
+            style: FontStyle::Sans,
+            effect_quality: EffectQuality::Balanced,
+        };
+        cache.update_node(1, &text_list("Toolbar"), ctx, &mut engine);
+        cache.update_node(2, &text_list("Sidebar"), ctx, &mut engine);
         assert_eq!(cache.nodes[&1].atlas_epoch, initial_epoch);
         assert_eq!(cache.nodes[&2].atlas_epoch, initial_epoch);
 

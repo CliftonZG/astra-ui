@@ -7,10 +7,10 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::glass::{GlassBatch, GlassPipeline};
+use crate::glass::{GlassBatch, GlassPassTargets, GlassPipeline};
 use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 use crate::gpu_context::GpuContext;
-use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache};
+use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache, NodeUpdateCtx};
 use crate::tessellator::{
     srgb_to_linear, tessellate_display_list_with_effects, DrawBatch, Vertex,
 };
@@ -344,12 +344,14 @@ impl WgpuBackend {
         self.backdrop_cache.update_node(
             node_id,
             list,
-            logical_w,
-            logical_h,
-            self.scale_factor,
+            NodeUpdateCtx {
+                logical_w,
+                logical_h,
+                scale_factor: self.scale_factor,
+                style,
+                effect_quality: self.effect_quality,
+            },
             &mut self.text_engine,
-            style,
-            self.effect_quality,
         );
     }
 
@@ -509,11 +511,12 @@ impl WgpuBackend {
             );
             let full_scissor = [(None, 0, 0, self.config.width, self.config.height)];
             self.glass.draw_glass_pass(
-                &self.gpu.device,
-                &self.gpu.queue,
+                &self.gpu,
                 &mut encoder,
-                &self.layers.backdrop_view,
-                &self.layers.composed_view,
+                GlassPassTargets {
+                    backdrop_view: &self.layers.backdrop_view,
+                    target_view: &self.layers.composed_view,
+                },
                 &self.overlay_glass_batches,
                 &full_scissor,
             );
@@ -648,11 +651,12 @@ impl WgpuBackend {
                 .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
                 .collect();
             self.glass.draw_glass_pass(
-                &self.gpu.device,
-                &self.gpu.queue,
+                &self.gpu,
                 &mut encoder,
-                &self.layers.backdrop_view,
-                &self.layers.composed_view,
+                GlassPassTargets {
+                    backdrop_view: &self.layers.backdrop_view,
+                    target_view: &self.layers.composed_view,
+                },
                 &self.overlay_glass_batches,
                 &glass_scissors,
             );

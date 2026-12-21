@@ -29,7 +29,7 @@ pub use dynamic_color::{
     install_system_theme_observer, read_system_seed_color, NativeSystemThemePort,
 };
 pub use file_dialog::NativeFileDialogPort;
-pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
+pub use glass::{GlassBatch, GlassPassTargets, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 pub use gpu_context::GpuContext;

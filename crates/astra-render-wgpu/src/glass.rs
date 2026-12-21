@@ -37,6 +37,12 @@ impl GlassVertex {
     }
 }
 
+/// Texture views sampled and rendered during a glass compositing pass.
+pub struct GlassPassTargets<'a> {
+    pub backdrop_view: &'a wgpu::TextureView,
+    pub target_view: &'a wgpu::TextureView,
+}
+
 /// Scissor-grouped glass quads rendered over the cached backdrop.
 #[derive(Debug, Clone)]
 pub struct GlassBatch {
@@ -45,16 +51,15 @@ pub struct GlassBatch {
 }
 
 /// Pushes a 6-vertex rounded glass quad into `out`.
-#[allow(clippy::too_many_arguments)]
 pub fn push_glass_quad(
     out: &mut Vec<GlassVertex>,
     rect: Rect,
-    surface_w: f32,
-    surface_h: f32,
+    surface_size: [f32; 2],
     tint: [f32; 4],
     params0: [f32; 4],
     params1: [f32; 4],
 ) {
+    let [surface_w, surface_h] = surface_size;
     let x0 = rect.x / surface_w * 2.0 - 1.0;
     let x1 = (rect.x + rect.width) / surface_w * 2.0 - 1.0;
     let y0 = 1.0 - rect.y / surface_h * 2.0;
@@ -249,18 +254,19 @@ impl GlassPipeline {
         self.blur_rebuilds += 1;
     }
 
-    /// Uploads glass quads and draws them onto `target_view` with optional scissor filtering.
-    #[allow(clippy::too_many_arguments)]
+    /// Uploads glass quads and draws them onto `targets.target_view` with optional scissor filtering.
     pub fn draw_glass_pass(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        gpu: &crate::GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        backdrop_view: &wgpu::TextureView,
-        target_view: &wgpu::TextureView,
+        targets: GlassPassTargets<'_>,
         batches: &[GlassBatch],
         scissors: &[(Option<Rect>, u32, u32, u32, u32)],
     ) {
+        let device = &gpu.device;
+        let queue = &gpu.queue;
+        let backdrop_view = targets.backdrop_view;
+        let target_view = targets.target_view;
         let mut verts = Vec::new();
         for b in batches {
             verts.extend_from_slice(&b.vertices);
