@@ -17,6 +17,7 @@ pub struct WgpuBackend {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    blit_pipeline: wgpu::RenderPipeline,
     atlas_texture: wgpu::Texture,
     atlas_bind_group: wgpu::BindGroup,
     layer_bgl: wgpu::BindGroupLayout,
@@ -165,14 +166,14 @@ impl WgpuBackend {
             label: Some("astra-ui-sdf-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let ui_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("astra-ui-pipeline-layout"),
-            bind_group_layouts: &[&atlas_bgl, &layer_bgl],
+            bind_group_layouts: &[&atlas_bgl],
             push_constant_ranges: &[],
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("astra-ui-sdf-pipeline"),
-            layout: Some(&pipeline_layout),
+            layout: Some(&ui_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
@@ -185,6 +186,45 @@ impl WgpuBackend {
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..wgpu::PrimitiveState::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("astra-blit-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("blit.wgsl").into()),
+        });
+        let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("astra-blit-pipeline-layout"),
+            bind_group_layouts: &[&layer_bgl],
+            push_constant_ranges: &[],
+        });
+        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("astra-blit-pipeline"),
+            layout: Some(&blit_layout),
+            vertex: wgpu::VertexState {
+                module: &blit_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Vertex::desc()],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -215,6 +255,7 @@ impl WgpuBackend {
             queue,
             config,
             pipeline,
+            blit_pipeline,
             atlas_texture,
             atlas_bind_group,
             layer_bgl,
@@ -452,7 +493,6 @@ impl WgpuBackend {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.atlas_bind_group, &[]);
-            pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
             pass.set_vertex_buffer(0, self.overlay_vbuf.buffer().slice(..));
             for &(sx, sy, sw, sh) in &physical_rects {
                 pass.set_scissor_rect(sx, sy, sw, sh);
@@ -489,7 +529,6 @@ impl WgpuBackend {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.atlas_bind_group, &[]);
-        pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
         for &(clip, start, count) in ranges {
             if count == 0 {
@@ -522,9 +561,8 @@ impl WgpuBackend {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.atlas_bind_group, &[]);
-        pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
+        pass.set_pipeline(&self.blit_pipeline);
+        pass.set_bind_group(0, &self.layers.composed_bind_group, &[]);
         pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
         pass.set_vertex_buffer(0, self.blit_vbuf.slice(..));
         pass.draw(0..6, 0..1);

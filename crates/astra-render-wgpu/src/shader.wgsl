@@ -1,4 +1,4 @@
-// Unified SDF rounded-rect / border / soft-shadow + R8 glyph-atlas + offscreen blit shader.
+// Clean UI-only SDF + Swash R8 glyph-atlas shader (never binds composed_tex).
 
 @group(0) @binding(0)
 var atlas_tex: texture_2d<f32>;
@@ -6,19 +6,11 @@ var atlas_tex: texture_2d<f32>;
 @group(0) @binding(1)
 var atlas_samp: sampler;
 
-@group(1) @binding(0)
-var composed_tex: texture_2d<f32>;
-
-@group(1) @binding(1)
-var composed_samp: sampler;
-
 struct VertexInput {
     @location(0) position: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) rect_half_size: vec2<f32>,
-    // params = (radius, border_width_or_blur, mode, unused)
-    // mode: 0 = SDF fill, 1 = SDF border, 2 = soft shadow, 3 = glyph atlas, 4 = offscreen blit
     @location(4) params: vec4<f32>,
 }
 
@@ -49,11 +41,6 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mode = i32(in.params.z + 0.5);
-
-    if mode == 4 {
-        // Direct blit from retained offscreen composed layer texture to swapchain.
-        return textureSample(composed_tex, composed_samp, in.uv);
-    }
 
     if mode == 3 {
         let coverage = textureSample(atlas_tex, atlas_samp, in.uv).r;
