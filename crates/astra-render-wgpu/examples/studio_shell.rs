@@ -1,4 +1,4 @@
-//! AgentM Studio — Astra UI Native Shell with true retained multi-layer partial-damage
+//! Astra UI IDE Shell Example with retained multi-layer partial-damage
 //! compositing and demand-driven `ControlFlow::WaitUntil` caret blinking (0% idle waste).
 //!
 //! Run with:
@@ -145,7 +145,7 @@ impl StudioShellApp {
         buffers.insert(
             "main.rs".into(),
             TextInputState::new(
-                "//! AgentM Studio — Partial-Damage Retained Layer Engine\n\
+                "//! Astra UI — Partial-Damage Retained Layer Engine\n\
                  \n\
                  // Watch the window title while the caret blinks!\n\
                  // Partial Hits climbs every 530ms while Full stays frozen.\n\
@@ -247,6 +247,17 @@ impl StudioShellApp {
         app
     }
 
+    fn editor_bounds(&self) -> Rect {
+        let toolbar_h = 44.0;
+        let status_h = 28.0;
+        let tab_h = 34.0;
+        let sidebar_w = 244.0;
+        let ai_w = 320.0;
+        let body_h = (self.logical_size.1 - toolbar_h - status_h).max(160.0);
+        let editor_w = (self.logical_size.0 - sidebar_w - ai_w).max(240.0);
+        Rect::new(sidebar_w, toolbar_h + tab_h, editor_w, (body_h - tab_h).max(80.0))
+    }
+
     fn caret_rect(&self) -> Rect {
         let sidebar_w = 244.0;
         let toolbar_h = 44.0;
@@ -276,6 +287,7 @@ impl StudioShellApp {
         let cr = self.caret_rect();
         // Expand by 3px so optional damage box fits cleanly inside the tracked rect.
         let padded = Rect::new(cr.x - 3.0, cr.y - 3.0, cr.width + 6.0, cr.height + 6.0);
+        self.render_tree.set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
         self.render_tree.update_bounds(NODE_CARET_OVERLAY, padded);
     }
 
@@ -350,7 +362,7 @@ impl StudioShellApp {
                     dl.push(DrawCommand::FillRect { rect: Rect::new(0.0, toolbar_h - 1.0, w, 1.0), color: pal.border });
                     dl.push(DrawCommand::RoundedRect { rect: Rect::new(14.0, 9.0, 26.0, 26.0), radius: 7.0, color: pal.accent });
                     dl.push(DrawCommand::TextRun { origin: (21.0, 14.0), text: "A".into(), font_size: 14.0, color: rgba(1.0, 1.0, 1.0, 1.0) });
-                    dl.push(DrawCommand::TextRun { origin: (48.0, 13.0), text: "AgentM Studio".into(), font_size: 14.0, color: pal.fg });
+                    dl.push(DrawCommand::TextRun { origin: (48.0, 13.0), text: "Astra UI IDE".into(), font_size: 14.0, color: pal.fg });
                     dl.push(DrawCommand::RoundedRect { rect: Rect::new(164.0, 11.0, 146.0, 22.0), radius: 6.0, color: pal.accent_soft });
                     dl.push(DrawCommand::TextRun { origin: (174.0, 15.0), text: "Partial-Damage GPU".into(), font_size: 11.5, color: pal.accent });
 
@@ -516,7 +528,7 @@ impl StudioShellApp {
                 0.0
             };
             win.set_title(&format!(
-                "AgentM Studio — Astra UI | Path: {} | Partial Hits: {} | Full: {} | Last Damage: {:.4}%",
+                "Astra UI IDE | Path: {} | Partial Hits: {} | Full: {} | Last Damage: {:.4}%",
                 backend.stats.last_path,
                 backend.stats.backdrop_cache_hits,
                 backend.stats.full_backdrop_renders,
@@ -550,7 +562,7 @@ impl ApplicationHandler for StudioShellApp {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("AgentM Studio — Astra UI Native Shell (Partial-Damage GPU)")
+            .with_title("Astra UI — Native IDE Shell Example (Partial-Damage GPU)")
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         self.scale_factor = window.scale_factor();
@@ -567,8 +579,12 @@ impl ApplicationHandler for StudioShellApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.window_focused || self.focus != FocusPane::Editor {
-            // Zero idle CPU wakeups when window is unfocused or caret isn't active.
+        let viewport = Rect::new(0.0, 0.0, self.logical_size.0, self.logical_size.1);
+        if !self.window_focused
+            || self.focus != FocusPane::Editor
+            || !self.render_tree.is_node_visible(NODE_CARET_OVERLAY, viewport)
+        {
+            // Zero idle CPU wakeups when window is unfocused, caret isn't active, or caret is clipped out.
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }

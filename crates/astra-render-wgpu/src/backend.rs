@@ -433,6 +433,15 @@ impl WgpuBackend {
     /// Partial-damage fast path (e.g., blinking caret): ZERO backdrop work, sub-rect DMA restore,
     /// and hardware scissored overlay draw directly into the cached `composed_tex`.
     pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
+        let mut damage_px: u64 = 0;
+        let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
+            .iter()
+            .filter_map(|r| self.clamp_scissor(*r))
+            .collect();
+        if physical_rects.is_empty() {
+            return;
+        }
+
         self.upload_atlas_if_dirty();
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
         self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
@@ -450,12 +459,6 @@ impl WgpuBackend {
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("astra-partial-encoder"),
         });
-
-        let mut damage_px: u64 = 0;
-        let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
-            .iter()
-            .filter_map(|r| self.clamp_scissor(*r))
-            .collect();
 
         // 1. Restore exact backdrop pixels ONLY inside damaged sub-rects.
         for &(sx, sy, sw, sh) in &physical_rects {
@@ -475,8 +478,8 @@ impl WgpuBackend {
             );
         }
 
-        // 2. Redraw ONLY overlay vertices, scissored strictly to the damaged sub-rects.
-        if !ov_verts.is_empty() && !physical_rects.is_empty() {
+        // 2. Redraw ONLY overlay vertices, scissored strictly to (damage_rect ∩ batch_clip).
+        if !ov_verts.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-partial-overlay-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -494,12 +497,23 @@ impl WgpuBackend {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.atlas_bind_group, &[]);
             pass.set_vertex_buffer(0, self.overlay_vbuf.buffer().slice(..));
-            for &(sx, sy, sw, sh) in &physical_rects {
-                pass.set_scissor_rect(sx, sy, sw, sh);
-                for &(_, start, count) in &ov_ranges {
-                    if count > 0 {
-                        pass.draw(start..start + count, 0..1);
+            for &dmg in damage_rects {
+                for &(batch_clip, start, count) in &ov_ranges {
+                    if count == 0 {
+                        continue;
                     }
+                    let effective = match batch_clip {
+                        Some(clip) => match dmg.intersect(clip) {
+                            Some(r) => r,
+                            None => continue,
+                        },
+                        None => dmg,
+                    };
+                    let Some((sx, sy, sw, sh)) = self.clamp_scissor(effective) else {
+                        continue;
+                    };
+                    pass.set_scissor_rect(sx, sy, sw, sh);
+                    pass.draw(start..start + count, 0..1);
                 }
             }
         }

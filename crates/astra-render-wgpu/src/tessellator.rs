@@ -178,7 +178,7 @@ pub fn tessellate_display_list(
             }
             DrawCommand::PushClip { rect } => {
                 let next_clip = match clip_stack.last() {
-                    Some(prev) => intersect_rect(*prev, *rect),
+                    Some(prev) => prev.intersect(*rect).unwrap_or_default(),
                     None => *rect,
                 };
                 clip_stack.push(next_clip);
@@ -208,14 +208,6 @@ pub fn tessellate_display_list(
 
     batches.retain(|b| !b.vertices.is_empty());
     batches
-}
-
-fn intersect_rect(a: Rect, b: Rect) -> Rect {
-    let x0 = a.x.max(b.x);
-    let y0 = a.y.max(b.y);
-    let x1 = (a.x + a.width).min(b.x + b.width);
-    let y1 = (a.y + a.height).min(b.y + b.height);
-    Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
 
 fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {

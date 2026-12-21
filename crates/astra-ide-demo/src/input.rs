@@ -1,4 +1,4 @@
-//! Pointer, wheel, splitter, and keyboard input dispatch for `astra-studio-shell`.
+//! Pointer, wheel, splitter, and keyboard input dispatch for `astra-ide-demo`.
 
 use crate::workspace::{move_cursor_vertical, set_cursor_line_col};
 use crate::{

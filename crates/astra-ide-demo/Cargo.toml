@@ -1,8 +1,8 @@
 [package]
-name = "astra-studio-shell"
+name = "astra-ide-demo"
 version = "0.1.0"
 edition = "2021"
-description = "Native Rust + Metal IDE shell for AgentM Studio built on Astra UI."
+description = "Native Rust + Metal IDE demo built on Astra UI."
 license = "MIT OR Apache-2.0"
 
 [dependencies]

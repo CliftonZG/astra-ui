@@ -1,7 +1,7 @@
-//! Native Rust + Metal AgentM Studio IDE shell built on Astra UI.
+//! Native Rust + Metal IDE demo built on Astra UI.
 //!
 //! Usage:
-//! `cargo run -p astra-studio-shell -- /path/to/workspace`
+//! `cargo run -p astra-ide-demo -- /path/to/workspace`
 
 mod input;
 mod palette;
@@ -210,6 +210,7 @@ impl StudioApp {
             self.next_blink = Instant::now() + BLINK_INTERVAL;
         }
         let cr = self.caret_rect();
+        self.render_tree.set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
         self.render_tree.update_bounds(
             NODE_CARET_OVERLAY,
             Rect::new(cr.x - 2.0, cr.y - 2.0, cr.width + 4.0, cr.height + 4.0),
@@ -273,7 +274,7 @@ impl ApplicationHandler for StudioApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() { return; }
         let attrs = Window::default_attributes()
-            .with_title("AgentM Studio — Astra UI Native Shell")
+            .with_title("Astra UI — IDE Demo")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("window"));
         self.scale_factor = window.scale_factor();
@@ -291,7 +292,12 @@ impl ApplicationHandler for StudioApp {
             self.render_tree.mark_paint_dirty(NODE_TERMINAL);
             self.request_redraw();
         }
-        if !self.focused || self.focus != FocusPane::Editor || self.quick_open_open {
+        let viewport = Rect::new(0.0, 0.0, self.size.0, self.size.1);
+        if !self.focused
+            || self.focus != FocusPane::Editor
+            || self.quick_open_open
+            || !self.render_tree.is_node_visible(NODE_CARET_OVERLAY, viewport)
+        {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }

@@ -1,4 +1,4 @@
-//! Display-list building and layered GPU frame submission for `astra-studio-shell`.
+//! Display-list building and layered GPU frame submission for `astra-ide-demo`.
 
 use crate::palette::{rgba, StudioPalette};
 use crate::syntax::{tokenize_line, TokenKind};
@@ -72,7 +72,7 @@ impl StudioApp {
                     dl.push(DrawCommand::FillRect { rect: Rect::new(0.0, toolbar_h - 1.0, w, 1.0), color: pal.border });
                     dl.push(DrawCommand::RoundedRect { rect: Rect::new(12.0, 9.0, 26.0, 26.0), radius: 7.0, color: pal.accent });
                     dl.push(DrawCommand::TextRun { origin: (20.0, 14.0), text: "A".into(), font_size: 14.0, color: rgba(1.0, 1.0, 1.0, 1.0) });
-                    dl.push(DrawCommand::TextRun { origin: (46.0, 13.0), text: format!("AgentM Studio  /  {root_name}"), font_size: 13.0, color: pal.fg });
+                    dl.push(DrawCommand::TextRun { origin: (46.0, 13.0), text: format!("Astra UI IDE  /  {root_name}"), font_size: 13.0, color: pal.fg });
 
                     let qo_btn = Rect::new(w - 332.0, 9.0, 108.0, 26.0);
                     dl.push(DrawCommand::RoundedRect { rect: qo_btn, radius: 7.0, color: pal.surface });
@@ -292,7 +292,7 @@ impl StudioApp {
                 (backend.stats.damage_pixels as f64 / backend.stats.total_pixels as f64) * 100.0
             } else { 0.0 };
             win.set_title(&format!(
-                "AgentM Studio (Astra UI) | {} | Partial: {} | Full: {} | Damage: {:.4}%",
+                "Astra UI IDE Demo | {} | Partial: {} | Full: {} | Damage: {:.4}%",
                 backend.stats.last_path, backend.stats.backdrop_cache_hits, backend.stats.full_backdrop_renders, pct
             ));
         }

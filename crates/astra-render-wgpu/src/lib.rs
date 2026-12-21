@@ -42,4 +42,25 @@ mod tests {
         assert!(batches[0].clip.is_none());
         assert_eq!(batches[1].clip, Some(Rect::new(10.0, 10.0, 80.0, 20.0)));
     }
+
+    #[test]
+    fn nested_push_clip_intersects_rects() {
+        let mut engine = TextEngine::new();
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::PushClip {
+            rect: Rect::new(10.0, 10.0, 100.0, 100.0),
+        });
+        dl.push(DrawCommand::PushClip {
+            rect: Rect::new(50.0, 60.0, 100.0, 100.0),
+        });
+        dl.push(DrawCommand::FillRect {
+            rect: Rect::new(0.0, 0.0, 200.0, 200.0),
+            color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+        });
+        dl.push(DrawCommand::PopClip);
+        dl.push(DrawCommand::PopClip);
+        let batches = tessellate_display_list(&dl, 800.0, 600.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].clip, Some(Rect::new(50.0, 60.0, 60.0, 50.0)));
+    }
 }
