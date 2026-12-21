@@ -13,4 +13,5 @@ astra-reactive = { path = "../../submodules/astra-reactive" }
 astra-style-layout = { path = "../../submodules/astra-style-layout" }
 astra-render = { path = "../../submodules/astra-render" }
 astra-platform = { path = "../../submodules/astra-platform" }
+astra-text = { path = "../../submodules/astra-text" }
 astra-widgets = { path = "../../submodules/astra-widgets" }

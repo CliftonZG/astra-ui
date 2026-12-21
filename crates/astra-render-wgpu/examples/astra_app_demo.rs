@@ -10,8 +10,9 @@ use astra_text::FontStyle;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, Ime, Modifiers, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 struct DemoState {
@@ -32,6 +33,7 @@ struct DemoHost {
     size: (f32, f32),
     scale: f64,
     cursor: (f32, f32),
+    modifiers: Modifiers,
     needs_remount: bool,
 }
 
@@ -53,6 +55,7 @@ impl DemoHost {
             size: (760.0, 520.0),
             scale: 2.0,
             cursor: (0.0, 0.0),
+            modifiers: Modifiers::default(),
             needs_remount: true,
         }
     }
@@ -69,6 +72,7 @@ impl DemoHost {
                 button("Reset").style(ButtonStyle::Destructive).on_click_id("reset"),
                 button(mode_label).style(ButtonStyle::Ghost).on_click_id("toggle_theme"),
             ],
+            astra::widgets::TextField { placeholder: "Click & type here (⌘A, ⌘Z, ⇧←/→)...".into() },
             switch("Enable live preview", self.state.live_preview).on_click_id("toggle_preview"),
             checkbox("Reduced motion", self.state.reduced_motion).on_click_id("toggle_motion"),
             slider(self.state.slider_value, 0.0, 1.0).on_click_id("slider"),
@@ -165,6 +169,7 @@ impl ApplicationHandler for DemoHost {
             .with_title("Astra UI — Core Spine Demo")
             .with_inner_size(LogicalSize::new(760.0, 520.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        window.set_ime_allowed(true);
         self.scale = window.scale_factor();
         let phys = window.inner_size();
         self.size = (phys.width as f32 / self.scale as f32, phys.height as f32 / self.scale as f32);
@@ -180,6 +185,39 @@ impl ApplicationHandler for DemoHost {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m,
+            WindowEvent::Ime(ime) => {
+                let changed = match ime {
+                    Ime::Preedit(s, _) => self.app.handle_text_event(TextInputEvent::ImePreedit((!s.is_empty()).then_some(s))),
+                    Ime::Commit(s) => self.app.handle_text_event(TextInputEvent::ImeCommit(s)),
+                    Ime::Enabled | Ime::Disabled => false,
+                };
+                if changed {
+                    if let Some(ref w) = self.window { w.request_redraw(); }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let mods = self.modifiers.state();
+                let cmd = mods.super_key() || mods.control_key();
+                let shift = mods.shift_key();
+                let ev = match &event.logical_key {
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("a") => Some(TextInputEvent::SelectAll),
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") && shift => Some(TextInputEvent::Redo),
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") => Some(TextInputEvent::Undo),
+                    Key::Named(NamedKey::Backspace) => Some(TextInputEvent::Backspace),
+                    Key::Named(NamedKey::Delete) => Some(TextInputEvent::DeleteForward),
+                    Key::Named(NamedKey::ArrowLeft) => Some(TextInputEvent::MoveLeft { extend: shift }),
+                    Key::Named(NamedKey::ArrowRight) => Some(TextInputEvent::MoveRight { extend: shift }),
+                    Key::Named(NamedKey::Space) => Some(TextInputEvent::Insert(" ".into())),
+                    Key::Character(s) if !cmd => Some(TextInputEvent::Insert(s.to_string())),
+                    _ => None,
+                };
+                if let Some(text_ev) = ev {
+                    if self.app.handle_text_event(text_ev) {
+                        if let Some(ref w) = self.window { w.request_redraw(); }
+                    }
+                }
+            }
             WindowEvent::Resized(sz) => {
                 if let Some(ref mut b) = self.backend {
                     b.on_resize(sz.width, sz.height);

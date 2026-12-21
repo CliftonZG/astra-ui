@@ -1,0 +1,147 @@
+use super::prelude::*;
+use astra_render::DrawCommand;
+use astra_widgets::TextField;
+
+#[component]
+fn counter_view(count: i32) -> impl View {
+    VStack::new(16.0)
+        .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+        .push(Text::new(format!("Count: {count}")).font_size(20.0))
+        .push(Button::new("Increment").style(ButtonStyle::Primary).on_click_id("inc"))
+        .padding(24.0)
+        .width_fill()
+}
+
+#[test]
+fn second_frame_reuses_clean_nodes() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let first = app.mount_and_render(counter_view(0), constraints);
+    assert_eq!(first.nodes_repainted, 4);
+    assert_eq!(first.nodes_reused, 0);
+
+    let second = app.render_frame(1, constraints);
+    assert_eq!(second.styles_recalculated, 0);
+    assert_eq!(second.layouts_recomputed, 0);
+    assert_eq!(second.nodes_repainted, 0);
+    assert_eq!(second.nodes_reused, 4);
+}
+
+#[test]
+fn real_layout_sync_painting_hover_and_click_work_end_to_end() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    app.mount_and_render(counter_view(42), constraints);
+
+    let title_r = app.layout.rect(2).unwrap();
+    let count_r = app.layout.rect(3).unwrap();
+    let btn_r = app.layout.rect(4).unwrap();
+    assert!(count_r.y > title_r.y);
+    assert!(btn_r.y > count_r.y);
+
+    let has_aligned_text = app
+        .display_list()
+        .commands
+        .iter()
+        .any(|c| matches!(c, DrawCommand::AlignedTextRun { text, .. } if text == "Increment"));
+    assert!(has_aligned_text, "expected real Button text in DisplayList");
+
+    let bx = btn_r.x + btn_r.width * 0.5;
+    let by = btn_r.y + btn_r.height * 0.5;
+    assert_eq!(app.pointer_move(bx, by), Some(4));
+    let hover_frame = app.render_frame(1, constraints);
+    assert_eq!(hover_frame.nodes_repainted, 1);
+    assert_eq!(hover_frame.nodes_reused, 3);
+
+    assert_eq!(app.pointer_click(bx, by).as_deref(), Some("inc"));
+    assert_eq!(app.hit_targets.focused_id(), Some(4));
+}
+
+#[test]
+fn ergonomic_builders_and_layout_macros_mount_cleanly() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let view = col![12.0;
+        text("Preferences").font_size(22.0),
+        row![8.0;
+            switch("Liquid Glass", true),
+            checkbox("Reduce Motion", false),
+            slider(0.5, 0.0, 1.0),
+            progress_bar(0.75),
+            button("Apply").style(ButtonStyle::Primary),
+        ],
+    ]
+    .padding(16.0);
+
+    let first = app.mount_and_render(view, Constraints { max_width: 960.0, max_height: 600.0 });
+    assert_eq!(first.nodes_repainted, 8);
+    assert_eq!(app.semantics.len(), 8);
+}
+
+#[test]
+fn reconcile_and_render_patches_only_changed_node_without_remount() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+
+    let _ = app.reconcile_and_render(counter_view(1), constraints);
+    assert!(app.last_reconcile_stats().remounted);
+
+    let patched = app.reconcile_and_render(counter_view(2), constraints);
+    let rstats = app.last_reconcile_stats();
+    assert!(!rstats.remounted);
+    assert_eq!(rstats.patched, 1);
+    assert_eq!(rstats.unchanged, 3);
+    assert_eq!(patched.nodes_repainted, 1);
+    assert_eq!(patched.nodes_reused, 3);
+
+    let noop = app.reconcile_and_render(counter_view(2), constraints);
+    assert_eq!(app.last_reconcile_stats().patched, 0);
+    assert_eq!(noop.nodes_repainted, 0);
+    assert_eq!(noop.nodes_reused, 4);
+
+    let expanded = VStack::new(16.0)
+        .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+        .push(Text::new("Count: 2").font_size(20.0))
+        .push(Button::new("Increment").style(ButtonStyle::Primary).on_click_id("inc"))
+        .push(Text::new("Extra"))
+        .padding(24.0)
+        .width_fill();
+    let remount = app.reconcile_and_render(expanded, constraints);
+    assert!(app.last_reconcile_stats().remounted);
+    assert_eq!(remount.nodes_repainted, 5);
+}
+
+#[test]
+fn text_field_editing_selection_undo_redo_and_click_caret() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let view = col![12.0;
+        text("Form"),
+        TextField { placeholder: "Type here...".into() },
+    ]
+    .padding(16.0);
+    app.mount_and_render(view, constraints);
+
+    let tf_r = app.layout.rect(3).unwrap();
+    app.pointer_click(tf_r.x + 20.0, tf_r.y + tf_r.height * 0.5);
+    assert_eq!(app.hit_targets.focused_id(), Some(3));
+
+    assert!(app.handle_text_event(TextInputEvent::Insert("Hello Astra".into())));
+    assert_eq!(app.text_field_value(3), Some("Hello Astra"));
+    let typed_frame = app.render_frame(1, constraints);
+    assert_eq!(typed_frame.nodes_repainted, 1);
+    assert_eq!(typed_frame.nodes_reused, 2);
+
+    assert!(app.handle_text_event(TextInputEvent::SelectAll));
+    assert!(app.handle_text_event(TextInputEvent::Backspace));
+    assert_eq!(app.text_field_value(3), Some(""));
+
+    assert!(app.handle_text_event(TextInputEvent::Undo));
+    assert_eq!(app.text_field_value(3), Some("Hello Astra"));
+    assert!(app.handle_text_event(TextInputEvent::Redo));
+    assert_eq!(app.text_field_value(3), Some(""));
+    assert!(app.handle_text_event(TextInputEvent::Undo));
+
+    // Clicking at x=0 inside the field places caret at byte 0.
+    app.pointer_click(tf_r.x + 4.0, tf_r.y + tf_r.height * 0.5);
+    assert_eq!(app.text_states[&3].cursor, 0);
+}

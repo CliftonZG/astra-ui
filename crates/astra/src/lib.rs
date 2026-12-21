@@ -21,6 +21,7 @@
 pub mod hit_test;
 pub mod painter;
 pub mod reconcile;
+pub mod text_input;
 pub mod ui;
 
 pub use astra_animation as animation;
@@ -40,19 +41,22 @@ use astra_style_layout::{
     Constraints, Edges, FlexDirection, LayoutNode, LayoutTree, SelectorState, StyleSheet,
     StyleTree, ThemeTokens,
 };
-use astra_widgets::{View, ViewNode, WidgetTree};
+use astra_text::{FontStyle, TextEngine};
+use astra_widgets::{EditableTextState, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
-use painter::{measure_view_node, paint_view_node, PaintFlags};
+use painter::{measure_view_node_with_engine, paint_view_node, PaintContext, PaintFlags};
 use reconcile::{
     build_style, collect_nodes, diff_same_topology, semantics_role_for, PrebuiltView,
     ReconcileStats,
 };
 use std::collections::BTreeMap;
+use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
 
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
     pub use crate::hit_test::{HitTarget, HitTestTree};
     pub use crate::reconcile::{NodePatch, ReconcileStats};
+    pub use crate::text_input::TextInputEvent;
     pub use crate::ui::{
         button, checkbox, hstack, progress_bar, slider, switch, text, vstack, zstack,
     };
@@ -114,6 +118,8 @@ pub struct AstraApp {
     pub devtools: DevToolsInspector,
     pub backend: HeadlessBackend,
     pub hit_targets: HitTestTree,
+    pub text_engine: TextEngine,
+    pub text_states: BTreeMap<u64, EditableTextState>,
     nodes: BTreeMap<u64, ViewNode>,
     last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
@@ -141,6 +147,8 @@ impl AstraApp {
             devtools: DevToolsInspector::new(),
             backend: HeadlessBackend::default(),
             hit_targets: HitTestTree::new(),
+            text_engine: TextEngine::new(),
+            text_states: BTreeMap::new(),
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
@@ -198,7 +206,7 @@ impl AstraApp {
                 self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
             }
             if patch.layout_changed {
-                let (iw, ih) = measure_view_node(node);
+                let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
                 self.layout.set_intrinsic_size(node.id.0, iw, ih);
             }
             if patch.semantics_changed {
@@ -272,13 +280,24 @@ impl AstraApp {
 
         let hovered = self.hit_targets.hovered_id();
         let focused = self.hit_targets.focused_id();
+        let nodes = &self.nodes;
+        let styles = &self.styles;
+        let theme = &self.theme;
+        let text_states = &self.text_states;
+        let text_engine = &mut self.text_engine;
         let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
-            if let Some(node) = self.nodes.get(&id) {
-                let flags = PaintFlags {
-                    hovered: hovered == Some(id),
-                    focused: focused == Some(id),
-                };
-                paint_view_node(node, rect, self.styles.computed(id), &self.theme, flags)
+            if let Some(node) = nodes.get(&id) {
+                paint_view_node(
+                    node,
+                    rect,
+                    PaintContext {
+                        style: styles.computed(id),
+                        theme,
+                        flags: PaintFlags { hovered: hovered == Some(id), focused: focused == Some(id) },
+                        text_state: text_states.get(&id),
+                        text_engine: Some(text_engine),
+                    },
+                )
             } else {
                 DisplayList::new()
             }
@@ -315,7 +334,7 @@ impl AstraApp {
         self.hit_targets.hovered_id()
     }
 
-    /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
+    /// Dispatches a primary click at `(x, y)`, updating focus and placing `TextField` caret.
     pub fn pointer_click(&mut self, x: f32, y: f32) -> Option<String> {
         let outcome = self.hit_targets.dispatch_click(x, y);
         if let Some((prev, next)) = outcome.focus_change {
@@ -326,7 +345,41 @@ impl AstraApp {
                 self.render.mark_paint_dirty(id);
             }
         }
+        if let Some(fid) = self.hit_targets.focused_id() {
+            if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
+                if node.kind == "TextField" {
+                    let fs = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
+                    let state = self.text_states.entry(fid).or_default();
+                    let local_x = x - (lr.x + 10.0);
+                    state.cursor = byte_index_at_x(&state.text, local_x, fs, FontStyle::Sans, &mut self.text_engine);
+                    state.clear_selection();
+                    self.render.mark_paint_dirty(fid);
+                }
+            }
+        }
         outcome.action
+    }
+
+    /// Dispatches a [`TextInputEvent`] to the currently focused `TextField`, dirtying ONLY it.
+    pub fn handle_text_event(&mut self, event: TextInputEvent) -> bool {
+        let Some(fid) = self.hit_targets.focused_id() else {
+            return false;
+        };
+        if self.nodes.get(&fid).is_none_or(|n| n.kind != "TextField") {
+            return false;
+        }
+        let state = self.text_states.entry(fid).or_default();
+        if apply_text_event(state, event) {
+            self.render.mark_paint_dirty(fid);
+            return true;
+        }
+        false
+    }
+
+    /// Returns the live buffer text of a `TextField` node, if tracked.
+    #[must_use]
+    pub fn text_field_value(&self, id: u64) -> Option<&str> {
+        self.text_states.get(&id).map(|s| s.text.as_str())
     }
 
     /// Returns the composed [`DisplayList`] produced by the latest frame.
@@ -340,7 +393,7 @@ impl AstraApp {
         let classes = node.modifiers.style_class.iter().cloned().collect::<Vec<_>>();
         self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
 
-        let (iw, ih) = measure_view_node(node);
+        let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
         let mut layout_node = match node.kind.as_str() {
             "VStack" | "ZStack" => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
             "HStack" => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
@@ -367,6 +420,9 @@ impl AstraApp {
         });
 
         self.render.insert(node.id.0, Rect::new(0.0, 0.0, iw, ih), None);
+        if node.kind == "TextField" {
+            self.text_states.entry(node.id.0).or_default();
+        }
         self.nodes.insert(node.id.0, node.clone());
         for child in &node.children {
             self.lower_view_node(child, Some(node.id.0));
@@ -375,123 +431,4 @@ impl AstraApp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::prelude::*;
-    use astra_render::DrawCommand;
-
-    #[component]
-    fn counter_view(count: i32) -> impl View {
-        VStack::new(16.0)
-            .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
-            .push(Text::new(format!("Count: {count}")).font_size(20.0))
-            .push(Button::new("Increment").style(ButtonStyle::Primary).on_click_id("inc"))
-            .padding(24.0)
-            .width_fill()
-    }
-
-    #[test]
-    fn second_frame_reuses_clean_nodes() {
-        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-        let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
-        let first = app.mount_and_render(counter_view(0), constraints);
-        assert_eq!(first.nodes_repainted, 4);
-        assert_eq!(first.nodes_reused, 0);
-
-        let second = app.render_frame(1, constraints);
-        assert_eq!(second.styles_recalculated, 0);
-        assert_eq!(second.layouts_recomputed, 0);
-        assert_eq!(second.nodes_repainted, 0);
-        assert_eq!(second.nodes_reused, 4);
-    }
-
-    #[test]
-    fn real_layout_sync_painting_hover_and_click_work_end_to_end() {
-        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-        let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
-        app.mount_and_render(counter_view(42), constraints);
-
-        // Layout bounds are actually synced (children stacked vertically, not stuck at y=0).
-        let title_r = app.layout.rect(2).unwrap();
-        let count_r = app.layout.rect(3).unwrap();
-        let btn_r = app.layout.rect(4).unwrap();
-        assert!(count_r.y > title_r.y);
-        assert!(btn_r.y > count_r.y);
-
-        // Display list contains real AlignedTextRun + RoundedRect commands, not flat FillRects.
-        let has_aligned_text = app
-            .display_list()
-            .commands
-            .iter()
-            .any(|c| matches!(c, DrawCommand::AlignedTextRun { text, .. } if text == "Increment"));
-        assert!(has_aligned_text, "expected real Button text in DisplayList");
-
-        // Hovering the button marks ONLY that single node dirty.
-        let bx = btn_r.x + btn_r.width * 0.5;
-        let by = btn_r.y + btn_r.height * 0.5;
-        assert_eq!(app.pointer_move(bx, by), Some(4));
-        let hover_frame = app.render_frame(1, constraints);
-        assert_eq!(hover_frame.nodes_repainted, 1);
-        assert_eq!(hover_frame.nodes_reused, 3);
-
-        // Clicking inside the laid-out button fires its action ID and focuses it.
-        assert_eq!(app.pointer_click(bx, by).as_deref(), Some("inc"));
-        assert_eq!(app.hit_targets.focused_id(), Some(4));
-    }
-
-    #[test]
-    fn ergonomic_builders_and_layout_macros_mount_cleanly() {
-        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-        let view = col![12.0;
-            text("Preferences").font_size(22.0),
-            row![8.0;
-                switch("Liquid Glass", true),
-                checkbox("Reduce Motion", false),
-                slider(0.5, 0.0, 1.0),
-                progress_bar(0.75),
-                button("Apply").style(ButtonStyle::Primary),
-            ],
-        ]
-        .padding(16.0);
-
-        let first = app.mount_and_render(view, Constraints { max_width: 960.0, max_height: 600.0 });
-        assert_eq!(first.nodes_repainted, 8);
-        assert!(app.semantics.len() == 8);
-    }
-
-    #[test]
-    fn reconcile_and_render_patches_only_changed_node_without_remount() {
-        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-        let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
-
-        let _ = app.reconcile_and_render(counter_view(1), constraints);
-        assert!(app.last_reconcile_stats().remounted);
-
-        // Changing only the counter text from "Count: 1" to "Count: 2" must patch ONLY 1 node
-        // and leave the root, title, and button completely cached (reused).
-        let patched = app.reconcile_and_render(counter_view(2), constraints);
-        let rstats = app.last_reconcile_stats();
-        assert!(!rstats.remounted);
-        assert_eq!(rstats.patched, 1);
-        assert_eq!(rstats.unchanged, 3);
-        assert_eq!(patched.nodes_repainted, 1);
-        assert_eq!(patched.nodes_reused, 3);
-
-        // Calling reconcile with identical state is a zero-work no-op.
-        let noop = app.reconcile_and_render(counter_view(2), constraints);
-        assert_eq!(app.last_reconcile_stats().patched, 0);
-        assert_eq!(noop.nodes_repainted, 0);
-        assert_eq!(noop.nodes_reused, 4);
-
-        // Structural change (adding a child) safely triggers remount.
-        let expanded = VStack::new(16.0)
-            .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
-            .push(Text::new("Count: 2").font_size(20.0))
-            .push(Button::new("Increment").style(ButtonStyle::Primary).on_click_id("inc"))
-            .push(Text::new("Extra"))
-            .padding(24.0)
-            .width_fill();
-        let remount = app.reconcile_and_render(expanded, constraints);
-        assert!(app.last_reconcile_stats().remounted);
-        assert_eq!(remount.nodes_repainted, 5);
-    }
-}
+mod tests;

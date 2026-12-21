@@ -2,7 +2,8 @@
 
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
-use astra_widgets::{ButtonStyle, ViewNode};
+use astra_text::{FontStyle, TextEngine};
+use astra_widgets::{ButtonStyle, EditableTextState, ViewNode};
 
 fn to_rgba(c: Color) -> ColorRgba {
     ColorRgba { r: c.r, g: c.g, b: c.b, a: c.a }
@@ -20,8 +21,25 @@ fn text_weight_from_modifier(weight: Option<&str>) -> TextWeightStyle {
     }
 }
 
-fn estimate_text_width(label: &str, font_size: f32) -> f32 {
-    label.chars().count() as f32 * font_size * 0.56
+fn font_style_from_weight(weight: TextWeightStyle) -> FontStyle {
+    match weight {
+        TextWeightStyle::SansBold => FontStyle::SansBold,
+        TextWeightStyle::SansMedium => FontStyle::SansMedium,
+        TextWeightStyle::Mono => FontStyle::Mono,
+        TextWeightStyle::MonoBold => FontStyle::MonoBold,
+        TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
+        TextWeightStyle::Sans => FontStyle::Sans,
+    }
+}
+
+fn measure_label_width(label: &str, style: FontStyle, font_size: f32, engine: Option<&mut TextEngine>) -> f32 {
+    if label.is_empty() {
+        return 0.0;
+    }
+    match engine {
+        Some(te) if te.has_fonts() => te.measure_width(label, style, font_size),
+        _ => label.chars().count() as f32 * font_size * 0.56,
+    }
 }
 
 fn split_bool_suffix(raw: &str) -> (&str, Option<bool>) {
@@ -54,10 +72,21 @@ fn parse_unit_float(raw: &str, default: f32) -> f32 {
     raw.parse::<f32>().ok().map_or(default, |v| v.clamp(0.0, 1.0))
 }
 
-/// Computes realistic intrinsic `(width, height)` for a [`ViewNode`] from its kind, label,
-/// font size, and padding instead of hardcoded constants.
+/// Computes realistic intrinsic `(width, height)` for a [`ViewNode`] using real
+/// [`TextEngine`] advance measurements when fonts are available.
+#[must_use]
+pub fn measure_view_node_with_engine(node: &ViewNode, text_engine: &mut TextEngine) -> (f32, f32) {
+    measure_view_node_inner(node, Some(text_engine))
+}
+
+/// Computes realistic intrinsic `(width, height)` for a [`ViewNode`] using a heuristic fallback
+/// when no [`TextEngine`] is available.
 #[must_use]
 pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
+    measure_view_node_inner(node, None)
+}
+
+fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>) -> (f32, f32) {
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let pad = node.modifiers.padding.unwrap_or(0.0).max(0.0);
     let raw_label = node.label.as_deref().unwrap_or("");
@@ -66,7 +95,8 @@ pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
         "Checkbox" => split_checkbox_state(raw_label).0,
         _ => raw_label,
     };
-    let text_w = estimate_text_width(display_label, font_size);
+    let weight = text_weight_from_modifier(node.modifiers.font_weight.as_deref());
+    let text_w = measure_label_width(display_label, font_style_from_weight(weight), font_size, text_engine);
     let line_h = font_size * 1.4;
 
     let (w, h) = match node.kind.as_str() {
@@ -76,7 +106,7 @@ pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
-        "TextField" => (220.0, 38.0),
+        "TextField" => (260.0, 38.0),
         _ => (0.0, 0.0),
     };
     (w + pad * 2.0, h + pad * 2.0)
@@ -89,15 +119,25 @@ pub struct PaintFlags {
     pub focused: bool,
 }
 
+/// Bundled context passed to [`paint_view_node`].
+pub struct PaintContext<'a> {
+    pub style: Option<&'a ComputedStyle>,
+    pub theme: &'a ThemeTokens,
+    pub flags: PaintFlags,
+    pub text_state: Option<&'a EditableTextState>,
+    pub text_engine: Option<&'a mut TextEngine>,
+}
+
 /// Lowers a single [`ViewNode`] into real backend-agnostic [`DrawCommand`]s inside `rect`.
 #[must_use]
-pub fn paint_view_node(
-    node: &ViewNode,
-    rect: Rect,
-    style: Option<&ComputedStyle>,
-    theme: &ThemeTokens,
-    flags: PaintFlags,
-) -> DisplayList {
+pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> DisplayList {
+    let PaintContext {
+        style,
+        theme,
+        flags,
+        text_state,
+        mut text_engine,
+    } = ctx;
     let mut dl = DisplayList::new();
     let radius = node
         .modifiers
@@ -277,14 +317,54 @@ pub fn paint_view_node(
                 width: if flags.focused { 1.5 } else { 1.0 },
                 color: if flags.focused { to_rgba(theme.accent) } else { with_alpha(text_col, 0.25) },
             });
+            let inner = Rect::new(rect.x + 10.0, rect.y, (rect.width - 20.0).max(0.0), rect.height);
+            let (display_text, is_placeholder) = match text_state {
+                Some(ed) if !ed.text.is_empty() || ed.ime_preedit.is_some() => {
+                    let mut s = ed.text.clone();
+                    if let Some(pre) = &ed.ime_preedit {
+                        let c = ed.cursor.min(s.len());
+                        s.insert_str(c, pre);
+                    }
+                    (s, false)
+                }
+                Some(_) => (label.to_owned(), true),
+                None => (label.to_owned(), true),
+            };
+            if let Some(ed) = text_state {
+                if let Some((start, end)) = ed.selected_range() {
+                    let x0 = measure_label_width(&ed.text[..start], FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                    let x1 = measure_label_width(&ed.text[..end], FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                    let sel_w = (x1 - x0).max(2.0).min((inner.width - x0).max(0.0));
+                    dl.push(DrawCommand::FillRect {
+                        rect: Rect::new(inner.x + x0, rect.y + 7.0, sel_w, (rect.height - 14.0).max(12.0)),
+                        color: with_alpha(to_rgba(theme.accent), 0.35),
+                    });
+                }
+            }
+            dl.push(DrawCommand::PushClip { rect: inner });
             dl.push(DrawCommand::AlignedTextRun {
-                rect: Rect::new(rect.x + 10.0, rect.y, (rect.width - 20.0).max(0.0), rect.height),
-                text: label.to_owned(),
+                rect: inner,
+                text: display_text,
                 font_size,
                 style: TextWeightStyle::Sans,
                 align: TextAlign::Start,
-                color: with_alpha(text_col, 0.85),
+                color: if is_placeholder { with_alpha(text_col, 0.45) } else { text_col },
             });
+            dl.push(DrawCommand::PopClip);
+            if flags.focused {
+                let cursor_x = match text_state {
+                    Some(ed) => {
+                        let c = ed.cursor.min(ed.text.len());
+                        measure_label_width(&ed.text[..c], FontStyle::Sans, font_size, text_engine)
+                    }
+                    None => 0.0,
+                };
+                let cx = (inner.x + cursor_x).min(inner.x + inner.width);
+                dl.push(DrawCommand::FillRect {
+                    rect: Rect::new(cx, rect.y + 9.0, 1.5, (rect.height - 18.0).max(12.0)),
+                    color: to_rgba(theme.accent),
+                });
+            }
         }
         _ => {
             let bg = style.map_or(to_rgba(theme.surface), |s| to_rgba(s.background));
