@@ -1,4 +1,5 @@
-//! Hardware-accelerated `wgpu` backend with SDF shapes, Swash R8 glyph atlas, and scissor clipping.
+//! Retained multi-layer `wgpu` backend with offscreen backdrop caching, partial-damage
+//! scissor passes, grow-only GPU vertex buffers, Swash R8 glyph atlas, and SDF shapes.
 
 use astra_render::{DisplayList, Rect, RenderBackend};
 use astra_text::{FontStyle, TextEngine, ATLAS_SIZE};
@@ -6,7 +7,8 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::tessellator::{tessellate_display_list, DrawBatch};
+use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+use crate::tessellator::{tessellate_display_list, DrawBatch, Vertex};
 
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
@@ -17,16 +19,24 @@ pub struct WgpuBackend {
     pipeline: wgpu::RenderPipeline,
     atlas_texture: wgpu::Texture,
     atlas_bind_group: wgpu::BindGroup,
+    layer_bgl: wgpu::BindGroupLayout,
+    layer_sampler: wgpu::Sampler,
+    layers: LayerSurfaceCache,
+    backdrop_vbuf: ReusableVertexBuffer,
+    overlay_vbuf: ReusableVertexBuffer,
+    blit_vbuf: wgpu::Buffer,
     text_engine: TextEngine,
     scale_factor: f32,
     clear_color: wgpu::Color,
-    pending_batches: Vec<DrawBatch>,
+    backdrop_batches: Vec<DrawBatch>,
+    overlay_batches: Vec<DrawBatch>,
+    pub stats: GpuFrameStats,
     pub last_quad_count: usize,
     pub frames_presented: u64,
 }
 
 impl WgpuBackend {
-    /// Initializes a `wgpu` surface, device, queue, R8 glyph atlas, and unified SDF pipeline.
+    /// Initializes a `wgpu` surface, device, retained offscreen layers, and SDF pipeline.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let size = window.inner_size();
         let scale_factor = window.scale_factor().clamp(1.0, 4.0) as f32;
@@ -73,6 +83,33 @@ impl WgpuBackend {
         };
         surface.configure(&device, &config);
 
+        let tex_bgl = |label| {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            multisampled: false,
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            })
+        };
+
+        let atlas_bgl = tex_bgl("astra-atlas-bgl");
+        let layer_bgl = tex_bgl("astra-layer-bgl");
+
         let atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("astra-glyph-atlas"),
             size: wgpu::Extent3d {
@@ -94,32 +131,9 @@ impl WgpuBackend {
             min_filter: wgpu::FilterMode::Linear,
             ..wgpu::SamplerDescriptor::default()
         });
-
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("astra-atlas-bgl"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-
         let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("astra-atlas-bg"),
-            layout: &bind_group_layout,
+            layout: &atlas_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -132,24 +146,37 @@ impl WgpuBackend {
             ],
         });
 
+        let layer_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("astra-layer-sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..wgpu::SamplerDescriptor::default()
+        });
+        let layers = LayerSurfaceCache::new(
+            &device,
+            &layer_bgl,
+            &layer_sampler,
+            config.width,
+            config.height,
+            config.format,
+        );
+
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("astra-ui-sdf-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
-
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("astra-ui-pipeline-layout"),
-            bind_group_layouts: &[&bind_group_layout],
+            bind_group_layouts: &[&atlas_bgl, &layer_bgl],
             push_constant_ranges: &[],
         });
-
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("astra-ui-sdf-pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[crate::tessellator::Vertex::desc()],
+                buffers: &[Vertex::desc()],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -164,18 +191,23 @@ impl WgpuBackend {
             }),
             primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
                 cull_mode: None,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                unclipped_depth: false,
-                conservative: false,
+                ..wgpu::PrimitiveState::default()
             },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
         });
+
+        let blit_verts = fullscreen_blit_vertices();
+        let blit_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("astra-blit-vbuf"),
+            contents: bytemuck::cast_slice(&blit_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let backdrop_vbuf = ReusableVertexBuffer::new(&device, "astra-backdrop-vbuf", 4096);
+        let overlay_vbuf = ReusableVertexBuffer::new(&device, "astra-overlay-vbuf", 256);
 
         Ok(Self {
             surface,
@@ -185,15 +217,26 @@ impl WgpuBackend {
             pipeline,
             atlas_texture,
             atlas_bind_group,
+            layer_bgl,
+            layer_sampler,
+            layers,
+            backdrop_vbuf,
+            overlay_vbuf,
+            blit_vbuf,
             text_engine: TextEngine::new(),
             scale_factor,
             clear_color: wgpu::Color {
-                r: 0.08,
-                g: 0.09,
-                b: 0.11,
+                r: 0.067,
+                g: 0.075,
+                b: 0.094,
                 a: 1.0,
             },
-            pending_batches: Vec::new(),
+            backdrop_batches: Vec::new(),
+            overlay_batches: Vec::new(),
+            stats: GpuFrameStats {
+                last_path: "init",
+                ..GpuFrameStats::default()
+            },
             last_quad_count: 0,
             frames_presented: 0,
         })
@@ -207,28 +250,20 @@ impl WgpuBackend {
         self.scale_factor = scale_factor.clamp(1.0, 4.0) as f32;
     }
 
-    /// Borrows the live [`TextEngine`] for shaped width measurement and atlas diagnostics.
-    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
-        &mut self.text_engine
-    }
-
     #[must_use]
     pub fn atlas_glyph_count(&self) -> usize {
         self.text_engine.atlas().glyph_count()
     }
 
-    /// Submits a retained display list using logical window size and font style.
-    pub fn submit_display_list_logical(
-        &mut self,
-        list: &DisplayList,
-        logical_w: f32,
-        logical_h: f32,
-    ) {
-        self.submit_display_list_styled(list, logical_w, logical_h, FontStyle::Sans);
+    pub fn begin_backdrop(&mut self) {
+        self.backdrop_batches.clear();
     }
 
-    /// Submits a retained display list with an explicit [`FontStyle`].
-    pub fn submit_display_list_styled(
+    pub fn begin_overlay(&mut self) {
+        self.overlay_batches.clear();
+    }
+
+    pub fn submit_backdrop_styled(
         &mut self,
         list: &DisplayList,
         logical_w: f32,
@@ -243,7 +278,256 @@ impl WgpuBackend {
             &mut self.text_engine,
             style,
         );
-        self.pending_batches.extend(batches);
+        self.backdrop_batches.extend(batches);
+    }
+
+    pub fn submit_overlay_styled(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        let batches = tessellate_display_list(
+            list,
+            logical_w,
+            logical_h,
+            self.scale_factor,
+            &mut self.text_engine,
+            style,
+        );
+        self.overlay_batches.extend(batches);
+    }
+
+    /// Backwards-compatible helper submitting directly into the backdrop layer.
+    pub fn submit_display_list_logical(&mut self, list: &DisplayList, logical_w: f32, logical_h: f32) {
+        self.submit_backdrop_styled(list, logical_w, logical_h, FontStyle::Sans);
+    }
+
+    /// Full frame path: rebuilds `backdrop_tex`, copies to `composed_tex`, renders overlay, presents.
+    pub fn present_full_backdrop(&mut self) {
+        self.upload_atlas_if_dirty();
+        let (bd_verts, bd_ranges) = flatten_batches(&self.backdrop_batches);
+        let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
+        self.backdrop_vbuf.upload(&self.device, &self.queue, &bd_verts);
+        self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
+        self.last_quad_count = (bd_verts.len() + ov_verts.len()) / 6;
+
+        let frame = match self.surface.get_current_texture() {
+            Ok(t) => t,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                self.surface.configure(&self.device, &self.config);
+                return;
+            }
+            Err(_) => return,
+        };
+        let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("astra-full-encoder"),
+        });
+
+        // 1. Render backdrop into retained offscreen texture.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-backdrop-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.backdrop_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            self.draw_ranges(&mut pass, self.backdrop_vbuf.buffer(), &bd_ranges);
+        }
+
+        // 2. Copy retained backdrop -> composed layer.
+        encoder.copy_texture_to_texture(
+            self.layers.backdrop_tex.as_image_copy(),
+            self.layers.composed_tex.as_image_copy(),
+            wgpu::Extent3d {
+                width: self.layers.width,
+                height: self.layers.height,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        // 3. Draw overlay on top of composed layer (LoadOp::Load).
+        if !ov_verts.is_empty() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-overlay-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.composed_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &ov_ranges);
+        }
+
+        // 4. Present composed texture to swapchain.
+        self.blit_composed_to_swapchain(&mut encoder, &swap_view);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        frame.present();
+
+        let total_px = (self.layers.width as u64) * (self.layers.height as u64);
+        self.frames_presented += 1;
+        self.stats.last_path = "full_backdrop";
+        self.stats.full_backdrop_renders += 1;
+        self.stats.overlay_vertices = ov_verts.len();
+        self.stats.damage_pixels = total_px;
+        self.stats.total_pixels = total_px;
+    }
+
+    /// Partial-damage fast path (e.g., blinking caret): ZERO backdrop work, sub-rect DMA restore,
+    /// and hardware scissored overlay draw directly into the cached `composed_tex`.
+    pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
+        self.upload_atlas_if_dirty();
+        let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
+        self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
+        self.last_quad_count = ov_verts.len() / 6;
+
+        let frame = match self.surface.get_current_texture() {
+            Ok(t) => t,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                self.surface.configure(&self.device, &self.config);
+                return;
+            }
+            Err(_) => return,
+        };
+        let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("astra-partial-encoder"),
+        });
+
+        let mut damage_px: u64 = 0;
+        let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
+            .iter()
+            .filter_map(|r| self.clamp_scissor(*r))
+            .collect();
+
+        // 1. Restore exact backdrop pixels ONLY inside damaged sub-rects.
+        for &(sx, sy, sw, sh) in &physical_rects {
+            damage_px += (sw as u64) * (sh as u64);
+            let mut src = self.layers.backdrop_tex.as_image_copy();
+            src.origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
+            let mut dst = self.layers.composed_tex.as_image_copy();
+            dst.origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
+            encoder.copy_texture_to_texture(
+                src,
+                dst,
+                wgpu::Extent3d {
+                    width: sw,
+                    height: sh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+
+        // 2. Redraw ONLY overlay vertices, scissored strictly to the damaged sub-rects.
+        if !ov_verts.is_empty() && !physical_rects.is_empty() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("astra-partial-overlay-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.layers.composed_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.atlas_bind_group, &[]);
+            pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.overlay_vbuf.buffer().slice(..));
+            for &(sx, sy, sw, sh) in &physical_rects {
+                pass.set_scissor_rect(sx, sy, sw, sh);
+                for &(_, start, count) in &ov_ranges {
+                    if count > 0 {
+                        pass.draw(start..start + count, 0..1);
+                    }
+                }
+            }
+        }
+
+        // 3. Present cached composed texture to swapchain (single 6-vertex blit).
+        self.blit_composed_to_swapchain(&mut encoder, &swap_view);
+        self.queue.submit(std::iter::once(encoder.finish()));
+        frame.present();
+
+        let total_px = (self.layers.width as u64) * (self.layers.height as u64);
+        self.frames_presented += 1;
+        self.stats.last_path = "overlay_partial";
+        self.stats.backdrop_cache_hits += 1;
+        self.stats.overlay_vertices = ov_verts.len();
+        self.stats.damage_pixels = damage_px;
+        self.stats.total_pixels = total_px;
+    }
+
+    fn draw_ranges<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        buf: &'a wgpu::Buffer,
+        ranges: &[(Option<Rect>, u32, u32)],
+    ) {
+        if ranges.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.atlas_bind_group, &[]);
+        pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
+        pass.set_vertex_buffer(0, buf.slice(..));
+        for &(clip, start, count) in ranges {
+            if count == 0 {
+                continue;
+            }
+            if let Some(rect) = clip {
+                let Some((sx, sy, sw, sh)) = self.clamp_scissor(rect) else {
+                    continue;
+                };
+                pass.set_scissor_rect(sx, sy, sw, sh);
+            } else {
+                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+            }
+            pass.draw(start..start + count, 0..1);
+        }
+    }
+
+    fn blit_composed_to_swapchain(&self, encoder: &mut wgpu::CommandEncoder, swap_view: &wgpu::TextureView) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("astra-swapchain-blit"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: swap_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(self.clear_color),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.atlas_bind_group, &[]);
+        pass.set_bind_group(1, &self.layers.composed_bind_group, &[]);
+        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+        pass.set_vertex_buffer(0, self.blit_vbuf.slice(..));
+        pass.draw(0..6, 0..1);
     }
 
     fn upload_atlas_if_dirty(&mut self) {
@@ -294,93 +578,18 @@ impl WgpuBackend {
 
 impl RenderBackend for WgpuBackend {
     fn begin_frame(&mut self) {
-        self.pending_batches.clear();
+        self.begin_backdrop();
+        self.begin_overlay();
     }
 
     fn submit_display_list(&mut self, list: &DisplayList) {
         let lw = self.config.width as f32 / self.scale_factor;
         let lh = self.config.height as f32 / self.scale_factor;
-        self.submit_display_list_logical(list, lw, lh);
+        self.submit_backdrop_styled(list, lw, lh, FontStyle::Sans);
     }
 
     fn present(&mut self) {
-        self.upload_atlas_if_dirty();
-
-        let frame = match self.surface.get_current_texture() {
-            Ok(tex) => tex,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
-                return;
-            }
-            Err(_) => return,
-        };
-
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        let mut all_verts = Vec::new();
-        let mut ranges: Vec<(Option<Rect>, u32, u32)> = Vec::with_capacity(self.pending_batches.len());
-        for batch in &self.pending_batches {
-            let start = all_verts.len() as u32;
-            let count = batch.vertices.len() as u32;
-            all_verts.extend_from_slice(&batch.vertices);
-            ranges.push((batch.clip, start, count));
-        }
-
-        self.last_quad_count = all_verts.len() / 6;
-        let vertex_buffer = if !all_verts.is_empty() {
-            Some(self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("astra-ui-vertex-buffer"),
-                contents: bytemuck::cast_slice(&all_verts),
-                usage: wgpu::BufferUsages::VERTEX,
-            }))
-        } else {
-            None
-        };
-
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("astra-ui-encoder"),
-        });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-ui-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.atlas_bind_group, &[]);
-            if let Some(ref buf) = vertex_buffer {
-                pass.set_vertex_buffer(0, buf.slice(..));
-                for (clip, start, count) in ranges {
-                    if count == 0 {
-                        continue;
-                    }
-                    if let Some(rect) = clip {
-                        let Some((sx, sy, sw, sh)) = self.clamp_scissor(rect) else {
-                            continue;
-                        };
-                        pass.set_scissor_rect(sx, sy, sw, sh);
-                    } else {
-                        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
-                    }
-                    pass.draw(start..start + count, 0..1);
-                }
-            }
-        }
-
-        self.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
-        self.frames_presented += 1;
+        self.present_full_backdrop();
     }
 
     fn on_resize(&mut self, width: u32, height: u32) {
@@ -388,10 +597,46 @@ impl RenderBackend for WgpuBackend {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
+            self.layers = LayerSurfaceCache::new(
+                &self.device,
+                &self.layer_bgl,
+                &self.layer_sampler,
+                width,
+                height,
+                self.config.format,
+            );
         }
     }
 
     fn on_device_loss(&mut self) {
         self.surface.configure(&self.device, &self.config);
     }
+}
+
+type ClipRange = (Option<Rect>, u32, u32);
+
+fn flatten_batches(batches: &[DrawBatch]) -> (Vec<Vertex>, Vec<ClipRange>) {
+    let mut verts = Vec::new();
+    let mut ranges = Vec::with_capacity(batches.len());
+    for batch in batches {
+        let start = verts.len() as u32;
+        let count = batch.vertices.len() as u32;
+        verts.extend_from_slice(&batch.vertices);
+        ranges.push((batch.clip, start, count));
+    }
+    (verts, ranges)
+}
+
+fn fullscreen_blit_vertices() -> [Vertex; 6] {
+    let c = [1.0, 1.0, 1.0, 1.0];
+    let half = [1.0, 1.0];
+    let p = [0.0, 0.0, 4.0, 0.0];
+    [
+        Vertex { pos: [-1.0, 1.0], color: c, uv: [0.0, 0.0], rect_half_size: half, params: p },
+        Vertex { pos: [-1.0, -1.0], color: c, uv: [0.0, 1.0], rect_half_size: half, params: p },
+        Vertex { pos: [1.0, 1.0], color: c, uv: [1.0, 0.0], rect_half_size: half, params: p },
+        Vertex { pos: [1.0, 1.0], color: c, uv: [1.0, 0.0], rect_half_size: half, params: p },
+        Vertex { pos: [-1.0, -1.0], color: c, uv: [0.0, 1.0], rect_half_size: half, params: p },
+        Vertex { pos: [1.0, -1.0], color: c, uv: [1.0, 1.0], rect_half_size: half, params: p },
+    ]
 }

@@ -6,10 +6,12 @@
 
 pub mod backend;
 pub mod glyphs;
+pub mod gpu_cache;
 pub mod tessellator;
 
 pub use backend::WgpuBackend;
 pub use glyphs::{glyph_5x7, measure_text_width};
+pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 pub use tessellator::{tessellate_display_list, DrawBatch, Vertex};
 
 #[cfg(test)]

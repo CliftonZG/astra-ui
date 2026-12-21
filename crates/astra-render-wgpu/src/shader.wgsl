@@ -1,4 +1,4 @@
-// Unified SDF rounded-rect / border / soft-shadow + R8 glyph-atlas shader.
+// Unified SDF rounded-rect / border / soft-shadow + R8 glyph-atlas + offscreen blit shader.
 
 @group(0) @binding(0)
 var atlas_tex: texture_2d<f32>;
@@ -6,13 +6,19 @@ var atlas_tex: texture_2d<f32>;
 @group(0) @binding(1)
 var atlas_samp: sampler;
 
+@group(1) @binding(0)
+var composed_tex: texture_2d<f32>;
+
+@group(1) @binding(1)
+var composed_samp: sampler;
+
 struct VertexInput {
     @location(0) position: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) rect_half_size: vec2<f32>,
     // params = (radius, border_width_or_blur, mode, unused)
-    // mode: 0 = SDF filled rounded rect, 1 = SDF border, 2 = soft shadow, 3 = glyph atlas mask
+    // mode: 0 = SDF fill, 1 = SDF border, 2 = soft shadow, 3 = glyph atlas, 4 = offscreen blit
     @location(4) params: vec4<f32>,
 }
 
@@ -44,8 +50,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mode = i32(in.params.z + 0.5);
 
+    if mode == 4 {
+        // Direct blit from retained offscreen composed layer texture to swapchain.
+        return textureSample(composed_tex, composed_samp, in.uv);
+    }
+
     if mode == 3 {
-        // Anti-aliased R8 alpha glyph mask from Swash glyph atlas.
         let coverage = textureSample(atlas_tex, atlas_samp, in.uv).r;
         return vec4<f32>(in.color.rgb, in.color.a * coverage);
     }
@@ -54,7 +64,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let r = clamp(in.params.x, 0.0, min(in.rect_half_size.x, in.rect_half_size.y));
 
     if mode == 2 {
-        // Soft drop shadow.
         let blur = max(1.0, in.params.y);
         let d = sd_rounded_box(local, max(vec2<f32>(1.0, 1.0), in.rect_half_size - vec2<f32>(blur, blur)), r);
         let alpha = 1.0 - smoothstep(-blur * 0.2, blur, d);
@@ -64,7 +73,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let d = sd_rounded_box(local, in.rect_half_size, r);
 
     if mode == 1 {
-        // Anti-aliased rounded border.
         let bw = max(0.75, in.params.y);
         let outer = 1.0 - smoothstep(-0.6, 0.6, d);
         let inner = 1.0 - smoothstep(-0.6, 0.6, d + bw);
@@ -72,7 +80,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(in.color.rgb, in.color.a * alpha);
     }
 
-    // Mode 0: Crisp anti-aliased SDF rounded rect.
     let alpha = 1.0 - smoothstep(-0.6, 0.6, d);
     return vec4<f32>(in.color.rgb, in.color.a * alpha);
 }
