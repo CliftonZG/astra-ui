@@ -1,24 +1,61 @@
 # Astra UI
 
-Umbrella workspace coordinating the 5 standalone, pure-Rust Astra UI subsystem repositories:
+A declarative, reactive, retained-mode cross-platform Rust UI framework spanning desktop, mobile, web, and `#![no_std]` embedded devices.
 
-| Repo | Responsibility |
-| --- | --- |
-| `astra-reactive` | Fine-grained signals, memos, effects, scoped ownership & deterministic disposal |
-| `astra-style-layout` | SwiftUI-style modifiers, focused CSS cascade, incremental Flexbox/Grid layout |
-| `astra-render` | Retained display lists, paint invalidation, GPU resource pool & `RenderBackend` |
-| `astra-platform` | Window lifecycle, input/IME, accessibility semantics & focus management |
-| `astra-widgets` | `View` trait, core controls, navigation & O(1) virtualized lists/data grids |
+## 60-Second Mental Model
 
-Plus workspace crates:
-- `crates/astra-macros` — `#[component]` attribute macro
-- `crates/astra-devtools` — live frame/invalidation/layout/paint profiler
-- `crates/astra` — ergonomic `astra::prelude::*` facade and 7-stage incremental `FramePipeline`
+Astra UI is designed so you only need **three concepts** to build an app:
+
+1. **State (`Signal`, `Memo`, `Store`)** — changes notify only the exact consumers reading them.
+2. **View (`col!`, `row!`, `text`, `button`, …)** — ordinary Rust functions returning declarative widget trees.
+3. **Automatic Incremental Frames** — Astra tracks dirtiness independently across style, layout, paint, and GPU compositing, so a blinking caret never repaints your whole editor and an idle app uses zero CPU wakeups.
+
+> **Progressive disclosure:** Start with `use astra::prelude::*;` for 90% of apps. Drop down into individual subsystem crates only when you need custom render backends, shaders, embedded `#![no_std]` drivers, or devtools.
 
 ## Quick Start
 
 ```sh
-cargo run --example counter
+cargo run -p astra --example settings_panel   # Readable 60-second walkthrough
+cargo run -p astra --example counter          # Minimal reactive counter
+cargo run -p astra-ide-demo -- .              # Live Metal IDE demo (Cmd+P, Cmd+G, Cmd+S, Cmd+J)
+cargo run -p astra-render-software --example embedded_clock  # #![no_std] partial SPI refresh demo
+```
+
+## Guides
+
+- [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — 5-minute walkthrough from Hello World to springs and Liquid Glass
+- [docs/COOKBOOK.md](docs/COOKBOOK.md) — Copy-paste recipes for state, wrapping, clipping, animation, glass, and embedded
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Subsystem boundaries and incremental rendering pipeline
+
+## Ecosystem Map
+
+### Standalone Subsystem Repositories (`submodules/`)
+
+| Repo | Responsibility |
+| --- | --- |
+| `astra-reactive` | Single-threaded `Signal`, `Memo::new_eq`, `untracked`, `Effect`, `Store`, scoped disposal |
+| `astra-style-layout` | SwiftUI-style modifiers, focused CSS cascade, safe `Overflow::Clip`/`TextWrap::Word`/`Ellipsis` defaults, incremental Flex/Grid with relayout boundaries |
+| `astra-render` | Retained display lists, per-node `clip_rect`, visibility culling, blur-halo damage, `BackdropMaterial` & `EffectPolicy` |
+| `astra-text` | `fontdb` + `rustybuzz` + `swash` shaping, glyph atlas, word/char wrapping & ellipsis truncation |
+| `astra-platform` | Window lifecycle, IME, accessibility, gestures (`Tap`/`Drag`/`Pinch`/`Swipe`), i18n/RTL, `SystemPreferences`, chrome & notifications |
+| `astra-widgets` | `View` trait, Material 3 form controls, overlays, navigation/scaffolding, `Table`, `DatePicker`, `ColorPicker`, virtualized lists |
+| `astra-embedded` | Zero-dep `#![no_std]` LVGL-inspired profile with `DisplayDriver`, rotary encoders, static buffers & partial strip refresh |
+
+### Workspace Crates (`crates/`)
+
+| Crate | Responsibility |
+| --- | --- |
+| `astra` | Facade, `astra::prelude::*`, `col!`/`row!` macros & beginner-friendly builders |
+| `astra-animation` | Physics springs (`SpringSpec`, 240 Hz RK4), `CubicBezier` easings, `Animatable<T>`, idle-safe `AnimationClock` |
+| `astra-macros` | `#[component]` attribute macro |
+| `astra-devtools` | `InspectorSnapshot`, `FrameBudget` (60Hz/120Hz percentiles), `DebugOverlays` |
+| `astra-render-wgpu` | Metal/Vulkan/DX12/WebGPU backend with retained layers, scissor clipping, Dual Kawase blur & Liquid Glass shader |
+| `astra-render-software` | CPU partial-refresh renderer targeting `astra-embedded` |
+| `astra-ide-demo` | Host-agnostic native IDE demo exercising explorer, syntax highlighting, Quick Open, terminal & Liquid Glass |
+
+## Verification
+
+```sh
 cargo test --workspace
 cargo clippy --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace

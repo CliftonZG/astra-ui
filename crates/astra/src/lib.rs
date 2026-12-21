@@ -18,6 +18,8 @@
 //! assert!(frame.layouts_recomputed > 0);
 //! ```
 
+pub mod ui;
+
 pub use astra_animation as animation;
 pub use astra_devtools as devtools;
 pub use astra_macros::component;
@@ -36,7 +38,10 @@ use astra_widgets::{View, ViewNode, WidgetTree};
 
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
-    pub use crate::{component, AstraApp};
+    pub use crate::ui::{
+        button, checkbox, hstack, progress_bar, slider, switch, text, vstack, zstack,
+    };
+    pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{
         Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
         SpringSpec, SpringState, TweenSpec,
@@ -216,5 +221,30 @@ mod tests {
         assert_eq!(second.layouts_recomputed, 0);
         assert_eq!(second.nodes_repainted, 0);
         assert_eq!(second.nodes_reused, 4);
+    }
+
+    #[test]
+    fn ergonomic_builders_and_layout_macros_mount_cleanly() {
+        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+        let view = col![12.0;
+            text("Preferences").font_size(22.0),
+            row![8.0;
+                switch("Liquid Glass", true),
+                checkbox("Reduce Motion", false),
+                slider(0.5, 0.0, 1.0),
+                progress_bar(0.75),
+                button("Apply").style(ButtonStyle::Primary),
+            ],
+        ]
+        .padding(16.0);
+
+        let first = app.mount_and_render(
+            view,
+            Constraints {
+                max_width: 960.0,
+                max_height: 600.0,
+            },
+        );
+        assert_eq!(first.nodes_repainted, 8);
     }
 }
