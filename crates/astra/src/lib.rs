@@ -21,6 +21,7 @@
 pub mod hit_test;
 pub mod painter;
 pub mod reconcile;
+pub mod scroll;
 pub mod text_input;
 pub mod ui;
 
@@ -42,7 +43,7 @@ use astra_style_layout::{
     StyleTree, ThemeTokens,
 };
 use astra_text::{FontStyle, TextEngine};
-use astra_widgets::{EditableTextState, View, ViewNode, WidgetTree};
+use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
 use painter::{measure_view_node_with_engine, paint_view_node, PaintContext, PaintFlags};
 use reconcile::{
@@ -56,6 +57,9 @@ use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
 pub mod prelude {
     pub use crate::hit_test::{HitTarget, HitTestTree};
     pub use crate::reconcile::{NodePatch, ReconcileStats};
+    pub use crate::scroll::{
+        lazy_column, lazy_row, scroll_view, LazyColumn, LazyRow, ScrollSpec, ScrollView,
+    };
     pub use crate::text_input::TextInputEvent;
     pub use crate::ui::{
         button, checkbox, hstack, progress_bar, slider, switch, text, vstack, zstack,
@@ -96,10 +100,10 @@ pub mod prelude {
     pub use astra_widgets::{
         Badge, BarChartModel, BarDatum, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics,
         DataPoint, Dialog, DropdownSelect, EditableTextState, FormFieldState, HStack, OverlayRect,
-        PieArc, PieChartModel, PieSlice, ProgressBar, RadioGroup, Scaffold, ScrollState2D,
-        ScrollThumbMetrics, SegmentedControl, Shortcut, ShortcutRegistry, Slider, SnackbarHost,
-        SparklineModel, Switch, TabRow, Text, TooltipState, VStack, ValidationState, View, ViewExt,
-        VirtualListModel, ZStack,
+        PieArc, PieChartModel, PieSlice, ProgressBar, RadioGroup, Scaffold, ScrollAxis,
+        ScrollPhase, ScrollState2D, ScrollThumbMetrics, SegmentedControl, Shortcut,
+        ShortcutRegistry, Slider, SnackbarHost, SparklineModel, Switch, TabRow, Text,
+        TooltipState, VStack, ValidationState, View, ViewExt, VirtualListModel, ZStack,
     };
 }
 
@@ -120,6 +124,7 @@ pub struct AstraApp {
     pub hit_targets: HitTestTree,
     pub text_engine: TextEngine,
     pub text_states: BTreeMap<u64, EditableTextState>,
+    pub scroll_states: BTreeMap<u64, ScrollState2D>,
     nodes: BTreeMap<u64, ViewNode>,
     last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
@@ -150,6 +155,7 @@ impl AstraApp {
             hit_targets: HitTestTree::new(),
             text_engine: TextEngine::new(),
             text_states: BTreeMap::new(),
+            scroll_states: BTreeMap::new(),
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
@@ -301,6 +307,7 @@ impl AstraApp {
         let styles = &self.styles;
         let theme = &self.theme;
         let text_states = &self.text_states;
+        let scroll_states = &self.scroll_states;
         let text_engine = &mut self.text_engine;
         let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
             if let Some(node) = nodes.get(&id) {
@@ -312,6 +319,7 @@ impl AstraApp {
                         theme,
                         flags: PaintFlags { hovered: hovered == Some(id), focused: focused == Some(id) },
                         text_state: text_states.get(&id),
+                        scroll_state: scroll_states.get(&id),
                         text_engine: Some(text_engine),
                     },
                 )
@@ -337,6 +345,31 @@ impl AstraApp {
             self.resources.estimated_bytes(),
         );
         *self.devtools.last_frame().expect("frame recorded")
+    }
+
+    /// Dispatches a pointer scroll/trackpad gesture to the topmost scrollable container at `(x, y)`
+    /// using [`ScrollState2D::scroll_axis_locked`]. Returns `true` only when the offset changed.
+    pub fn handle_scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, phase: ScrollPhase) -> bool {
+        let Some(id) = self.hit_targets.scroll_target_at(x, y) else {
+            return false;
+        };
+        let Some(spec) = self.nodes.get(&id).and_then(|n| n.label.as_deref()).and_then(scroll::ScrollSpec::decode) else {
+            return false;
+        };
+        let state = self.scroll_states.entry(id).or_default();
+        if phase == ScrollPhase::Started {
+            state.begin_gesture();
+        }
+        let applied = state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
+        if matches!(phase, ScrollPhase::Ended | ScrollPhase::Cancelled) {
+            state.end_gesture();
+        }
+        if applied.abs() > f32::EPSILON {
+            self.render.mark_paint_dirty(id);
+            true
+        } else {
+            false
+        }
     }
 
     /// Updates pointer hover state and marks ONLY changed nodes paint-dirty.

@@ -3,7 +3,8 @@
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
 use astra_text::{FontStyle, TextEngine};
-use astra_widgets::{ButtonStyle, EditableTextState, ViewNode};
+use astra_widgets::{ButtonStyle, EditableTextState, ScrollState2D, ViewNode};
+use crate::scroll::{paint_scroll_chrome, ScrollSpec};
 
 fn to_rgba(c: Color) -> ColorRgba {
     ColorRgba { r: c.r, g: c.g, b: c.b, a: c.a }
@@ -107,6 +108,9 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
+        "ScrollView" | "LazyColumn" | "LazyRow" => {
+            ScrollSpec::decode(raw_label).map_or((300.0, 200.0), |s| s.viewport_size())
+        }
         _ => (0.0, 0.0),
     };
     (w + pad * 2.0, h + pad * 2.0)
@@ -125,6 +129,7 @@ pub struct PaintContext<'a> {
     pub theme: &'a ThemeTokens,
     pub flags: PaintFlags,
     pub text_state: Option<&'a EditableTextState>,
+    pub scroll_state: Option<&'a ScrollState2D>,
     pub text_engine: Option<&'a mut TextEngine>,
 }
 
@@ -136,6 +141,7 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
         theme,
         flags,
         text_state,
+        scroll_state,
         mut text_engine,
     } = ctx;
     let mut dl = DisplayList::new();
@@ -150,6 +156,26 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
     let label = node.label.as_deref().unwrap_or("");
 
     match node.kind.as_str() {
+        "ScrollView" | "LazyColumn" | "LazyRow" => {
+            if let Some(spec) = ScrollSpec::decode(label) {
+                let default_state = ScrollState2D::new();
+                let st = scroll_state.unwrap_or(&default_state);
+                dl.push(DrawCommand::RoundedRect {
+                    rect,
+                    radius,
+                    color: with_alpha(to_rgba(theme.surface), 0.72),
+                });
+                dl.push(DrawCommand::RoundedBorder {
+                    rect,
+                    radius,
+                    width: 1.0,
+                    color: with_alpha(text_col, 0.14),
+                });
+                dl.push(DrawCommand::PushClip { rect });
+                paint_scroll_chrome(rect, spec, st, theme, &mut dl);
+                dl.push(DrawCommand::PopClip);
+            }
+        }
         "VStack" | "HStack" | "ZStack" => {
             if let Some(s) = style {
                 if s.background.a > 0.0 {

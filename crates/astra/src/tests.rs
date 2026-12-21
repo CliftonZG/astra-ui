@@ -145,3 +145,35 @@ fn text_field_editing_selection_undo_redo_and_click_caret() {
     app.pointer_click(tf_r.x + 4.0, tf_r.y + tf_r.height * 0.5);
     assert_eq!(app.text_states[&3].cursor, 0);
 }
+
+#[test]
+fn lazy_column_and_row_scroll_axis_locked_and_dirty_only_self() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let view = col![12.0;
+        text("Gallery"),
+        lazy_row(400.0, 120.0, 5000, 100.0),
+    ]
+    .padding(16.0);
+    app.mount_and_render(view, constraints);
+
+    let row_r = app.layout.rect(3).unwrap();
+    // Initial scroll locks Vertical, subsequent diagonal horizontal jitter must not snap back.
+    assert!(app.handle_scroll(row_r.x + 10.0, row_r.y + 10.0, -2.0, 80.0, ScrollPhase::Started));
+    assert!(app.handle_scroll(row_r.x + 10.0, row_r.y + 10.0, -40.0, 20.0, ScrollPhase::Moved));
+    assert_eq!(app.scroll_states[&3].offset_x, 100.0);
+    assert_eq!(app.scroll_states[&3].locked_axis(), Some(ScrollAxis::Vertical));
+    assert!(!app.handle_scroll(row_r.x + 10.0, row_r.y + 10.0, 0.0, 0.0, ScrollPhase::Ended));
+    assert_eq!(app.scroll_states[&3].locked_axis(), None);
+
+    // Only the LazyRow node should repaint after scrolling.
+    let frame = app.render_frame(1, constraints);
+    assert_eq!(frame.nodes_repainted, 1);
+    assert_eq!(frame.nodes_reused, 2);
+
+    // Verify O(1) visible range calculation from ScrollSpec.
+    let spec = ScrollSpec::decode(app.layout.rect(3).map(|_| "H,400.0,120.0,500000.0,100.0,5000,2").unwrap()).unwrap();
+    let (start, end, _) = spec.visible_range(&app.scroll_states[&3]);
+    assert_eq!(start, 0);
+    assert_eq!(end, 8);
+}

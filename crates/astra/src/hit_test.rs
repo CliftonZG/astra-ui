@@ -11,6 +11,7 @@ pub struct HitTarget {
     pub rect: Rect,
     pub action: Option<String>,
     pub focusable: bool,
+    pub scrollable: bool,
 }
 
 impl HitTarget {
@@ -50,10 +51,19 @@ impl HitTestTree {
         collect_targets(root, layout, &mut self.targets);
     }
 
-    /// Returns the topmost interactive target containing `(x, y)`.
+    /// Returns the topmost interactive (non-scroll-only) target containing `(x, y)`.
     #[must_use]
     pub fn hit_test(&self, x: f32, y: f32) -> Option<&HitTarget> {
-        self.targets.iter().rev().find(|t| t.contains(x, y))
+        self.targets
+            .iter()
+            .rev()
+            .find(|t| (!t.scrollable || t.action.is_some() || t.focusable) && t.contains(x, y))
+    }
+
+    /// Returns the topmost scrollable container target containing `(x, y)`.
+    #[must_use]
+    pub fn scroll_target_at(&self, x: f32, y: f32) -> Option<u64> {
+        self.targets.iter().rev().find(|t| t.scrollable && t.contains(x, y)).map(|t| t.id)
     }
 
     /// Returns the hit target matching `action` (`on_click_id`).
@@ -112,12 +122,13 @@ impl HitTestTree {
 }
 
 fn collect_targets(node: &ViewNode, layout: &LayoutTree, out: &mut Vec<HitTarget>) {
+    let scrollable = crate::scroll::is_scroll_kind(&node.kind);
     let interactive = node.modifiers.on_click.is_some()
         || matches!(
             node.kind.as_str(),
             "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
         );
-    if interactive {
+    if interactive || scrollable {
         if let Some(lr) = layout.rect(node.id.0) {
             out.push(HitTarget {
                 id: node.id.0,
@@ -127,6 +138,7 @@ fn collect_targets(node: &ViewNode, layout: &LayoutTree, out: &mut Vec<HitTarget
                     node.kind.as_str(),
                     "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
                 ),
+                scrollable,
             });
         }
     }
