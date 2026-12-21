@@ -10,6 +10,7 @@ pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;
 pub mod image_pipeline;
+mod node_cache;
 pub mod tessellator;
 pub mod window_chrome;
 

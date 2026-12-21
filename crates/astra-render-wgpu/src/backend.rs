@@ -3,13 +3,13 @@
 
 use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_text::{FontStyle, TextEngine, ATLAS_SIZE};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::glass::{GlassBatch, GlassPipeline};
 use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache};
 use crate::tessellator::{
     srgb_to_linear, tessellate_display_list_with_effects, DrawBatch, Vertex,
 };
@@ -37,7 +37,7 @@ pub struct WgpuBackend {
     scale_factor: f32,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
-    backdrop_node_batches: BTreeMap<u64, Vec<DrawBatch>>,
+    backdrop_cache: BackdropNodeCache,
     overlay_pre_batches: Vec<DrawBatch>,
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
@@ -288,7 +288,7 @@ impl WgpuBackend {
                 a: 1.0,
             },
             backdrop_batches: Vec::new(),
-            backdrop_node_batches: BTreeMap::new(),
+            backdrop_cache: BackdropNodeCache::new(),
             overlay_pre_batches: Vec::new(),
             overlay_batches: Vec::new(),
             overlay_glass_batches: Vec::new(),
@@ -321,6 +321,11 @@ impl WgpuBackend {
         self.text_engine.atlas().glyph_count()
     }
 
+    #[must_use]
+    pub fn atlas_epoch(&self) -> u64 {
+        self.text_engine.atlas_epoch()
+    }
+
     /// Mutably borrows the internal [`TextEngine`] for shaped paragraph layout and measurements.
     pub fn text_engine_mut(&mut self) -> &mut TextEngine {
         &mut self.text_engine
@@ -349,7 +354,8 @@ impl WgpuBackend {
         logical_h: f32,
         style: FontStyle,
     ) {
-        let layer = tessellate_display_list_with_effects(
+        self.backdrop_cache.update_node(
+            node_id,
             list,
             logical_w,
             logical_h,
@@ -358,17 +364,16 @@ impl WgpuBackend {
             style,
             self.effect_quality,
         );
-        let mut combined = layer.pre_glass;
-        combined.extend(layer.post_glass);
-        self.backdrop_node_batches.insert(node_id, combined);
     }
 
-    /// Flattens all cached per-node backdrop batches into the next frame without re-tessellating clean nodes.
+    /// Flattens all cached per-node backdrop batches into the next frame, automatically
+    /// re-tessellating any clean nodes whose glyph UVs were invalidated by an atlas recycle.
     pub fn submit_cached_backdrop(&mut self) {
-        self.backdrop_batches.clear();
-        for batches in self.backdrop_node_batches.values() {
-            self.backdrop_batches.extend(batches.iter().cloned());
-        }
+        self.backdrop_batches = self.backdrop_cache.collect_fresh_batches(
+            self.scale_factor,
+            &mut self.text_engine,
+            self.effect_quality,
+        );
     }
 
     pub fn begin_overlay(&mut self) {
@@ -384,7 +389,7 @@ impl WgpuBackend {
         logical_h: f32,
         style: FontStyle,
     ) {
-        let layer = tessellate_display_list_with_effects(
+        let (batches, _) = tessellate_epoch_safe(
             list,
             logical_w,
             logical_h,
@@ -393,8 +398,7 @@ impl WgpuBackend {
             style,
             self.effect_quality,
         );
-        self.backdrop_batches.extend(layer.pre_glass);
-        self.backdrop_batches.extend(layer.post_glass);
+        self.backdrop_batches.extend(batches);
     }
 
     pub fn submit_overlay_styled(
@@ -404,7 +408,8 @@ impl WgpuBackend {
         logical_h: f32,
         style: FontStyle,
     ) {
-        let layer = tessellate_display_list_with_effects(
+        let before = self.text_engine.atlas_epoch();
+        let mut layer = tessellate_display_list_with_effects(
             list,
             logical_w,
             logical_h,
@@ -413,6 +418,17 @@ impl WgpuBackend {
             style,
             self.effect_quality,
         );
+        if self.text_engine.atlas_epoch() != before {
+            layer = tessellate_display_list_with_effects(
+                list,
+                logical_w,
+                logical_h,
+                self.scale_factor,
+                &mut self.text_engine,
+                style,
+                self.effect_quality,
+            );
+        }
         self.overlay_pre_batches.extend(layer.pre_glass);
         self.overlay_glass_batches.extend(layer.glass);
         self.overlay_batches.extend(layer.post_glass);
