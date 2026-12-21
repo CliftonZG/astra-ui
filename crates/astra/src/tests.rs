@@ -225,20 +225,25 @@ fn dispatch_event_handles_tab_focus_activation_shortcuts_and_text_input() {
 fn spacer_icon_dot_and_color_modifiers_compose_declaratively() {
     let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
     let constraints = Constraints { max_width: 600.0, max_height: 40.0 };
-    let bar = row![6.0;
-        dot(7.0).background([0.2, 0.8, 0.4, 1.0]),
-        text("main.rs").text_size(11.0).foreground([0.9, 0.9, 0.95, 1.0]),
-        spacer(),
-        icon("git_branch", 13.0).foreground([0.6, 0.65, 0.72, 1.0]),
-        text("main").text_size(11.0),
+    let bar = col![0.0;
+        divider().foreground([0.3, 0.3, 0.35, 1.0]),
+        row![6.0;
+            dot(7.0).background([0.2, 0.8, 0.4, 1.0]),
+            text("main.rs").text_size(11.0).foreground([0.9, 0.9, 0.95, 1.0]),
+            spacer(),
+            icon("git_branch", 13.0).foreground([0.6, 0.65, 0.72, 1.0]),
+            text("main").text_size(11.0),
+        ]
+        .align_items("center")
+        .fill_width(),
     ]
-    .align_items("center")
     .fill_width();
     app.mount_and_render(bar, constraints);
 
-    let left_dot = app.layout.rect(2).unwrap();
-    let right_branch = app.layout.rect(6).unwrap();
+    let left_dot = app.layout.rect(4).unwrap();
+    let right_branch = app.layout.rect(8).unwrap();
     assert_eq!(left_dot.width, 7.0);
     assert!(right_branch.x > 450.0, "spacer should push branch label right, got {}", right_branch.x);
+    assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::Hairline { .. })));
     assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::Icon { name, .. } if name == "git_branch")));
 }

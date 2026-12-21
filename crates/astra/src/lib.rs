@@ -64,8 +64,8 @@ pub mod prelude {
     };
     pub use crate::text_input::TextInputEvent;
     pub use crate::ui::{
-        button, checkbox, dot, hstack, icon, progress_bar, slider, spacer, switch, text, vstack,
-        zstack, Dot, Icon, Spacer,
+        button, checkbox, divider, dot, hstack, icon, progress_bar, slider, spacer, switch, text,
+        vertical_divider, vstack, zstack, Divider, Dot, Icon, Spacer,
     };
     pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{

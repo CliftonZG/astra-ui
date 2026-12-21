@@ -103,6 +103,41 @@ pub fn dot(diameter: f32) -> Dot {
     Dot { diameter }
 }
 
+/// 1 physical-pixel hairline divider (`horizontal` by default).
+pub struct Divider {
+    pub vertical: bool,
+}
+
+impl View for Divider {
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let id = ViewId(*next_id);
+        *next_id += 1;
+        ViewNode {
+            id,
+            kind: if self.vertical { "VDivider" } else { "Divider" }.into(),
+            label: None,
+            spacing: 0.0,
+            modifiers: ViewModifier {
+                width_fill: !self.vertical,
+                ..ViewModifier::default()
+            },
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Creates a horizontal 1-physical-pixel [`Divider`].
+#[must_use]
+pub fn divider() -> Divider {
+    Divider { vertical: false }
+}
+
+/// Creates a vertical 1-physical-pixel [`Divider`].
+#[must_use]
+pub fn vertical_divider() -> Divider {
+    Divider { vertical: true }
+}
+
 /// Creates a text label view.
 #[must_use]
 pub fn text(content: impl Into<String>) -> Text {

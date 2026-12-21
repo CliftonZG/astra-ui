@@ -109,6 +109,8 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
         "Spacer" => (0.0, 0.0),
+        "Divider" => (0.0, 1.0),
+        "VDivider" => (1.0, 0.0),
         "Icon" | "Dot" => {
             let s = node.spacing.max(2.0);
             (s, s)
@@ -167,6 +169,26 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
 
     match node.kind.as_str() {
         "Spacer" => {}
+        "Divider" => {
+            let y = rect.y + 0.5;
+            dl.push(DrawCommand::Hairline {
+                x0: rect.x,
+                y0: y,
+                x1: rect.x + rect.width,
+                y1: y,
+                color: text_col,
+            });
+        }
+        "VDivider" => {
+            let x = rect.x + 0.5;
+            dl.push(DrawCommand::Hairline {
+                x0: x,
+                y0: rect.y,
+                x1: x,
+                y1: rect.y + rect.height,
+                color: text_col,
+            });
+        }
         "Icon" => {
             dl.push(DrawCommand::Icon {
                 rect,
