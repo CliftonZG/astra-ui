@@ -10,6 +10,10 @@ pub struct HitTarget {
     pub id: u64,
     pub rect: Rect,
     pub action: Option<String>,
+    pub on_hover: Option<String>,
+    pub on_right_click: Option<String>,
+    pub on_double_click: Option<String>,
+    pub cursor: Option<String>,
     pub focusable: bool,
     pub scrollable: bool,
 }
@@ -57,7 +61,16 @@ impl HitTestTree {
         self.targets
             .iter()
             .rev()
-            .find(|t| (!t.scrollable || t.action.is_some() || t.focusable) && t.contains(x, y))
+            .find(|t| {
+                (!t.scrollable
+                    || t.action.is_some()
+                    || t.focusable
+                    || t.on_hover.is_some()
+                    || t.on_right_click.is_some()
+                    || t.on_double_click.is_some()
+                    || t.cursor.is_some())
+                    && t.contains(x, y)
+            })
     }
 
     /// Returns the topmost scrollable container target containing `(x, y)`.
@@ -164,9 +177,13 @@ impl HitTestTree {
 fn collect_targets(node: &ViewNode, layout: &LayoutTree, out: &mut Vec<HitTarget>) {
     let scrollable = crate::scroll::is_scroll_kind(&node.kind);
     let interactive = node.modifiers.on_click.is_some()
+        || node.modifiers.on_hover.is_some()
+        || node.modifiers.on_right_click.is_some()
+        || node.modifiers.on_double_click.is_some()
+        || node.modifiers.cursor.is_some()
         || matches!(
             node.kind.as_str(),
-            "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
+            "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
         );
     if interactive || scrollable {
         if let Some(lr) = layout.rect(node.id.0) {
@@ -174,9 +191,13 @@ fn collect_targets(node: &ViewNode, layout: &LayoutTree, out: &mut Vec<HitTarget
                 id: node.id.0,
                 rect: Rect::new(lr.x, lr.y, lr.width, lr.height),
                 action: node.modifiers.on_click.clone(),
+                on_hover: node.modifiers.on_hover.clone(),
+                on_right_click: node.modifiers.on_right_click.clone(),
+                on_double_click: node.modifiers.on_double_click.clone(),
+                cursor: node.modifiers.cursor.clone(),
                 focusable: matches!(
                     node.kind.as_str(),
-                    "Button" | "Switch" | "Checkbox" | "Slider" | "TextField"
+                    "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
                 ),
                 scrollable,
             });

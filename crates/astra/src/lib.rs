@@ -21,10 +21,15 @@
 pub mod events;
 pub mod hit_test;
 pub mod measure;
+pub mod mount;
+pub mod overlays;
 pub mod painter;
+pub mod reactive_bind;
 pub mod reconcile;
+pub mod rich_widgets;
 pub mod scroll;
 pub mod text_input;
+pub mod text_layout;
 pub mod ui;
 
 pub use astra_animation as animation;
@@ -40,18 +45,16 @@ use astra_devtools::{DevToolsInspector, FrameProfile};
 use astra_platform::{SemanticsNode, SemanticsState, SemanticsTree};
 use astra_reactive::{ReactiveRuntime, ScopeId};
 use astra_render::{DisplayList, HeadlessBackend, Rect, RenderBackend, RenderTree, ResourcePool};
-use astra_style_layout::{
-    Constraints, FlexDirection, LayoutNode, LayoutTree, SelectorState, StyleSheet, StyleTree,
-    ThemeTokens,
-};
+use astra_style_layout::{Constraints, LayoutTree, SelectorState, StyleSheet, StyleTree, ThemeTokens};
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
 use measure::measure_view_node_with_engine;
+use overlays::OverlayStack;
 use painter::{paint_view_node, PaintContext, PaintFlags};
+use reactive_bind::ReactiveBindings;
 use reconcile::{
-    build_style, collect_nodes, diff_same_topology, semantics_role_for, PrebuiltView,
-    ReconcileStats,
+    build_style, collect_nodes, diff_same_topology, semantics_role_for, ReconcileStats,
 };
 use std::collections::BTreeMap;
 use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
@@ -60,11 +63,17 @@ use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
 pub mod prelude {
     pub use crate::events::{EventOutcome, KeyMods, MemoryClipboard, UiEvent};
     pub use crate::hit_test::{HitTarget, HitTestTree};
+    pub use crate::overlays::{OverlayEntry, OverlayStack};
+    pub use crate::reactive_bind::ReactiveBindings;
     pub use crate::reconcile::{NodePatch, ReconcileStats};
+    pub use crate::rich_widgets::{
+        grid, image_view, text_editor, Grid, ImageFit, ImageView, TextEditor,
+    };
     pub use crate::scroll::{
         lazy_column, lazy_row, scroll_view, LazyColumn, LazyRow, ScrollSpec, ScrollView,
     };
     pub use crate::text_input::TextInputEvent;
+    pub use crate::text_layout::WrapOptions;
     pub use crate::ui::{
         box_view, button, checkbox, container, divider, dot, hstack, icon, progress_bar, slider,
         spacer, switch, text, vertical_divider, vstack, zstack, Container, Divider, Dot, Icon,
@@ -95,7 +104,7 @@ pub mod prelude {
     };
     pub use astra_render::{
         hairline_width, BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId,
-        TextAlign,
+        TextAlign, Transform2D,
     };
     pub use astra_style_layout::{
         mirror_rect_x, Alignment, Color, Constraints, FontWeight, GridTemplate, Length,
@@ -133,11 +142,13 @@ pub struct AstraApp {
     pub scroll_states: BTreeMap<u64, ScrollState2D>,
     pub shortcuts: astra_widgets::ShortcutRegistry<String>,
     pub clipboard: Box<dyn astra_platform::ClipboardPort>,
+    pub overlays: OverlayStack,
+    pub reactive_bindings: ReactiveBindings,
     dragging_text_id: Option<u64>,
-    nodes: BTreeMap<u64, ViewNode>,
-    last_rects: BTreeMap<u64, Rect>,
+    pub(crate) nodes: BTreeMap<u64, ViewNode>,
+    pub(crate) last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
-    last_reconcile: ReconcileStats,
+    pub(crate) last_reconcile: ReconcileStats,
     last_damage_rect: Option<Rect>,
     frame_index: u64,
 }
@@ -167,6 +178,8 @@ impl AstraApp {
             scroll_states: BTreeMap::new(),
             shortcuts: astra_widgets::ShortcutRegistry::new(),
             clipboard: Box::new(events::MemoryClipboard::default()),
+            overlays: OverlayStack::new(),
+            reactive_bindings: ReactiveBindings::new(),
             dragging_text_id: None,
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
@@ -239,6 +252,8 @@ impl AstraApp {
                 });
             }
             if patch.paint_changed {
+                self.render.set_clip_children(node.id.0, node.modifiers.clip);
+                self.render.set_opacity(node.id.0, node.modifiers.opacity.unwrap_or(1.0));
                 self.render.mark_paint_dirty(node.id.0);
             }
             self.nodes.insert(node.id.0, (*node).clone());
@@ -264,6 +279,34 @@ impl AstraApp {
         self.last_damage_rect
     }
 
+    /// Evaluates registered [`ReactiveBindings`] and patches only nodes whose label changed
+    /// in place, marking only those nodes layout- and paint-dirty with zero remounts.
+    pub fn sync_reactive_bindings(&mut self) -> usize {
+        let updates = self.reactive_bindings.poll_changed();
+        let mut applied = 0;
+        for (id, new_label) in updates {
+            let Some(node) = self.nodes.get_mut(&id) else {
+                continue;
+            };
+            if node.label.as_deref() == Some(new_label.as_str()) {
+                continue;
+            }
+            node.label = Some(new_label.clone());
+            let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
+            self.layout.set_intrinsic_size(id, iw, ih);
+            self.semantics.upsert(SemanticsNode {
+                id,
+                role: semantics_role_for(&node.kind),
+                label: new_label,
+                state: SemanticsState::default(),
+                children: node.children.iter().map(|c| c.id.0).collect(),
+            });
+            self.render.mark_paint_dirty(id);
+            applied += 1;
+        }
+        applied
+    }
+
     /// Updates the active theme tokens and marks all retained nodes dirty for style and paint.
     pub fn set_theme(&mut self, theme: ThemeTokens) {
         self.theme = theme;
@@ -271,21 +314,6 @@ impl AstraApp {
             self.styles.mark_dirty(id);
             self.render.mark_paint_dirty(id);
         }
-    }
-
-    fn mount_view_node(&mut self, incoming: ViewNode, constraints: Constraints) -> FrameProfile {
-        let root_id = self.widgets.mount(PrebuiltView(incoming));
-        self.nodes.clear();
-        self.last_rects.clear();
-        if let Some(root) = self.widgets.root().cloned() {
-            self.lower_view_node(&root, None);
-        }
-        self.last_reconcile = ReconcileStats {
-            unchanged: 0,
-            patched: 0,
-            remounted: true,
-        };
-        self.render_frame(root_id.0, constraints)
     }
 
     /// Executes the incremental Style -> Layout -> SyncBounds -> Paint -> Composite -> Present pass.
@@ -423,12 +451,17 @@ impl AstraApp {
         outcome.action
     }
 
-    /// Dispatches a [`TextInputEvent`] to the currently focused `TextField`, dirtying ONLY it.
+    /// Dispatches a [`TextInputEvent`] to the currently focused `TextField` or `TextEditor`,
+    /// dirtying ONLY it.
     pub fn handle_text_event(&mut self, event: TextInputEvent) -> bool {
         let Some(fid) = self.hit_targets.focused_id() else {
             return false;
         };
-        if self.nodes.get(&fid).is_none_or(|n| n.kind != "TextField") {
+        if self
+            .nodes
+            .get(&fid)
+            .is_none_or(|n| !matches!(n.kind.as_str(), "TextField" | "TextEditor"))
+        {
             return false;
         }
         let state = self.text_states.entry(fid).or_default();
@@ -439,7 +472,7 @@ impl AstraApp {
         false
     }
 
-    /// Returns the live buffer text of a `TextField` node, if tracked.
+    /// Returns the live buffer text of a `TextField` or `TextEditor` node, if tracked.
     #[must_use]
     pub fn text_field_value(&self, id: u64) -> Option<&str> {
         self.text_states.get(&id).map(|s| s.text.as_str())
@@ -449,43 +482,6 @@ impl AstraApp {
     #[must_use]
     pub fn display_list(&self) -> &DisplayList {
         &self.last_display_list
-    }
-
-    fn lower_view_node(&mut self, node: &ViewNode, parent_id: Option<u64>) {
-        let style = build_style(node);
-        let classes = node.modifiers.style_class.iter().cloned().collect::<Vec<_>>();
-        self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
-
-        let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
-        let mut layout_node = match node.kind.as_str() {
-            "VStack" => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
-            "HStack" => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
-            "ZStack" | "Container" | "Box" => LayoutNode::stack(node.id.0),
-            _ => LayoutNode::leaf(node.id.0, iw, ih),
-        };
-        layout_node = reconcile::apply_layout_modifiers(node, layout_node);
-        layout_node.parent = parent_id;
-        self.layout.insert(layout_node);
-        if let Some(pid) = parent_id {
-            self.layout.attach_child(pid, node.id.0);
-        }
-
-        self.semantics.upsert(SemanticsNode {
-            id: node.id.0,
-            role: semantics_role_for(&node.kind),
-            label: node.label.clone().unwrap_or_default(),
-            state: SemanticsState::default(),
-            children: node.children.iter().map(|c| c.id.0).collect(),
-        });
-
-        self.render.insert(node.id.0, Rect::new(0.0, 0.0, iw, ih), None);
-        if node.kind == "TextField" {
-            self.text_states.entry(node.id.0).or_default();
-        }
-        self.nodes.insert(node.id.0, node.clone());
-        for child in &node.children {
-            self.lower_view_node(child, Some(node.id.0));
-        }
     }
 }
 

@@ -4,11 +4,14 @@
 
 pub use crate::measure::{measure_view_node, measure_view_node_with_engine};
 use crate::measure::{
-    measure_label_width, split_bool_suffix, split_checkbox_state, text_weight_from_modifier,
+    measure_label_width, resolve_line_height, split_bool_suffix, split_checkbox_state,
 };
+use crate::rich_widgets::{decode_editor_spec, decode_image_spec, paint_text_editor, ImageFit};
 use crate::scroll::{paint_scroll_chrome, ScrollSpec};
+use crate::text_layout::{resolve_font_style, resolve_text_align, wrap_text_lines, WrapOptions};
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
+use astra_text::bidi_caret::{visual_caret_x, visual_selection_spans};
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{ButtonStyle, EditableTextState, ScrollState2D, ViewNode};
 
@@ -59,7 +62,10 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
         .or_else(|| style.map(|s| s.corner_radius))
         .unwrap_or(8.0);
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
-    let weight = text_weight_from_modifier(node.modifiers.font_weight.as_deref());
+    let (font_style, weight) = resolve_font_style(
+        node.modifiers.font_family.as_deref(),
+        node.modifiers.font_weight.as_deref(),
+    );
     let text_col = node
         .modifiers
         .foreground
@@ -72,60 +78,51 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
         "Spacer" => {}
         "Divider" => {
             let y = rect.y + 0.5;
-            dl.push(DrawCommand::Hairline {
-                x0: rect.x,
-                y0: y,
-                x1: rect.x + rect.width,
-                y1: y,
-                color: text_col,
-            });
+            dl.push(DrawCommand::Hairline { x0: rect.x, y0: y, x1: rect.x + rect.width, y1: y, color: text_col });
         }
         "VDivider" => {
             let x = rect.x + 0.5;
-            dl.push(DrawCommand::Hairline {
-                x0: x,
-                y0: rect.y,
-                x1: x,
-                y1: rect.y + rect.height,
-                color: text_col,
-            });
+            dl.push(DrawCommand::Hairline { x0: x, y0: rect.y, x1: x, y1: rect.y + rect.height, color: text_col });
         }
-        "Icon" => {
-            dl.push(DrawCommand::Icon {
-                rect,
-                name: label.to_owned(),
-                color: text_col,
-            });
-        }
-        "Dot" => {
-            let r = rect.width.min(rect.height) * 0.5;
-            dl.push(DrawCommand::RoundedRect {
-                rect,
-                radius: r,
-                color: explicit_bg.unwrap_or(text_col),
-            });
-        }
+        "Icon" => dl.push(DrawCommand::Icon { rect, name: label.to_owned(), color: text_col }),
+        "Dot" => dl.push(DrawCommand::RoundedRect {
+            rect,
+            radius: rect.width.min(rect.height) * 0.5,
+            color: explicit_bg.unwrap_or(text_col),
+        }),
         "ScrollView" | "LazyColumn" | "LazyRow" => {
             if let Some(spec) = ScrollSpec::decode(label) {
                 let default_state = ScrollState2D::new();
                 let st = scroll_state.unwrap_or(&default_state);
-                dl.push(DrawCommand::RoundedRect {
-                    rect,
-                    radius,
-                    color: with_alpha(to_rgba(theme.surface), 0.72),
-                });
-                dl.push(DrawCommand::RoundedBorder {
-                    rect,
-                    radius,
-                    width: 1.0,
-                    color: with_alpha(text_col, 0.14),
-                });
+                dl.push(DrawCommand::RoundedRect { rect, radius, color: with_alpha(to_rgba(theme.surface), 0.72) });
+                dl.push(DrawCommand::RoundedBorder { rect, radius, width: 1.0, color: with_alpha(text_col, 0.14) });
                 dl.push(DrawCommand::PushClip { rect });
                 paint_scroll_chrome(rect, spec, st, theme, &mut dl);
                 dl.push(DrawCommand::PopClip);
             }
         }
-        "Container" | "Box" | "VStack" | "HStack" | "ZStack" => {
+        "Image" => {
+            if let Some((texture_id, src_w, src_h, fit)) = decode_image_spec(label) {
+                let dst = fit.fit_rect(src_w, src_h, rect);
+                let clip = matches!(fit, ImageFit::Cover);
+                if clip {
+                    dl.push(DrawCommand::PushClip { rect });
+                }
+                let tint = node.modifiers.foreground.map_or(
+                    ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                    |[r, g, b, a]| ColorRgba { r, g, b, a },
+                );
+                dl.push(DrawCommand::RoundedImage { rect: dst, radius, texture_id, tint });
+                if clip {
+                    dl.push(DrawCommand::PopClip);
+                }
+            }
+        }
+        "TextEditor" => {
+            let (_, _, placeholder) = decode_editor_spec(label);
+            paint_text_editor(rect, placeholder, text_state, flags.focused, theme, &mut dl);
+        }
+        "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" => {
             let bg = explicit_bg.or_else(|| style.filter(|s| s.background.a > 0.0).map(|s| to_rgba(s.background)));
             if let Some(color) = bg {
                 dl.push(DrawCommand::RoundedRect { rect, radius, color });
@@ -149,20 +146,36 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 (rect.width - pad.left - pad.right).max(0.0),
                 (rect.height - pad.top - pad.bottom).max(0.0),
             );
-            let align = if let Some(color) = explicit_bg {
+            let fallback_align = if let Some(color) = explicit_bg {
                 dl.push(DrawCommand::RoundedRect { rect, radius, color });
                 TextAlign::Center
             } else {
                 TextAlign::Start
             };
-            dl.push(DrawCommand::AlignedTextRun {
-                rect: inner,
-                text: label.to_owned(),
-                font_size,
-                style: weight,
-                align,
-                color: text_col,
-            });
+            let align = resolve_text_align(node.modifiers.text_align.as_deref(), fallback_align);
+            let multiline = node.modifiers.wrap == Some(true)
+                || label.contains('\n')
+                || node.modifiers.max_lines.is_some()
+                || node.modifiers.ellipsis;
+            if multiline {
+                let max_width = if node.modifiers.wrap == Some(false) { f32::INFINITY } else { inner.width.max(1.0) };
+                let lines = wrap_text_lines(
+                    label,
+                    WrapOptions { max_width, font_size, style: font_style, max_lines: node.modifiers.max_lines, ellipsis: node.modifiers.ellipsis },
+                    text_engine,
+                );
+                let lh = resolve_line_height(font_size, node.modifiers.line_height);
+                for (idx, line) in lines.into_iter().enumerate() {
+                    dl.push(DrawCommand::AlignedTextRun {
+                        rect: Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
+                        text: line, font_size, style: weight, align, color: text_col,
+                    });
+                }
+            } else {
+                dl.push(DrawCommand::AlignedTextRun {
+                    rect: inner, text: label.to_owned(), font_size, style: weight, align, color: text_col,
+                });
+            }
         }
         "Button" => {
             let preset = node.modifiers.button_style.unwrap_or(ButtonStyle::Secondary);
@@ -323,22 +336,32 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 Some(_) => (label.to_owned(), true),
                 None => (label.to_owned(), true),
             };
-            let is_rtl = astra_text::bidi::resolve_base_direction(&display_text).is_rtl();
+            let base_dir = astra_text::bidi::resolve_base_direction(&display_text);
+            let is_rtl = base_dir.is_rtl();
+            let mixed_rtl = astra_text::bidi::has_rtl(&display_text);
             let text_align = if is_rtl { TextAlign::End } else { TextAlign::Start };
             if let Some(ed) = text_state {
                 if let Some((start, end)) = ed.selected_range() {
-                    let x0 = measure_label_width(&ed.text[..start], FontStyle::Sans, font_size, text_engine.as_deref_mut());
-                    let x1 = measure_label_width(&ed.text[..end], FontStyle::Sans, font_size, text_engine.as_deref_mut());
-                    let sel_w = (x1 - x0).max(2.0).min((inner.width - x0).max(0.0));
-                    let sel_x = if is_rtl {
-                        (inner.x + inner.width - x1).max(inner.x)
+                    if mixed_rtl {
+                        if let Some(te) = text_engine.as_deref_mut() {
+                            let total_w = te.measure_width(&ed.text, FontStyle::Sans, font_size);
+                            let line_x = if is_rtl { (inner.x + inner.width - total_w).max(inner.x) } else { inner.x };
+                            for (sx, sw) in visual_selection_spans(&ed.text, start, end, base_dir, FontStyle::Sans, font_size, te) {
+                                dl.push(DrawCommand::FillRect {
+                                    rect: Rect::new(line_x + sx, rect.y + 7.0, sw.max(2.0), (rect.height - 14.0).max(12.0)),
+                                    color: with_alpha(to_rgba(theme.accent), 0.35),
+                                });
+                            }
+                        }
                     } else {
-                        inner.x + x0
-                    };
-                    dl.push(DrawCommand::FillRect {
-                        rect: Rect::new(sel_x, rect.y + 7.0, sel_w, (rect.height - 14.0).max(12.0)),
-                        color: with_alpha(to_rgba(theme.accent), 0.35),
-                    });
+                        let x0 = measure_label_width(&ed.text[..start], FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                        let x1 = measure_label_width(&ed.text[..end], FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                        let sel_w = (x1 - x0).max(2.0).min((inner.width - x0).max(0.0));
+                        dl.push(DrawCommand::FillRect {
+                            rect: Rect::new(inner.x + x0, rect.y + 7.0, sel_w, (rect.height - 14.0).max(12.0)),
+                            color: with_alpha(to_rgba(theme.accent), 0.35),
+                        });
+                    }
                 }
             }
             dl.push(DrawCommand::PushClip { rect: inner });
@@ -369,17 +392,24 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
             }
             dl.push(DrawCommand::PopClip);
             if flags.focused {
-                let cursor_x = match text_state {
+                let cx = match text_state {
                     Some(ed) => {
                         let c = ed.cursor.min(ed.text.len());
-                        measure_label_width(&ed.text[..c], FontStyle::Sans, font_size, text_engine)
+                        if mixed_rtl {
+                            if let Some(te) = text_engine {
+                                let total_w = te.measure_width(&ed.text, FontStyle::Sans, font_size);
+                                let line_x = if is_rtl { (inner.x + inner.width - total_w).max(inner.x) } else { inner.x };
+                                (line_x + visual_caret_x(&ed.text, c, base_dir, FontStyle::Sans, font_size, te))
+                                    .clamp(inner.x, inner.x + inner.width)
+                            } else {
+                                inner.x
+                            }
+                        } else {
+                            let cursor_x = measure_label_width(&ed.text[..c], FontStyle::Sans, font_size, text_engine);
+                            (inner.x + cursor_x).min(inner.x + inner.width)
+                        }
                     }
-                    None => 0.0,
-                };
-                let cx = if is_rtl {
-                    (inner.x + inner.width - cursor_x).max(inner.x)
-                } else {
-                    (inner.x + cursor_x).min(inner.x + inner.width)
+                    None => inner.x,
                 };
                 dl.push(DrawCommand::FillRect {
                     rect: Rect::new(cx, rect.y + 9.0, 1.5, (rect.height - 18.0).max(12.0)),

@@ -308,3 +308,162 @@ fn container_box_sizing_bounds_border_and_overlapping_zstack() {
     assert_eq!((back_r.x, back_r.y), (top_r.x, top_r.y));
     assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::RoundedBorder { width, .. } if (*width - 1.5).abs() < 1e-4)));
 }
+
+#[test]
+fn subtree_clip_and_opacity_compose_through_render_tree() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 400.0, max_height: 300.0 };
+    let view = container(box_view().size(40.0, 40.0).background([1.0, 0.2, 0.2, 1.0]))
+        .size(100.0, 80.0)
+        .clip()
+        .opacity(0.5);
+    app.mount_and_render(view, constraints);
+
+    let cmds = &app.display_list().commands;
+    assert!(cmds.iter().any(|c| matches!(c, DrawCommand::PushClip { .. })));
+    assert!(cmds.iter().any(|c| matches!(c, DrawCommand::PopClip)));
+    assert!(cmds.iter().any(|c| matches!(
+        c,
+        DrawCommand::RoundedRect { color, .. } if (color.a - 0.5).abs() < 1e-3
+    )));
+}
+
+#[test]
+fn wrapped_ellipsis_and_mono_text_layout_and_paint() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 400.0, max_height: 300.0 };
+    let view = Text::new("alpha beta gamma delta")
+        .mono()
+        .text_size(10.0)
+        .width(56.0)
+        .wrap(true)
+        .max_lines(2)
+        .ellipsis()
+        .text_align("center");
+    app.mount_and_render(view, constraints);
+
+    let runs: Vec<(&str, astra_render::TextWeightStyle, TextAlign)> = app
+        .display_list()
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            DrawCommand::AlignedTextRun { text, style, align, .. } => Some((text.as_str(), *style, *align)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].1, astra_render::TextWeightStyle::Mono);
+    assert_eq!(runs[0].2, TextAlign::Center);
+    assert!(runs[1].0.ends_with('…'), "expected ellipsis on truncated line, got {:?}", runs[1].0);
+}
+
+#[test]
+fn sync_reactive_bindings_patches_one_node_without_remount() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 600.0, max_height: 400.0 };
+    let count = Signal::new(&app.runtime, 1_i32);
+    let view = col![8.0;
+        text("Header"),
+        text("Count: 1"),
+        text("Footer"),
+    ]
+    .fill_width();
+    app.mount_and_render(view, constraints);
+    let clean = app.render_frame(1, constraints);
+    assert_eq!(clean.nodes_repainted, 0);
+
+    let count_r = count.clone();
+    app.reactive_bindings.bind_label(3, move || format!("Count: {}", count_r.get()));
+    // Initial poll matches existing label "Count: 1", so 0 patches applied.
+    assert_eq!(app.sync_reactive_bindings(), 0);
+
+    count.set(42);
+    assert_eq!(app.sync_reactive_bindings(), 1);
+    let patched = app.render_frame(1, constraints);
+    assert_eq!(patched.nodes_repainted, 1);
+    assert_eq!(patched.nodes_reused, 3);
+    assert!(app.display_list().commands.iter().any(|c| matches!(
+        c,
+        DrawCommand::AlignedTextRun { text, .. } if text == "Count: 42"
+    )));
+    assert_eq!(app.sync_reactive_bindings(), 0);
+}
+
+#[test]
+fn overlay_stack_dismisses_on_outside_click_and_escape() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 600.0, max_height: 400.0 };
+    app.mount_and_render(col![8.0; button("Open").on_click_id("open")], constraints);
+
+    let mut next_id = 100;
+    let modal = OverlayEntry {
+        id: "modal".into(),
+        rect: astra_render::Rect::new(150.0, 100.0, 200.0, 140.0),
+        dismiss_on_outside: false,
+        modal_scrim: true,
+        content: Text::new("Modal").into_node(&mut next_id),
+    };
+    let popover = OverlayEntry {
+        id: "popover".into(),
+        rect: astra_render::Rect::new(200.0, 120.0, 120.0, 80.0),
+        dismiss_on_outside: true,
+        modal_scrim: false,
+        content: Text::new("Menu").into_node(&mut next_id),
+    };
+    app.overlays.push(modal);
+    app.overlays.push(popover);
+    assert_eq!(app.overlays.len(), 2);
+
+    // Click inside popover keeps it open; click outside dismisses only popover.
+    let _ = app.dispatch_event(UiEvent::PointerDown { x: 220.0, y: 140.0 });
+    assert_eq!(app.overlays.len(), 2);
+    let out = app.dispatch_event(UiEvent::PointerDown { x: 10.0, y: 10.0 });
+    assert!(out.handled && out.needs_redraw);
+    assert_eq!(app.overlays.len(), 1);
+
+    // Modal has dismiss_on_outside = false, so outside click does not dismiss it.
+    let _ = app.dispatch_event(UiEvent::PointerDown { x: 10.0, y: 10.0 });
+    assert_eq!(app.overlays.len(), 1);
+
+    // Escape dismisses the modal overlay.
+    let esc = app.dispatch_event(UiEvent::KeyDown { key: "Escape".into(), mods: KeyMods::default() });
+    assert!(esc.handled && esc.needs_redraw);
+    assert!(app.overlays.is_empty());
+}
+
+#[test]
+fn image_view_grid_and_text_editor_mount_measure_paint_and_edit() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let view = col![12.0;
+        image_view(42, 100.0, 50.0).fit(ImageFit::Contain),
+        grid(2, 8.0)
+            .push(box_view().size(50.0, 30.0))
+            .push(box_view().size(50.0, 30.0))
+            .push(box_view().size(50.0, 30.0)),
+        text_editor("Write code...", 320.0, 120.0),
+    ];
+    app.mount_and_render(view, constraints);
+
+    assert!(app.display_list().commands.iter().any(|c| matches!(
+        c,
+        DrawCommand::RoundedImage { texture_id: 42, .. }
+    )));
+
+    // Grid children: ids 4, 5 on row 0; id 6 on row 1.
+    let c0 = app.layout.rect(4).unwrap();
+    let c1 = app.layout.rect(5).unwrap();
+    let c2 = app.layout.rect(6).unwrap();
+    assert!(c1.x > c0.x);
+    assert!(c2.y > c0.y);
+
+    // Focus TextEditor (id 7), type text, press Enter to insert newline, type more.
+    let ed_r = app.layout.rect(7).unwrap();
+    app.dispatch_event(UiEvent::PointerDown { x: ed_r.x + 12.0, y: ed_r.y + 12.0 });
+    assert_eq!(app.hit_targets.focused_id(), Some(7));
+    assert!(app.handle_text_event(TextInputEvent::Insert("fn main() {".into())));
+    let enter = app.dispatch_event(UiEvent::KeyDown { key: "Enter".into(), mods: KeyMods::default() });
+    assert!(enter.handled && enter.needs_redraw);
+    assert!(app.handle_text_event(TextInputEvent::Insert("}".into())));
+    assert_eq!(app.text_field_value(7), Some("fn main() {\n}"));
+}

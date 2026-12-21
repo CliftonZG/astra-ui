@@ -4,27 +4,17 @@
 //! distinct, easy-to-find module boundaries.
 
 use crate::reconcile::node_padding;
+use crate::rich_widgets::{decode_editor_spec, decode_image_spec};
 use crate::scroll::ScrollSpec;
-use astra_render::TextWeightStyle;
+use crate::text_layout::{resolve_font_style, wrap_text_lines, WrapOptions};
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::ViewNode;
 
-pub(crate) fn text_weight_from_modifier(weight: Option<&str>) -> TextWeightStyle {
-    match weight.map(|w| w.to_ascii_lowercase()).as_deref() {
-        Some("bold") => TextWeightStyle::SansBold,
-        Some("medium" | "semibold") => TextWeightStyle::SansMedium,
-        _ => TextWeightStyle::Sans,
-    }
-}
-
-pub(crate) fn font_style_from_weight(weight: TextWeightStyle) -> FontStyle {
-    match weight {
-        TextWeightStyle::SansBold => FontStyle::SansBold,
-        TextWeightStyle::SansMedium => FontStyle::SansMedium,
-        TextWeightStyle::Mono => FontStyle::Mono,
-        TextWeightStyle::MonoBold => FontStyle::MonoBold,
-        TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
-        TextWeightStyle::Sans => FontStyle::Sans,
+pub(crate) fn resolve_line_height(font_size: f32, line_height: Option<f32>) -> f32 {
+    match line_height {
+        Some(lh) if lh > 0.0 && lh <= 4.0 => font_size * lh,
+        Some(lh) if lh > 4.0 => lh,
+        _ => font_size * 1.4,
     }
 }
 
@@ -78,7 +68,7 @@ pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
     measure_view_node_inner(node, None)
 }
 
-fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>) -> (f32, f32) {
+fn measure_view_node_inner(node: &ViewNode, mut text_engine: Option<&mut TextEngine>) -> (f32, f32) {
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let pad = node_padding(node);
     let raw_label = node.label.as_deref().unwrap_or("");
@@ -87,18 +77,60 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
         "Checkbox" => split_checkbox_state(raw_label).0,
         _ => raw_label,
     };
-    let weight = text_weight_from_modifier(node.modifiers.font_weight.as_deref());
-    let text_w = measure_label_width(display_label, font_style_from_weight(weight), font_size, text_engine);
-    let line_h = font_size * 1.4;
+    let (font_style, _) = resolve_font_style(
+        node.modifiers.font_family.as_deref(),
+        node.modifiers.font_weight.as_deref(),
+    );
+    let line_h = resolve_line_height(font_size, node.modifiers.line_height);
+    let text_w = measure_label_width(display_label, font_style, font_size, text_engine.as_deref_mut());
 
     let (w, h) = match node.kind.as_str() {
-        "Text" => (text_w.max(1.0), line_h),
+        "Text" => {
+            let wrap_w = node
+                .modifiers
+                .width
+                .or_else(|| node.modifiers.max_size.map(|[mw, _]| mw))
+                .map(|mw| (mw - pad.left - pad.right).max(1.0));
+            let multiline = node.modifiers.wrap == Some(true)
+                || display_label.contains('\n')
+                || node.modifiers.max_lines.is_some();
+            if multiline {
+                let max_width = if node.modifiers.wrap == Some(false) {
+                    f32::INFINITY
+                } else {
+                    wrap_w.unwrap_or(f32::INFINITY)
+                };
+                let lines = wrap_text_lines(
+                    display_label,
+                    WrapOptions {
+                        max_width,
+                        font_size,
+                        style: font_style,
+                        max_lines: node.modifiers.max_lines,
+                        ellipsis: node.modifiers.ellipsis,
+                    },
+                    text_engine.as_deref_mut(),
+                );
+                let max_line_w = lines
+                    .iter()
+                    .map(|l| measure_label_width(l, font_style, font_size, text_engine.as_deref_mut()))
+                    .fold(1.0_f32, f32::max);
+                (max_line_w, lines.len().max(1) as f32 * line_h)
+            } else {
+                (text_w.max(1.0), line_h)
+            }
+        }
         "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
+        "TextEditor" => {
+            let (ew, eh, _) = decode_editor_spec(raw_label);
+            (ew.max(1.0), eh.max(1.0))
+        }
+        "Image" => decode_image_spec(raw_label).map_or((64.0, 64.0), |(_, iw, ih, _)| (iw.max(1.0), ih.max(1.0))),
         "Spacer" => (0.0, 0.0),
         "Divider" => (0.0, 1.0),
         "VDivider" => (1.0, 0.0),

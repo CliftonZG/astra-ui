@@ -73,6 +73,9 @@ impl AstraApp {
                 EventOutcome { action: None, needs_redraw: changed, handled: next.is_some() }
             }
             UiEvent::PointerDown { x, y } => {
+                if self.overlays.handle_outside_click(x, y) {
+                    return EventOutcome { action: None, needs_redraw: true, handled: true };
+                }
                 let prev_focus = self.hit_targets.focused_id();
                 let action = self.pointer_click(x, y);
                 self.dragging_text_id = self.hit_targets.focused_id().filter(|&id| self.is_text_field_node(id));
@@ -138,6 +141,9 @@ impl AstraApp {
         }
 
         if key.eq_ignore_ascii_case("Escape") {
+            if self.overlays.handle_escape() {
+                return EventOutcome { action: None, needs_redraw: true, handled: true };
+            }
             if let Some((prev, next)) = self.hit_targets.set_focus(None) {
                 self.mark_focus_change_dirty(prev, next);
                 return EventOutcome { action: None, needs_redraw: true, handled: true };
@@ -151,6 +157,13 @@ impl AstraApp {
                     if let Some(outcome) = self.handle_text_clipboard_key(fid, key) {
                         return outcome;
                     }
+                }
+                if !mods.primary
+                    && key.eq_ignore_ascii_case("Enter")
+                    && self.is_text_editor_node(fid)
+                {
+                    let changed = self.handle_text_event(TextInputEvent::Insert("\n".into()));
+                    return EventOutcome { action: None, needs_redraw: changed, handled: true };
                 }
                 if let Some(text_ev) = map_key_to_text_event(key, mods) {
                     let changed = self.handle_text_event(text_ev);
@@ -222,7 +235,13 @@ impl AstraApp {
     }
 
     fn is_text_field_node(&self, id: u64) -> bool {
-        self.nodes.get(&id).is_some_and(|n| n.kind == "TextField")
+        self.nodes
+            .get(&id)
+            .is_some_and(|n| matches!(n.kind.as_str(), "TextField" | "TextEditor"))
+    }
+
+    fn is_text_editor_node(&self, id: u64) -> bool {
+        self.nodes.get(&id).is_some_and(|n| n.kind == "TextEditor")
     }
 }
 

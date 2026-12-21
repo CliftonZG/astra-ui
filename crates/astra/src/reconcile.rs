@@ -5,7 +5,7 @@
 //! instead of tearing down and remounting the entire tree.
 
 use astra_platform::SemanticsRole;
-use astra_style_layout::{AlignItems, Edges, JustifyContent, LayoutNode, Length, Style};
+use astra_style_layout::{AlignItems, Edges, FlexWrap, JustifyContent, LayoutNode, Length, Style};
 use astra_widgets::{View, ViewNode};
 use std::collections::BTreeMap;
 
@@ -71,6 +71,28 @@ pub(crate) fn apply_layout_modifiers(node: &ViewNode, mut ln: LayoutNode) -> Lay
     if let Some(grow) = node.modifiers.flex_grow {
         ln.flex_grow = grow.max(0.0);
     }
+    if let Some(shrink) = node.modifiers.flex_shrink {
+        ln.flex_shrink = shrink.max(0.0);
+    }
+    if let Some(basis) = node.modifiers.flex_basis {
+        ln.flex_basis = Some(basis.max(0.0));
+    }
+    if node.modifiers.flex_wrap {
+        ln.flex_wrap = FlexWrap::Wrap;
+    }
+    if let Some([t, r, b, l]) = node.modifiers.margin {
+        ln.margin = Edges {
+            top: t.max(0.0),
+            right: r.max(0.0),
+            bottom: b.max(0.0),
+            left: l.max(0.0),
+        };
+    }
+    if let Some(ar) = node.modifiers.aspect_ratio {
+        if ar > 0.0 {
+            ln.aspect_ratio = Some(ar);
+        }
+    }
     if let Some(ref align) = node.modifiers.align_items {
         ln.align_items = match align.to_ascii_lowercase().as_str() {
             "center" => AlignItems::Center,
@@ -102,7 +124,7 @@ pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
     match kind {
         "Text" => SemanticsRole::Text,
         "Button" => SemanticsRole::Button,
-        "TextField" => SemanticsRole::TextField,
+        "TextField" | "TextEditor" => SemanticsRole::TextField,
         "Checkbox" => SemanticsRole::Checkbox,
         "Switch" => SemanticsRole::Switch,
         "Slider" => SemanticsRole::Slider,
@@ -150,7 +172,16 @@ pub fn diff_same_topology(
     let style_changed = style_modifiers_changed(prev, incoming);
     let layout_changed = spacing_changed
         || prev.modifiers.padding != incoming.modifiers.padding
+        || prev.modifiers.margin != incoming.modifiers.margin
+        || prev.modifiers.aspect_ratio != incoming.modifiers.aspect_ratio
+        || prev.modifiers.flex_shrink != incoming.modifiers.flex_shrink
+        || prev.modifiers.flex_basis != incoming.modifiers.flex_basis
+        || prev.modifiers.flex_wrap != incoming.modifiers.flex_wrap
         || prev.modifiers.font_size != incoming.modifiers.font_size
+        || prev.modifiers.font_family != incoming.modifiers.font_family
+        || prev.modifiers.line_height != incoming.modifiers.line_height
+        || prev.modifiers.max_lines != incoming.modifiers.max_lines
+        || prev.modifiers.wrap != incoming.modifiers.wrap
         || prev.modifiers.width_fill != incoming.modifiers.width_fill
         || (label_changed && prev.kind != "Slider" && prev.kind != "ProgressBar");
     let paint_changed = label_changed || prev.modifiers != incoming.modifiers;
