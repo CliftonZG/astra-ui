@@ -52,6 +52,21 @@ pub(crate) fn apply_layout_modifiers(node: &ViewNode, mut ln: LayoutNode) -> Lay
     }
     if node.modifiers.width_fill {
         ln.width = Length::Fill;
+    } else if let Some(w) = node.modifiers.width {
+        ln.width = Length::Px(w.max(0.0));
+    }
+    if node.modifiers.height_fill {
+        ln.height = Length::Fill;
+    } else if let Some(h) = node.modifiers.height {
+        ln.height = Length::Px(h.max(0.0));
+    }
+    if let Some([min_w, min_h]) = node.modifiers.min_size {
+        ln.min_width = Some(min_w.max(0.0));
+        ln.min_height = Some(min_h.max(0.0));
+    }
+    if let Some([max_w, max_h]) = node.modifiers.max_size {
+        ln.max_width = Some(max_w.max(0.0));
+        ln.max_height = Some(max_h.max(0.0));
     }
     if let Some(grow) = node.modifiers.flex_grow {
         ln.flex_grow = grow.max(0.0);

@@ -138,6 +138,69 @@ pub fn vertical_divider() -> Divider {
     Divider { vertical: true }
 }
 
+/// Decorated single-child box / surface container supporting padding, background, border,
+/// rounding, explicit sizing, and min/max bounds.
+pub struct Container {
+    child: Option<ViewNode>,
+}
+
+impl Container {
+    /// Creates an empty [`Container`].
+    #[must_use]
+    pub fn empty() -> Self {
+        Self { child: None }
+    }
+
+    /// Creates a [`Container`] wrapping `child`.
+    #[must_use]
+    pub fn new(child: impl View) -> Self {
+        let mut next = 10_000;
+        Self { child: Some(child.into_node(&mut next)) }
+    }
+}
+
+impl View for Container {
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let id = ViewId(*next_id);
+        *next_id += 1;
+        let children = match self.child {
+            Some(mut c) => {
+                renumber_view_node(&mut c, next_id);
+                vec![c]
+            }
+            None => Vec::new(),
+        };
+        ViewNode {
+            id,
+            kind: "Container".into(),
+            label: None,
+            spacing: 0.0,
+            modifiers: ViewModifier::default(),
+            children,
+        }
+    }
+}
+
+fn renumber_view_node(node: &mut ViewNode, next_id: &mut u64) {
+    node.id = ViewId(*next_id);
+    *next_id += 1;
+    for child in &mut node.children {
+        renumber_view_node(child, next_id);
+    }
+}
+
+/// Creates a decorated [`Container`] wrapping `child` (Compose `Box` / Flutter `Container` equivalent).
+#[must_use]
+pub fn container(child: impl View) -> Container {
+    Container::new(child)
+}
+
+/// Creates an empty [`Container`] box (useful for colored swatches, separators, and placeholders).
+#[must_use]
+pub fn box_view() -> Container {
+    Container::empty()
+}
+
 /// Creates a text label view.
 #[must_use]
 pub fn text(content: impl Into<String>) -> Text {

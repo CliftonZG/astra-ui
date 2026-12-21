@@ -280,3 +280,31 @@ fn text_field_drag_select_multi_click_and_clipboard_work() {
     app.dispatch_event(UiEvent::PointerUp);
     assert_eq!(app.text_states[&2].selected_text(), Some("hello world"));
 }
+
+#[test]
+fn container_box_sizing_bounds_border_and_overlapping_zstack() {
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+    let card = container(text("Badge"))
+        .size(180.0, 60.0)
+        .pad(12.0)
+        .rounded(10.0)
+        .background([0.15, 0.20, 0.30, 1.0])
+        .border(1.5, [0.4, 0.6, 1.0, 1.0]);
+    let overlay = zstack()
+        .push(box_view().size(120.0, 40.0).background([0.2, 0.2, 0.2, 1.0]))
+        .push(text("Top"));
+    let root = col![12.0; card, overlay];
+    app.mount_and_render(root, constraints);
+
+    let card_r = app.layout.rect(2).unwrap();
+    assert_eq!((card_r.width, card_r.height), (180.0, 60.0));
+    let badge_r = app.layout.rect(3).unwrap();
+    assert_eq!((badge_r.x, badge_r.y), (12.0, 12.0));
+
+    // ZStack children must overlap at the exact same origin (NOT stack vertically!).
+    let back_r = app.layout.rect(5).unwrap();
+    let top_r = app.layout.rect(6).unwrap();
+    assert_eq!((back_r.x, back_r.y), (top_r.x, top_r.y));
+    assert!(app.display_list().commands.iter().any(|c| matches!(c, astra_render::DrawCommand::RoundedBorder { width, .. } if (*width - 1.5).abs() < 1e-4)));
+}

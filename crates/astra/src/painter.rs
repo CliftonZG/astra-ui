@@ -125,10 +125,20 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 dl.push(DrawCommand::PopClip);
             }
         }
-        "VStack" | "HStack" | "ZStack" => {
+        "Container" | "Box" | "VStack" | "HStack" | "ZStack" => {
             let bg = explicit_bg.or_else(|| style.filter(|s| s.background.a > 0.0).map(|s| to_rgba(s.background)));
             if let Some(color) = bg {
                 dl.push(DrawCommand::RoundedRect { rect, radius, color });
+            }
+            if let Some((bw, [r, g, b, a])) = node.modifiers.border {
+                if bw > 0.0 && a > 0.0 {
+                    dl.push(DrawCommand::RoundedBorder {
+                        rect,
+                        radius,
+                        width: bw,
+                        color: ColorRgba { r, g, b, a },
+                    });
+                }
             }
         }
         "Text" => {

@@ -66,8 +66,9 @@ pub mod prelude {
     };
     pub use crate::text_input::TextInputEvent;
     pub use crate::ui::{
-        button, checkbox, divider, dot, hstack, icon, progress_bar, slider, spacer, switch, text,
-        vertical_divider, vstack, zstack, Divider, Dot, Icon, Spacer,
+        box_view, button, checkbox, container, divider, dot, hstack, icon, progress_bar, slider,
+        spacer, switch, text, vertical_divider, vstack, zstack, Container, Divider, Dot, Icon,
+        Spacer,
     };
     pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{
@@ -457,8 +458,9 @@ impl AstraApp {
 
         let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
         let mut layout_node = match node.kind.as_str() {
-            "VStack" | "ZStack" => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
+            "VStack" => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
             "HStack" => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
+            "ZStack" | "Container" | "Box" => LayoutNode::stack(node.id.0),
             _ => LayoutNode::leaf(node.id.0, iw, ih),
         };
         layout_node = reconcile::apply_layout_modifiers(node, layout_node);
