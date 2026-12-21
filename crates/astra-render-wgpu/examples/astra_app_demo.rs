@@ -3,11 +3,16 @@
 //!
 //! Run with: `cargo run -p astra-render-wgpu --example astra_app_demo`
 
+mod common;
+
 use astra::prelude::*;
-use astra_render::RenderBackend;
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle};
 use astra_render_wgpu::WgpuBackend;
 use astra_text::FontStyle;
+use common::{FpsWindow, ResourceMonitor};
+use std::io::Write;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, Modifiers, MouseButton, WindowEvent};
@@ -35,10 +40,19 @@ struct DemoHost {
     cursor: (f32, f32),
     modifiers: Modifiers,
     needs_remount: bool,
+    fps: FpsWindow,
+    res: ResourceMonitor,
+    last_cpu_ms: f32,
+    last_frame_ms: f32,
+    last_log: Instant,
+    log_file: Option<std::fs::File>,
 }
 
 impl DemoHost {
     fn new() -> Self {
+        let log_file = std::env::var("ASTRA_PERF_LOG")
+            .ok()
+            .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
         Self {
             window: None,
             backend: None,
@@ -52,11 +66,17 @@ impl DemoHost {
                 dragging_slider: false,
                 status: "Ready",
             },
-            size: (760.0, 520.0),
+            size: (760.0, 560.0),
             scale: 2.0,
             cursor: (0.0, 0.0),
             modifiers: Modifiers::default(),
             needs_remount: true,
+            fps: FpsWindow::new(),
+            res: ResourceMonitor::spawn(),
+            last_cpu_ms: 0.0,
+            last_frame_ms: 0.0,
+            last_log: Instant::now() - Duration::from_secs(1),
+            log_file,
         }
     }
 
@@ -138,24 +158,112 @@ impl DemoHost {
     }
 
     fn render(&mut self) {
-        let constraints = Constraints { max_width: self.size.0, max_height: self.size.1 };
-        if self.needs_remount {
-            self.app.reconcile_and_render(self.build_view(), constraints);
+        let t0 = Instant::now();
+        self.fps.record_frame(t0);
+        let (fps_min, fps_max, fps_avg, fps_med) = self.fps.summary();
+        let footer_h = 44.0;
+        let constraints = Constraints {
+            max_width: self.size.0,
+            max_height: (self.size.1 - footer_h).max(120.0),
+        };
+        let profile = if self.needs_remount {
             self.needs_remount = false;
+            self.app.reconcile_and_render(self.build_view(), constraints)
         } else {
-            self.app.render_frame(1, constraints);
-        }
+            self.app.render_frame(1, constraints)
+        };
+        let rec = self.app.last_reconcile_stats();
         let bg = self.app.theme.background;
+        let surf = self.app.theme.surface;
+        let text_hi = self.app.theme.foreground;
+        let border = ColorRgba { r: text_hi.r, g: text_hi.g, b: text_hi.b, a: 0.16 };
+        let rss_mb = self.res.rss_mb();
+        let cpu_pct = self.res.cpu_pct();
+
         if let Some(ref mut backend) = self.backend {
+            let st = &backend.stats;
+            let full_renders = st.full_backdrop_renders;
+            let dmg_hits = st.backdrop_cache_hits;
+            let dmg_pct = if st.total_pixels > 0 {
+                st.damage_pixels as f32 / st.total_pixels as f32 * 100.0
+            } else {
+                0.0
+            };
+
+            let (w, h) = self.size;
+            let fy = (h - footer_h).max(0.0);
+            let mut hud_dl = DisplayList::new();
+            hud_dl.push(DrawCommand::FillRect {
+                rect: Rect::new(0.0, fy, w, footer_h),
+                color: ColorRgba { r: surf.r, g: surf.g, b: surf.b, a: 1.0 },
+            });
+            hud_dl.push(DrawCommand::Hairline {
+                x0: 0.0,
+                y0: fy + 0.5,
+                x1: w,
+                y1: fy + 0.5,
+                color: border,
+            });
+            let line1 = format!(
+                "RSS {rss_mb:.0}MB · CPU {cpu_pct:.0}% · Work {:.2}ms / Frame {:.1}ms · FPS avg {fps_avg:.0} med {fps_med:.0} min {fps_min:.0} max {fps_max:.0}",
+                self.last_cpu_ms,
+                self.last_frame_ms,
+            );
+            let line2 = format!(
+                "Full {full_renders} · DmgHits {dmg_hits} ({dmg_pct:.1}%) · Paint {} / Reused {} · Patch {} / Remount {}",
+                profile.nodes_repainted,
+                profile.nodes_reused,
+                rec.patched,
+                u8::from(rec.remounted),
+            );
+            let hud_color = ColorRgba { r: text_hi.r, g: text_hi.g, b: text_hi.b, a: 0.9 };
+            hud_dl.push(DrawCommand::AlignedTextRun {
+                rect: Rect::new(14.0, fy + 4.0, (w - 28.0).max(120.0), 18.0),
+                text: line1,
+                font_size: 10.5,
+                style: TextWeightStyle::SansMedium,
+                align: TextAlign::Start,
+                color: hud_color,
+            });
+            hud_dl.push(DrawCommand::AlignedTextRun {
+                rect: Rect::new(14.0, fy + 22.0, (w - 28.0).max(120.0), 18.0),
+                text: line2,
+                font_size: 10.5,
+                style: TextWeightStyle::SansMedium,
+                align: TextAlign::Start,
+                color: hud_color,
+            });
+
             backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
             backend.begin_frame();
             backend.submit_backdrop_styled(
                 self.app.display_list(),
-                self.size.0,
-                self.size.1,
+                w,
+                h,
                 FontStyle::Sans,
             );
+            backend.begin_overlay();
+            backend.submit_overlay_styled(&hud_dl, w, h, FontStyle::Sans);
+            self.last_cpu_ms = t0.elapsed().as_secs_f32() * 1000.0;
             backend.present();
+            self.last_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
+
+            if t0.duration_since(self.last_log) >= Duration::from_millis(500) {
+                self.last_log = t0;
+                let line = format!(
+                    "rss_mb={rss_mb:.1} cpu_pct={cpu_pct:.1} work_ms={:.2} frame_ms={:.2} fps_avg={fps_avg:.1} fps_med={fps_med:.1} fps_min={fps_min:.1} fps_max={fps_max:.1} full={full_renders} dmg_hits={dmg_hits} dmg_pct={dmg_pct:.1} paint={} reused={} patch={} remount={}\n",
+                    self.last_cpu_ms,
+                    self.last_frame_ms,
+                    profile.nodes_repainted,
+                    profile.nodes_reused,
+                    rec.patched,
+                    u8::from(rec.remounted),
+                );
+                if let Some(ref mut f) = self.log_file {
+                    let _ = f.write_all(line.as_bytes());
+                    let _ = f.flush();
+                }
+            }
         }
     }
 }
@@ -167,7 +275,7 @@ impl ApplicationHandler for DemoHost {
         }
         let attrs = Window::default_attributes()
             .with_title("Astra UI — Core Spine Demo")
-            .with_inner_size(LogicalSize::new(760.0, 520.0));
+            .with_inner_size(LogicalSize::new(760.0, 560.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         window.set_ime_allowed(true);
         self.scale = window.scale_factor();
