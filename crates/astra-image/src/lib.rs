@@ -33,14 +33,17 @@ pub enum ImageState {
 
 struct DecodeRequest { key: String, path: PathBuf }
 struct DecodeResult { key: String, outcome: Result<Arc<DecodedImage>, String> }
-struct CacheEntry { state: ImageState, byte_size: usize, last_used: u64 }
+struct CacheEntry { id: u64, state: ImageState, byte_size: usize, last_used: u64 }
 
 /// Asynchronous image cache backed by a single worker thread and an LRU byte budget.
 pub struct ImageCache {
     entries: HashMap<String, CacheEntry>,
+    next_id: u64,
     access_tick: u64,
     total_bytes: usize,
     max_bytes: usize,
+    ready_queue: Vec<(u64, Arc<DecodedImage>)>,
+    evicted_queue: Vec<u64>,
     request_tx: Sender<DecodeRequest>,
     result_rx: Receiver<DecodeResult>,
 }
@@ -63,7 +66,17 @@ impl ImageCache {
                     }
                 }
             });
-        Self { entries: HashMap::new(), access_tick: 0, total_bytes: 0, max_bytes, request_tx, result_rx }
+        Self {
+            entries: HashMap::new(),
+            next_id: 1,
+            access_tick: 0,
+            total_bytes: 0,
+            max_bytes,
+            ready_queue: Vec::new(),
+            evicted_queue: Vec::new(),
+            request_tx,
+            result_rx,
+        }
     }
 
     /// Synchronously decodes encoded image bytes (PNG, JPEG, or WebP) into RGBA8.
@@ -80,23 +93,47 @@ impl ImageCache {
     /// Returns the cached state if already tracked, or enqueues a background
     /// load and returns [`ImageState::Loading`].
     pub fn request_path(&mut self, path: impl AsRef<Path>) -> ImageState {
+        self.request_with_id(path).1
+    }
+
+    /// Requests an image by path and returns its stable texture `u64` ID alongside its [`ImageState`].
+    pub fn request_with_id(&mut self, path: impl AsRef<Path>) -> (u64, ImageState) {
         let path = path.as_ref();
         let key = path.to_string_lossy().into_owned();
         if self.entries.contains_key(&key) {
             let tick = self.next_tick();
             if let Some(entry) = self.entries.get_mut(&key) {
                 entry.last_used = tick;
-                return entry.state.clone();
+                return (entry.id, entry.state.clone());
             }
         }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
         let tick = self.next_tick();
         let req = DecodeRequest { key: key.clone(), path: path.to_path_buf() };
         let state = match self.request_tx.send(req) {
             Ok(()) => ImageState::Loading,
             Err(_) => ImageState::Failed("image loader worker is stopped".to_string()),
         };
-        self.entries.insert(key, CacheEntry { state: state.clone(), byte_size: 0, last_used: tick });
-        state
+        self.entries.insert(key, CacheEntry { id, state: state.clone(), byte_size: 0, last_used: tick });
+        (id, state)
+    }
+
+    /// Returns the stable texture ID for a tracked path, if present.
+    #[must_use]
+    pub fn texture_id(&self, path: impl AsRef<Path>) -> Option<u64> {
+        let key = path.as_ref().to_string_lossy();
+        self.entries.get(key.as_ref()).map(|e| e.id)
+    }
+
+    /// Drains newly decoded `(texture_id, image)` pairs ready for GPU upload or recycling.
+    pub fn drain_ready(&mut self) -> Vec<(u64, Arc<DecodedImage>)> {
+        std::mem::take(&mut self.ready_queue)
+    }
+
+    /// Drains texture IDs evicted by the LRU byte budget so GPU slots can be recycled or freed.
+    pub fn drain_evicted(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.evicted_queue)
     }
 
     /// Drains all completed background decodes without blocking.
@@ -114,10 +151,11 @@ impl ImageCache {
                     let byte_size = image.byte_len();
                     if let Some(entry) = self.entries.get_mut(&res.key) {
                         self.total_bytes = self.total_bytes.saturating_sub(entry.byte_size);
-                        entry.state = ImageState::Ready(image);
+                        entry.state = ImageState::Ready(Arc::clone(&image));
                         entry.byte_size = byte_size;
                         entry.last_used = tick;
                         self.total_bytes = self.total_bytes.saturating_add(byte_size);
+                        self.ready_queue.push((entry.id, image));
                     }
                     self.evict_if_needed();
                 }
@@ -172,6 +210,7 @@ impl ImageCache {
             let Some(key) = lru_key else { break };
             if let Some(removed) = self.entries.remove(&key) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+                self.evicted_queue.push(removed.id);
             }
         }
     }
@@ -251,6 +290,11 @@ mod tests {
         assert!(matches!(cache.get(&p1), Some(ImageState::Ready(_))));
         assert!(cache.get(&p2).is_none(), "expected p2 to be evicted");
         assert!(matches!(cache.get(&p3), Some(ImageState::Ready(_))));
+        let ready = cache.drain_ready();
+        let evicted = cache.drain_evicted();
+        assert_eq!(ready.len(), 3);
+        assert_eq!(evicted.len(), 1);
+        assert_eq!(evicted[0], ready[1].0); // p2 evicted
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -6,6 +6,7 @@ description = "Hardware-accelerated wgpu backend for Astra UI retained display l
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+astra-image = { path = "../astra-image" }
 astra-platform = { path = "../../submodules/astra-platform" }
 astra-render = { path = "../../submodules/astra-render" }
 astra-text = { path = "../../submodules/astra-text" }

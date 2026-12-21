@@ -15,6 +15,7 @@ pub mod glyphs;
 pub mod gpu_cache;
 pub mod gpu_context;
 pub mod haptics;
+pub mod image_bridge;
 pub mod image_pipeline;
 mod node_cache;
 pub mod tessellator;
@@ -34,6 +35,7 @@ pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 pub use gpu_context::GpuContext;
 pub use haptics::NativeHapticPort;
+pub use image_bridge::{GpuImageBridge, ImageSyncStats};
 pub use image_pipeline::{push_image_quad, ImageDrawBatch, ImagePipeline, ImageVertex};
 pub use tessellator::{
     srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
