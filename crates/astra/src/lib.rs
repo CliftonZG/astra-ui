@@ -46,7 +46,7 @@ pub mod prelude {
         Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
         SpringSpec, SpringState, TweenSpec,
     };
-    pub use astra_platform::{GesturePhase, ZoomState};
+    pub use astra_platform::{GesturePhase, PlatformKind, ResponsiveBreakpoint, ZoomState};
     pub use astra_reactive::{
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
         with_reactive_scope, CxMemo, CxSignal, Effect, Memo, ReactiveRuntime, Signal, State, Store,
