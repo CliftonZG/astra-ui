@@ -20,6 +20,7 @@
 
 pub mod hit_test;
 pub mod painter;
+pub mod reconcile;
 pub mod ui;
 
 pub use astra_animation as animation;
@@ -32,21 +33,26 @@ pub use astra_style_layout as style_layout;
 pub use astra_widgets as widgets;
 
 use astra_devtools::{DevToolsInspector, FrameProfile};
-use astra_platform::{SemanticsNode, SemanticsRole, SemanticsState, SemanticsTree};
+use astra_platform::{SemanticsNode, SemanticsState, SemanticsTree};
 use astra_reactive::{ReactiveRuntime, ScopeId};
 use astra_render::{DisplayList, HeadlessBackend, Rect, RenderBackend, RenderTree, ResourcePool};
 use astra_style_layout::{
-    Constraints, Edges, FlexDirection, LayoutNode, LayoutTree, SelectorState, Style, StyleSheet,
+    Constraints, Edges, FlexDirection, LayoutNode, LayoutTree, SelectorState, StyleSheet,
     StyleTree, ThemeTokens,
 };
 use astra_widgets::{View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
 use painter::{measure_view_node, paint_view_node, PaintFlags};
+use reconcile::{
+    build_style, collect_nodes, diff_same_topology, semantics_role_for, PrebuiltView,
+    ReconcileStats,
+};
 use std::collections::BTreeMap;
 
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
     pub use crate::hit_test::{HitTarget, HitTestTree};
+    pub use crate::reconcile::{NodePatch, ReconcileStats};
     pub use crate::ui::{
         button, checkbox, hstack, progress_bar, slider, switch, text, vstack, zstack,
     };
@@ -109,7 +115,9 @@ pub struct AstraApp {
     pub backend: HeadlessBackend,
     pub hit_targets: HitTestTree,
     nodes: BTreeMap<u64, ViewNode>,
+    last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
+    last_reconcile: ReconcileStats,
     frame_index: u64,
 }
 
@@ -134,7 +142,9 @@ impl AstraApp {
             backend: HeadlessBackend::default(),
             hit_targets: HitTestTree::new(),
             nodes: BTreeMap::new(),
+            last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
+            last_reconcile: ReconcileStats::default(),
             frame_index: 0,
         }
     }
@@ -144,9 +154,94 @@ impl AstraApp {
     pub fn mount_and_render(&mut self, view: impl View, constraints: Constraints) -> FrameProfile {
         let root_id = self.widgets.mount(view);
         self.nodes.clear();
+        self.last_rects.clear();
         if let Some(root) = self.widgets.root().cloned() {
             self.lower_view_node(&root, None);
         }
+        self.last_reconcile = ReconcileStats {
+            unchanged: 0,
+            patched: 0,
+            remounted: true,
+        };
+        self.render_frame(root_id.0, constraints)
+    }
+
+    /// Reconciles `view` against the retained tree in place, patching ONLY changed nodes.
+    /// Falls back to [`Self::mount_and_render`] automatically when the tree topology changes.
+    pub fn reconcile_and_render(
+        &mut self,
+        view: impl View,
+        constraints: Constraints,
+    ) -> FrameProfile {
+        let mut next_id = 1;
+        let incoming = view.into_node(&mut next_id);
+        if self.nodes.is_empty() {
+            return self.mount_view_node(incoming, constraints);
+        }
+
+        let mut patches = Vec::new();
+        let Some(unchanged) = diff_same_topology(&incoming, &self.nodes, &mut patches) else {
+            return self.mount_view_node(incoming, constraints);
+        };
+
+        let root_id = incoming.id.0;
+        let mut incoming_map = BTreeMap::new();
+        collect_nodes(&incoming, &mut incoming_map);
+
+        for patch in &patches {
+            let Some(node) = incoming_map.get(&patch.id) else {
+                continue;
+            };
+            if patch.style_changed {
+                let style = build_style(node);
+                let classes = node.modifiers.style_class.iter().cloned().collect::<Vec<_>>();
+                self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
+            }
+            if patch.layout_changed {
+                let (iw, ih) = measure_view_node(node);
+                self.layout.set_intrinsic_size(node.id.0, iw, ih);
+            }
+            if patch.semantics_changed {
+                self.semantics.upsert(SemanticsNode {
+                    id: node.id.0,
+                    role: semantics_role_for(&node.kind),
+                    label: node.label.clone().unwrap_or_default(),
+                    state: SemanticsState::default(),
+                    children: node.children.iter().map(|c| c.id.0).collect(),
+                });
+            }
+            if patch.paint_changed {
+                self.render.mark_paint_dirty(node.id.0);
+            }
+            self.nodes.insert(node.id.0, (*node).clone());
+        }
+
+        self.last_reconcile = ReconcileStats {
+            unchanged,
+            patched: patches.len(),
+            remounted: false,
+        };
+        self.render_frame(root_id, constraints)
+    }
+
+    /// Returns reconciliation statistics from the most recent mount/reconcile pass.
+    #[must_use]
+    pub fn last_reconcile_stats(&self) -> ReconcileStats {
+        self.last_reconcile
+    }
+
+    fn mount_view_node(&mut self, incoming: ViewNode, constraints: Constraints) -> FrameProfile {
+        let root_id = self.widgets.mount(PrebuiltView(incoming));
+        self.nodes.clear();
+        self.last_rects.clear();
+        if let Some(root) = self.widgets.root().cloned() {
+            self.lower_view_node(&root, None);
+        }
+        self.last_reconcile = ReconcileStats {
+            unchanged: 0,
+            patched: 0,
+            remounted: true,
+        };
         self.render_frame(root_id.0, constraints)
     }
 
@@ -157,13 +252,21 @@ impl AstraApp {
         let layout_stats = self.layout.compute_layout(root_id, constraints);
 
         if layout_stats.recomputed > 0 {
+            let mut bounds_changed = false;
             for &id in self.nodes.keys() {
                 if let Some(lr) = self.layout.rect(id) {
-                    self.render.update_bounds(id, Rect::new(lr.x, lr.y, lr.width, lr.height));
+                    let next_rect = Rect::new(lr.x, lr.y, lr.width, lr.height);
+                    if self.last_rects.get(&id) != Some(&next_rect) {
+                        self.last_rects.insert(id, next_rect);
+                        self.render.update_bounds(id, next_rect);
+                        bounds_changed = true;
+                    }
                 }
             }
-            if let Some(root) = self.widgets.root() {
-                self.hit_targets.rebuild_from_layout(root, &self.layout);
+            if bounds_changed {
+                if let Some(root) = self.widgets.root() {
+                    self.hit_targets.rebuild_from_layout(root, &self.layout);
+                }
             }
         }
 
@@ -233,20 +336,7 @@ impl AstraApp {
     }
 
     fn lower_view_node(&mut self, node: &ViewNode, parent_id: Option<u64>) {
-        let mut style = Style::new();
-        if let Some(p) = node.modifiers.padding {
-            style = style.padding(p);
-        }
-        if let Some(fs) = node.modifiers.font_size {
-            style = style.font_size(fs);
-        }
-        if node.modifiers.width_fill {
-            style = style.width(astra_style_layout::Length::Fill);
-        }
-        if let Some(cr) = node.modifiers.corner_radius {
-            style = style.corner_radius(cr);
-        }
-
+        let style = build_style(node);
         let classes = node.modifiers.style_class.iter().cloned().collect::<Vec<_>>();
         self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
 
@@ -281,18 +371,6 @@ impl AstraApp {
         for child in &node.children {
             self.lower_view_node(child, Some(node.id.0));
         }
-    }
-}
-
-fn semantics_role_for(kind: &str) -> SemanticsRole {
-    match kind {
-        "Text" => SemanticsRole::Text,
-        "Button" => SemanticsRole::Button,
-        "TextField" => SemanticsRole::TextField,
-        "Checkbox" => SemanticsRole::Checkbox,
-        "Switch" => SemanticsRole::Switch,
-        "Slider" => SemanticsRole::Slider,
-        _ => SemanticsRole::Group,
     }
 }
 
@@ -378,5 +456,42 @@ mod tests {
         let first = app.mount_and_render(view, Constraints { max_width: 960.0, max_height: 600.0 });
         assert_eq!(first.nodes_repainted, 8);
         assert!(app.semantics.len() == 8);
+    }
+
+    #[test]
+    fn reconcile_and_render_patches_only_changed_node_without_remount() {
+        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+        let constraints = Constraints { max_width: 800.0, max_height: 600.0 };
+
+        let _ = app.reconcile_and_render(counter_view(1), constraints);
+        assert!(app.last_reconcile_stats().remounted);
+
+        // Changing only the counter text from "Count: 1" to "Count: 2" must patch ONLY 1 node
+        // and leave the root, title, and button completely cached (reused).
+        let patched = app.reconcile_and_render(counter_view(2), constraints);
+        let rstats = app.last_reconcile_stats();
+        assert!(!rstats.remounted);
+        assert_eq!(rstats.patched, 1);
+        assert_eq!(rstats.unchanged, 3);
+        assert_eq!(patched.nodes_repainted, 1);
+        assert_eq!(patched.nodes_reused, 3);
+
+        // Calling reconcile with identical state is a zero-work no-op.
+        let noop = app.reconcile_and_render(counter_view(2), constraints);
+        assert_eq!(app.last_reconcile_stats().patched, 0);
+        assert_eq!(noop.nodes_repainted, 0);
+        assert_eq!(noop.nodes_reused, 4);
+
+        // Structural change (adding a child) safely triggers remount.
+        let expanded = VStack::new(16.0)
+            .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+            .push(Text::new("Count: 2").font_size(20.0))
+            .push(Button::new("Increment").style(ButtonStyle::Primary).on_click_id("inc"))
+            .push(Text::new("Extra"))
+            .padding(24.0)
+            .width_fill();
+        let remount = app.reconcile_and_render(expanded, constraints);
+        assert!(app.last_reconcile_stats().remounted);
+        assert_eq!(remount.nodes_repainted, 5);
     }
 }

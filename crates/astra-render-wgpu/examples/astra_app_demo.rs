@@ -136,7 +136,7 @@ impl DemoHost {
     fn render(&mut self) {
         let constraints = Constraints { max_width: self.size.0, max_height: self.size.1 };
         if self.needs_remount {
-            self.app.mount_and_render(self.build_view(), constraints);
+            self.app.reconcile_and_render(self.build_view(), constraints);
             self.needs_remount = false;
         } else {
             self.app.render_frame(1, constraints);
