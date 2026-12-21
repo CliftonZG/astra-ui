@@ -574,6 +574,12 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            if let Some(clip) = img.clip {
+                let Some((sx, sy, sw, sh)) = self.clamp_scissor(clip) else {
+                    continue;
+                };
+                pass.set_scissor_rect(sx, sy, sw, sh);
+            }
             self.image_pipeline.draw_image(
                 &self.gpu.device,
                 &self.gpu.queue,
