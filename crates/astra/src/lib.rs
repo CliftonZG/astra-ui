@@ -51,7 +51,7 @@ pub mod prelude {
         DynamicColorSource, GesturePhase, HapticCapabilities, HapticEffect, HapticPolicy,
         HapticPort, HapticStep, HapticStyle, MultiWindowRegistry, PlatformKind,
         ResponsiveBreakpoint, SafeAreaInsets, SystemThemePort, SystemThemeSnapshot, ThemeSource,
-        ZoomState,
+        ZoomAnchor, ZoomState,
     };
     pub use astra_reactive::{
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
