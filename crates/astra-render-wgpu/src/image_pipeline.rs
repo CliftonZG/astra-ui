@@ -217,6 +217,64 @@ impl ImagePipeline {
     /// Clears all cached GPU image textures.
     pub fn clear(&mut self) { self.textures.clear(); }
 
+    /// Packs all `batches` into the shared vertex buffer with a single `queue.write_buffer` call
+    /// so multiple images never overwrite each other before `queue.submit()`.
+    ///
+    /// Returns `(batch_index, texture_id, byte_offset, vertex_count)` entries ready for
+    /// [`Self::draw_uploaded_batch`].
+    pub fn upload_batches(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: &[ImageDrawBatch],
+    ) -> Vec<(usize, u64, u64, u32)> {
+        let mut all_verts: Vec<ImageVertex> = Vec::new();
+        let mut draws: Vec<(usize, u64, u64, u32)> = Vec::with_capacity(batches.len());
+        let stride = std::mem::size_of::<ImageVertex>() as u64;
+        for (idx, b) in batches.iter().enumerate() {
+            if b.vertices.is_empty() || !self.textures.contains_key(&b.texture_id) {
+                continue;
+            }
+            let offset = (all_verts.len() as u64) * stride;
+            all_verts.extend_from_slice(&b.vertices);
+            draws.push((idx, b.texture_id, offset, b.vertices.len() as u32));
+        }
+        if all_verts.is_empty() {
+            return draws;
+        }
+        let bytes = bytemuck::cast_slice(&all_verts);
+        let needed = bytes.len() as u64;
+        if needed > self.vbuf_cap {
+            self.vbuf_cap = needed.next_power_of_two();
+            self.vbuf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("astra-image-vbuf"),
+                size: self.vbuf_cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        queue.write_buffer(&self.vbuf, 0, bytes);
+        draws
+    }
+
+    /// Draws one previously uploaded image batch inside an active render pass.
+    pub fn draw_uploaded_batch<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        texture_id: u64,
+        byte_offset: u64,
+        vert_count: u32,
+    ) {
+        let Some(tex) = self.textures.get(&texture_id) else {
+            return;
+        };
+        let end = byte_offset + (vert_count as u64) * std::mem::size_of::<ImageVertex>() as u64;
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &tex.bind_group, &[]);
+        pass.set_vertex_buffer(0, self.vbuf.slice(byte_offset..end));
+        pass.draw(0..vert_count, 0..1);
+    }
+
     /// Draws cached image `id` into `pass` using rounded-corner SDF quads in `vertices`.
     pub fn draw_image<'a>(&'a mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'a>, id: u64, vertices: &[ImageVertex]) {
         if vertices.is_empty() || !self.textures.contains_key(&id) {

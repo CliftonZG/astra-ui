@@ -253,11 +253,20 @@ impl GalleryApp {
         }
         dl.push(DrawCommand::PopClip);
 
-        // Header HUD + layout toggle button
+        // Header HUD + GPU counters + layout toggle button
         let vram_mb = (self.cache.len() * TEX_BYTES) as f32 / (1024.0 * 1024.0);
+        let st = &backend.stats;
+        let dmg_pct = if st.total_pixels > 0 {
+            st.damage_pixels as f32 / st.total_pixels as f32 * 100.0
+        } else {
+            0.0
+        };
         let hud = format!(
-            "{TOTAL_ITEMS} thumbs  ·  Visible: {visible_count} (from #{first_visible})  ·  GPU LRU: {}/{MAX_GPU_TEXTURES} ({vram_mb:.1} MB)  ·  {:.2} ms",
+            "{TOTAL_ITEMS} thumbs  ·  Vis: {visible_count} (#{first_visible})  ·  LRU: {}/{MAX_GPU_TEXTURES} ({vram_mb:.1}MB)  ·  Full: {}  DmgHits: {}  Dmg: {dmg_pct:.1}% ({})  ·  {:.2}ms",
             self.cache.len(),
+            st.full_backdrop_renders,
+            st.backdrop_cache_hits,
+            st.last_path,
             self.last_frame_ms,
         );
         dl.push(DrawCommand::AlignedTextRun {

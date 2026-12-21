@@ -559,34 +559,44 @@ impl WgpuBackend {
             });
             self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &ov_ranges);
         }
-        for img in &self.overlay_image_batches {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-overlay-image-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            if let Some(clip) = img.clip {
-                let Some((sx, sy, sw, sh)) = self.clamp_scissor(clip) else {
-                    continue;
-                };
-                pass.set_scissor_rect(sx, sy, sw, sh);
-            }
-            self.image_pipeline.draw_image(
+        if !self.overlay_image_batches.is_empty() {
+            let draws = self.image_pipeline.upload_batches(
                 &self.gpu.device,
                 &self.gpu.queue,
-                &mut pass,
-                img.texture_id,
-                &img.vertices,
+                &self.overlay_image_batches,
             );
+            if !draws.is_empty() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("astra-overlay-image-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.layers.composed_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                for (batch_idx, tex_id, byte_offset, vert_count) in draws {
+                    if let Some(clip) = self.overlay_image_batches[batch_idx].clip {
+                        let Some((sx, sy, sw, sh)) = self.clamp_scissor(clip) else {
+                            continue;
+                        };
+                        pass.set_scissor_rect(sx, sy, sw, sh);
+                    } else {
+                        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                    }
+                    self.image_pipeline.draw_uploaded_batch(
+                        &mut pass,
+                        tex_id,
+                        byte_offset,
+                        vert_count,
+                    );
+                }
+            }
         }
 
         // 4. Present composed texture to swapchain.
