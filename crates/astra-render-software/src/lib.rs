@@ -1,0 +1,122 @@
+//! CPU/framebuffer partial-damage software backend bridging [`astra_render::DisplayList`]
+//! and [`astra_render::FramePlan`] to any [`astra_embedded::DisplayDriver`] using a fixed-size
+//! [`StaticDrawBuffer<N>`] (zero heap allocations during rendering).
+//!
+//! # Example
+//!
+//! ```rust
+//! use astra_embedded::{MemoryDisplayDriver, PixelFormat, RgbColor, StaticDrawBuffer};
+//! use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
+//! use astra_render_software::SoftwareDisplayBackend;
+//!
+//! let mut driver = MemoryDisplayDriver::new(320, 240, PixelFormat::Rgb565);
+//! let mut buf: StaticDrawBuffer<4096> = StaticDrawBuffer::new();
+//! let mut list = DisplayList::new();
+//! list.push(DrawCommand::FillRect {
+//!     rect: Rect::new(10.0, 10.0, 48.0, 16.0),
+//!     color: ColorRgba { r: 0.2, g: 0.5, b: 0.9, a: 1.0 },
+//! });
+//! let bytes = SoftwareDisplayBackend::flush_region(
+//!     &mut driver,
+//!     &mut buf,
+//!     Rect::new(10.0, 10.0, 48.0, 16.0),
+//!     RgbColor::new(0, 0, 0),
+//!     &list,
+//! );
+//! assert_eq!(bytes, 1536);
+//! ```
+
+use astra_embedded::{
+    DisplayDriver, DisplayRegion, EmbeddedOp, RgbColor, SoftwarePartialRenderer, StaticDrawBuffer,
+};
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
+
+/// Adapter driving any [`DisplayDriver`] from Astra's retained [`DisplayList`].
+pub struct SoftwareDisplayBackend;
+
+impl SoftwareDisplayBackend {
+    /// Converts `list` primitives into [`EmbeddedOp`]s and flushes only `dirty` in zero-alloc strips.
+    pub fn flush_region<const N: usize, D: DisplayDriver>(
+        driver: &mut D,
+        strip_buf: &mut StaticDrawBuffer<N>,
+        dirty: Rect,
+        bg: RgbColor,
+        list: &DisplayList,
+    ) -> u64 {
+        let ops: Vec<EmbeddedOp<'_>> = list.commands.iter().filter_map(to_embedded_op).collect();
+        let region = rect_to_display_region(dirty);
+        SoftwarePartialRenderer::render_dirty_region(driver, strip_buf, region, bg, &ops)
+    }
+
+    /// Flushes multiple coalesced damage rectangles independently.
+    pub fn flush_damage<const N: usize, D: DisplayDriver>(
+        driver: &mut D,
+        strip_buf: &mut StaticDrawBuffer<N>,
+        damage_rects: &[Rect],
+        bg: RgbColor,
+        list: &DisplayList,
+    ) -> u64 {
+        let ops: Vec<EmbeddedOp<'_>> = list.commands.iter().filter_map(to_embedded_op).collect();
+        let mut total = 0u64;
+        for &rect in damage_rects {
+            total += SoftwarePartialRenderer::render_dirty_region(
+                driver,
+                strip_buf,
+                rect_to_display_region(rect),
+                bg,
+                &ops,
+            );
+        }
+        total
+    }
+}
+
+fn rect_to_display_region(r: Rect) -> DisplayRegion {
+    let x = r.x.max(0.0).floor() as u32;
+    let y = r.y.max(0.0).floor() as u32;
+    let w = r.width.max(0.0).ceil() as u32;
+    let h = r.height.max(0.0).ceil() as u32;
+    DisplayRegion::new(x, y, w, h)
+}
+
+fn to_rgb(c: ColorRgba) -> RgbColor {
+    RgbColor::new(
+        (c.r.clamp(0.0, 1.0) * 255.0) as u8,
+        (c.g.clamp(0.0, 1.0) * 255.0) as u8,
+        (c.b.clamp(0.0, 1.0) * 255.0) as u8,
+    )
+}
+
+fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
+    match cmd {
+        DrawCommand::FillRect { rect, color } | DrawCommand::RoundedRect { rect, color, .. } => {
+            Some(EmbeddedOp::FillRect {
+                region: rect_to_display_region(*rect),
+                color: to_rgb(*color),
+            })
+        }
+        DrawCommand::StrokeRect { rect, color, .. }
+        | DrawCommand::RoundedBorder { rect, color, .. } => Some(EmbeddedOp::StrokeRect {
+            region: rect_to_display_region(*rect),
+            color: to_rgb(*color),
+        }),
+        DrawCommand::TextRun {
+            origin,
+            text,
+            font_size,
+            color,
+        } => Some(EmbeddedOp::Text5x7 {
+            x: origin.0.max(0.0) as u32,
+            y: origin.1.max(0.0) as u32,
+            text: text.as_str(),
+            scale: (*font_size / 7.0).round().max(1.0) as u32,
+            color: to_rgb(*color),
+        }),
+        DrawCommand::Shadow { .. }
+        | DrawCommand::ImageBlit { .. }
+        | DrawCommand::PushClip { .. }
+        | DrawCommand::PopClip
+        | DrawCommand::PushLayer { .. }
+        | DrawCommand::PopLayer => None,
+    }
+}

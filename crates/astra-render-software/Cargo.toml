@@ -1,0 +1,10 @@
+[package]
+name = "astra-render-software"
+version = "0.1.0"
+edition = "2021"
+description = "CPU/framebuffer partial-damage software backend bridging astra-render DisplayLists to astra-embedded DisplayDrivers."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+astra-render = { path = "../../submodules/astra-render" }
+astra-embedded = { path = "../../submodules/astra-embedded" }
