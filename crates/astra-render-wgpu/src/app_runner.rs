@@ -1,0 +1,366 @@
+//! High-level one-call GPU window runner hiding `winit`, `wgpu`, layout, and hit-testing boilerplate.
+//!
+//! Apps simply provide a `build` closure returning any [`View`] and register click handlers
+//! via [`ActionContext::on`]. Idle frames use `ControlFlow::Wait` (zero CPU wakeups).
+
+use crate::backend::WgpuBackend;
+use astra_render::{ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, RenderBackend};
+use astra_text::FontStyle;
+use astra_widgets::{View, ViewNode};
+use std::collections::HashMap;
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+/// Window and rendering defaults for [`run_app`].
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub title: String,
+    pub width: f32,
+    pub height: f32,
+    pub dark_mode: bool,
+    pub effect_quality: EffectQuality,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            title: "Astra UI App".into(),
+            width: 720.0,
+            height: 480.0,
+            dark_mode: true,
+            effect_quality: EffectQuality::Ultra,
+        }
+    }
+}
+
+impl AppConfig {
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.width = width.max(120.0);
+        self.height = height.max(80.0);
+        self
+    }
+
+    #[must_use]
+    pub fn dark_mode(mut self, dark: bool) -> Self {
+        self.dark_mode = dark;
+        self
+    }
+
+    #[must_use]
+    pub fn effect_quality(mut self, quality: EffectQuality) -> Self {
+        self.effect_quality = quality;
+        self
+    }
+}
+
+/// Action handler registry populated during each view build.
+#[derive(Default)]
+pub struct ActionContext {
+    handlers: HashMap<String, Box<dyn FnMut()>>,
+}
+
+impl ActionContext {
+    /// Registers a click/activate callback for views tagged with `.on_click_id(id)`.
+    pub fn on(&mut self, id: impl Into<String>, handler: impl FnMut() + 'static) {
+        self.handlers.insert(id.into(), Box::new(handler));
+    }
+
+    fn clear(&mut self) {
+        self.handlers.clear();
+    }
+
+    fn fire(&mut self, id: &str) -> bool {
+        if let Some(cb) = self.handlers.get_mut(id) {
+            cb();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct HitTarget {
+    rect: Rect,
+    action_id: String,
+}
+
+struct RunnerPalette {
+    bg: ColorRgba,
+    surface: ColorRgba,
+    border: ColorRgba,
+    fg: ColorRgba,
+    accent: ColorRgba,
+}
+
+impl RunnerPalette {
+    fn for_mode(dark: bool) -> Self {
+        if dark {
+            Self {
+                bg: rgba(0.067, 0.075, 0.094, 1.0),
+                surface: rgba(0.13, 0.145, 0.18, 1.0),
+                border: rgba(0.24, 0.27, 0.33, 1.0),
+                fg: rgba(0.92, 0.94, 0.97, 1.0),
+                accent: rgba(0.24, 0.53, 0.97, 1.0),
+            }
+        } else {
+            Self {
+                bg: rgba(0.975, 0.98, 0.99, 1.0),
+                surface: rgba(1.0, 1.0, 1.0, 1.0),
+                border: rgba(0.80, 0.83, 0.88, 1.0),
+                fg: rgba(0.10, 0.12, 0.16, 1.0),
+                accent: rgba(0.16, 0.47, 0.91, 1.0),
+            }
+        }
+    }
+}
+
+const fn rgba(r: f32, g: f32, b: f32, a: f32) -> ColorRgba {
+    ColorRgba { r, g, b, a }
+}
+
+struct ManagedApp<B> {
+    config: AppConfig,
+    build: B,
+    actions: ActionContext,
+    window: Option<Arc<Window>>,
+    backend: Option<WgpuBackend>,
+    size: (f32, f32),
+    scale_factor: f64,
+    cursor: (f32, f32),
+    hits: Vec<HitTarget>,
+}
+
+impl<V: View, B: FnMut(&mut ActionContext) -> V> ManagedApp<B> {
+    fn render_now(&mut self) {
+        let Some(ref mut backend) = self.backend else { return };
+        let (w, h) = self.size;
+        let pal = RunnerPalette::for_mode(self.config.dark_mode);
+        backend.set_clear_color(pal.bg.r as f64, pal.bg.g as f64, pal.bg.b as f64, 1.0);
+        backend.set_effect_quality(self.config.effect_quality);
+
+        self.actions.clear();
+        let view = (self.build)(&mut self.actions);
+        let mut next_id = 1u64;
+        let root = view.into_node(&mut next_id);
+
+        let mut dl = DisplayList::new();
+        self.hits.clear();
+        layout_and_paint(&root, 0.0, 0.0, w, &pal, &mut dl, &mut self.hits);
+
+        backend.begin_backdrop();
+        backend.begin_overlay();
+        backend.submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
+        backend.present_full_backdrop();
+    }
+}
+
+impl<V: View, B: FnMut(&mut ActionContext) -> V> ApplicationHandler for ManagedApp<B> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title(&self.config.title)
+            .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        self.scale_factor = window.scale_factor();
+        let phys = window.inner_size();
+        self.size = (
+            phys.width as f32 / self.scale_factor as f32,
+            phys.height as f32 / self.scale_factor as f32,
+        );
+        let backend = WgpuBackend::new(Arc::clone(&window)).expect("create wgpu backend");
+        self.window = Some(window);
+        self.backend = Some(backend);
+        event_loop.set_control_flow(ControlFlow::Wait);
+        self.render_now();
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(sz) => {
+                if let Some(ref mut b) = self.backend {
+                    b.on_resize(sz.width, sz.height);
+                }
+                self.size = (
+                    sz.width as f32 / self.scale_factor as f32,
+                    sz.height as f32 / self.scale_factor as f32,
+                );
+                self.render_now();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = (
+                    position.x as f32 / self.scale_factor as f32,
+                    position.y as f32 / self.scale_factor as f32,
+                );
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let (x, y) = self.cursor;
+                let clicked = self
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|t| {
+                        x >= t.rect.x
+                            && x <= t.rect.x + t.rect.width
+                            && y >= t.rect.y
+                            && y <= t.rect.y + t.rect.height
+                    })
+                    .map(|t| t.action_id.clone());
+                if let Some(id) = clicked {
+                    if self.actions.fire(&id) {
+                        self.render_now();
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => self.render_now(),
+            _ => {}
+        }
+    }
+}
+
+fn measure_node(node: &ViewNode) -> (f32, f32) {
+    let pad = node.modifiers.padding.unwrap_or(0.0);
+    let fs = node.modifiers.font_size.unwrap_or(14.0);
+    match node.kind.as_str() {
+        "VStack" => {
+            let mut w = 0.0_f32;
+            let mut h = 0.0_f32;
+            for (i, c) in node.children.iter().enumerate() {
+                let (cw, ch) = measure_node(c);
+                w = w.max(cw);
+                h += ch + if i > 0 { node.spacing } else { 0.0 };
+            }
+            (w + pad * 2.0, h + pad * 2.0)
+        }
+        "HStack" => {
+            let mut w = 0.0_f32;
+            let mut h = 0.0_f32;
+            for (i, c) in node.children.iter().enumerate() {
+                let (cw, ch) = measure_node(c);
+                w += cw + if i > 0 { node.spacing } else { 0.0 };
+                h = h.max(ch);
+            }
+            (w + pad * 2.0, h + pad * 2.0)
+        }
+        "Text" => {
+            let len = node.label.as_deref().map_or(0, str::len) as f32;
+            ((len * fs * 0.56).max(40.0) + pad * 2.0, fs * 1.45 + pad * 2.0)
+        }
+        "Button" => {
+            let len = node.label.as_deref().map_or(0, str::len) as f32;
+            ((len * 8.2 + 28.0).max(96.0) + pad * 2.0, 36.0 + pad * 2.0)
+        }
+        _ => (180.0 + pad * 2.0, 34.0 + pad * 2.0),
+    }
+}
+
+fn layout_and_paint(
+    node: &ViewNode,
+    x: f32,
+    y: f32,
+    avail_w: f32,
+    pal: &RunnerPalette,
+    dl: &mut DisplayList,
+    hits: &mut Vec<HitTarget>,
+) -> (f32, f32) {
+    let pad = node.modifiers.padding.unwrap_or(0.0);
+    let fs = node.modifiers.font_size.unwrap_or(14.0);
+    let radius = node.modifiers.corner_radius.unwrap_or(8.0);
+    let (mw, mh) = measure_node(node);
+    let w = if node.modifiers.width_fill { avail_w } else { mw };
+
+    match node.kind.as_str() {
+        "VStack" => {
+            let mut cy = y + pad;
+            for child in &node.children {
+                let (_, ch) = layout_and_paint(child, x + pad, cy, (w - pad * 2.0).max(0.0), pal, dl, hits);
+                cy += ch + node.spacing;
+            }
+        }
+        "HStack" => {
+            let mut cx = x + pad;
+            for child in &node.children {
+                let (cw, _) = layout_and_paint(child, cx, y + pad, (avail_w - pad * 2.0).max(0.0), pal, dl, hits);
+                cx += cw + node.spacing;
+            }
+        }
+        "Text" => {
+            let label = node.label.as_deref().unwrap_or("");
+            dl.push(DrawCommand::TextRun {
+                origin: (x + pad, y + pad + 2.0),
+                text: label.to_string(),
+                font_size: fs,
+                color: pal.fg,
+            });
+        }
+        "Button" => {
+            let rect = Rect::new(x, y, w, mh);
+            let primary = matches!(
+                node.modifiers.button_style,
+                Some(astra_widgets::ButtonStyle::Primary)
+            );
+            let bg = if primary { pal.accent } else { pal.surface };
+            let fg = if primary { rgba(1.0, 1.0, 1.0, 1.0) } else { pal.fg };
+            dl.push(DrawCommand::RoundedRect { rect, radius, color: bg });
+            dl.push(DrawCommand::RoundedBorder { rect, radius, width: 1.0, color: if primary { pal.accent } else { pal.border } });
+            dl.push(DrawCommand::TextRun {
+                origin: (x + 14.0, y + 9.0),
+                text: node.label.as_deref().unwrap_or("").to_string(),
+                font_size: 13.5,
+                color: fg,
+            });
+            if let Some(ref action_id) = node.modifiers.on_click {
+                hits.push(HitTarget { rect, action_id: action_id.clone() });
+            }
+        }
+        _ => {
+            let rect = Rect::new(x, y, w, mh);
+            dl.push(DrawCommand::RoundedRect { rect, radius, color: pal.surface });
+            dl.push(DrawCommand::RoundedBorder { rect, radius, width: 1.0, color: pal.border });
+            dl.push(DrawCommand::TextRun {
+                origin: (x + 12.0, y + 8.0),
+                text: format!("{}: {}", node.kind, node.label.as_deref().unwrap_or("")),
+                font_size: 13.0,
+                color: pal.fg,
+            });
+            if let Some(ref action_id) = node.modifiers.on_click {
+                hits.push(HitTarget { rect, action_id: action_id.clone() });
+            }
+        }
+    }
+    (w, mh)
+}
+
+/// Launches a native GPU window running a declarative Astra UI app with zero boilerplate.
+pub fn run_app<V: View>(config: AppConfig, build: impl FnMut(&mut ActionContext) -> V + 'static) {
+    let event_loop = EventLoop::new().expect("create event loop");
+    let mut app = ManagedApp {
+        config,
+        build,
+        actions: ActionContext::default(),
+        window: None,
+        backend: None,
+        size: (720.0, 480.0),
+        scale_factor: 2.0,
+        cursor: (0.0, 0.0),
+        hits: Vec::new(),
+    };
+    event_loop.run_app(&mut app).expect("run event loop");
+}

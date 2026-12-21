@@ -47,7 +47,8 @@ pub mod prelude {
         SpringSpec, SpringState, TweenSpec,
     };
     pub use astra_reactive::{
-        batch, transaction, untracked, Effect, Memo, ReactiveRuntime, Signal, State, Store,
+        batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
+        with_reactive_scope, CxMemo, CxSignal, Effect, Memo, ReactiveRuntime, Signal, State, Store,
     };
     pub use astra_render::{BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId};
     pub use astra_style_layout::{
@@ -57,7 +58,7 @@ pub mod prelude {
     pub use astra_widgets::{
         Badge, Button, ButtonStyle, Checkbox, Chip, Dialog, DropdownSelect, HStack, ProgressBar,
         RadioGroup, Scaffold, SegmentedControl, Slider, SnackbarHost, Switch, TabRow, Text,
-        VStack, View, VirtualListModel, ZStack,
+        VStack, View, ViewExt, VirtualListModel, ZStack,
     };
 }
 

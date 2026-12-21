@@ -4,12 +4,14 @@
 //! Swash/Rustybuzz `R8` glyph-atlas text, and hardware scissor-clipped viewports over
 //! Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 
+pub mod app_runner;
 pub mod backend;
 pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;
 pub mod tessellator;
 
+pub use app_runner::{run_app, ActionContext, AppConfig};
 pub use backend::WgpuBackend;
 pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};

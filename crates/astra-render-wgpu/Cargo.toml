@@ -8,6 +8,7 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 astra-render = { path = "../../submodules/astra-render" }
 astra-text = { path = "../../submodules/astra-text" }
+astra-widgets = { path = "../../submodules/astra-widgets" }
 wgpu = "24"
 winit = "0.30"
 pollster = "0.4"
@@ -18,4 +19,3 @@ astra = { path = "../astra" }
 astra-devtools = { path = "../astra-devtools" }
 astra-reactive = { path = "../../submodules/astra-reactive" }
 astra-style-layout = { path = "../../submodules/astra-style-layout" }
-astra-widgets = { path = "../../submodules/astra-widgets" }
