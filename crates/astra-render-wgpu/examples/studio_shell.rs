@@ -109,7 +109,7 @@ struct StudioShellApp {
     show_damage_box: bool,
     focus: FocusPane,
     cursor_pos: (f32, f32),
-    hit_zones: Vec<HitZone>,
+    hit_zones_by_node: BTreeMap<u64, Vec<HitZone>>,
 
     // Real demand-driven caret blink state (Overlay layer only!)
     caret_visible: bool,
@@ -224,7 +224,7 @@ impl StudioShellApp {
             show_damage_box: true,
             focus: FocusPane::Editor,
             cursor_pos: (0.0, 0.0),
-            hit_zones: Vec::new(),
+            hit_zones_by_node: BTreeMap::new(),
             caret_visible: true,
             next_blink: Instant::now() + BLINK_INTERVAL,
             render_tree,
@@ -337,11 +337,12 @@ impl StudioShellApp {
         let active_buf = self.buffers.get(&self.active_file).cloned();
         let atlas_glyphs = backend.atlas_glyph_count();
 
-        let mut new_hits = Vec::new();
+        let mut rebuilt_hits: BTreeMap<u64, Vec<HitZone>> = BTreeMap::new();
         let mut rebuild_mono = false;
         let mut fresh_mono = DisplayList::new();
 
         let (plan, _) = self.render_tree.plan_and_rebuild(viewport, |id, _| {
+            let node_hits = rebuilt_hits.entry(id).or_default();
             let mut dl = DisplayList::new();
             match id {
                 NODE_TOOLBAR => {
@@ -357,13 +358,13 @@ impl StudioShellApp {
                     dl.push(DrawCommand::RoundedRect { rect: dmg_rect, radius: 7.0, color: if show_dmg { rgba(0.18, 0.65, 0.36, 0.22) } else { pal.surface } });
                     dl.push(DrawCommand::RoundedBorder { rect: dmg_rect, radius: 7.0, width: 1.0, color: if show_dmg { pal.green } else { pal.border } });
                     dl.push(DrawCommand::TextRun { origin: (dmg_rect.x + 12.0, dmg_rect.y + 5.5), text: if show_dmg { "Damage: ON" } else { "Damage: OFF" }.into(), font_size: 11.5, color: if show_dmg { pal.green } else { pal.fg } });
-                    new_hits.push(HitZone { rect: dmg_rect, action: HitAction::ToggleDamageBox });
+                    node_hits.push(HitZone { rect: dmg_rect, action: HitAction::ToggleDamageBox });
 
                     let theme_rect = Rect::new(w - 118.0, 9.0, 104.0, 26.0);
                     dl.push(DrawCommand::RoundedRect { rect: theme_rect, radius: 7.0, color: pal.surface });
                     dl.push(DrawCommand::RoundedBorder { rect: theme_rect, radius: 7.0, width: 1.0, color: pal.border });
                     dl.push(DrawCommand::TextRun { origin: (theme_rect.x + 14.0, theme_rect.y + 5.5), text: if dark { "Light Mode" } else { "Dark Mode" }.into(), font_size: 12.0, color: pal.fg });
-                    new_hits.push(HitZone { rect: theme_rect, action: HitAction::ToggleTheme });
+                    node_hits.push(HitZone { rect: theme_rect, action: HitAction::ToggleTheme });
                 }
                 NODE_EXPLORER => {
                     dl.push(DrawCommand::FillRect { rect: Rect::new(0.0, body_y, sidebar_w, body_h), color: pal.panel });
@@ -385,7 +386,7 @@ impl StudioShellApp {
                             font_size: 12.5,
                             color: if is_selected { pal.accent } else if node.is_dir { pal.fg } else { pal.muted },
                         });
-                        new_hits.push(HitZone { rect: row_rect, action: HitAction::TreeNode(node.id.clone()) });
+                        node_hits.push(HitZone { rect: row_rect, action: HitAction::TreeNode(node.id.clone()) });
                         row_y += 26.0;
                     }
                     dl.push(DrawCommand::PopClip);
@@ -405,11 +406,11 @@ impl StudioShellApp {
                             dl.push(DrawCommand::RoundedBorder { rect: tab_rect, radius: 6.0, width: 1.0, color: pal.border });
                         }
                         dl.push(DrawCommand::TextRun { origin: (tx + 12.0, body_y + 9.0), text: tab.clone(), font_size: 12.0, color: if active { pal.fg } else { pal.muted } });
-                        new_hits.push(HitZone { rect: tab_rect, action: HitAction::Tab(tab.clone()) });
+                        node_hits.push(HitZone { rect: tab_rect, action: HitAction::Tab(tab.clone()) });
                         tx += tw + 6.0;
                     }
                     let ed_rect = Rect::new(editor_x, body_y + tab_h, editor_w, body_h - tab_h);
-                    new_hits.push(HitZone { rect: ed_rect, action: HitAction::FocusEditor });
+                    node_hits.push(HitZone { rect: ed_rect, action: HitAction::FocusEditor });
                     if focus == FocusPane::Editor {
                         dl.push(DrawCommand::FillRect { rect: Rect::new(editor_x, body_y + tab_h, editor_w, 2.0), color: pal.accent });
                     }
@@ -453,7 +454,7 @@ impl StudioShellApp {
                     dl.push(DrawCommand::RoundedBorder { rect: prompt_rect, radius: 9.0, width: if focus == FocusPane::AiPrompt { 1.5 } else { 1.0 }, color: if focus == FocusPane::AiPrompt { pal.accent } else { pal.border } });
                     let p_text = if ai_prompt_text.is_empty() { "Ask Astra AI (press Enter)..." } else { &ai_prompt_text };
                     dl.push(DrawCommand::TextRun { origin: (prompt_rect.x + 12.0, prompt_rect.y + 10.0), text: p_text.to_string(), font_size: 12.0, color: if ai_prompt_text.is_empty() { pal.muted } else { pal.fg } });
-                    new_hits.push(HitZone { rect: prompt_rect, action: HitAction::FocusAiPrompt });
+                    node_hits.push(HitZone { rect: prompt_rect, action: HitAction::FocusAiPrompt });
                 }
                 NODE_STATUS => {
                     let sy = h - status_h;
@@ -480,11 +481,8 @@ impl StudioShellApp {
         if matches!(plan, FramePlan::NoOp) {
             return;
         }
-        if !new_hits.is_empty() {
-            // Merge fresh hit zones only on full backdrop rebuilds.
-            if matches!(plan, FramePlan::FullBackdrop { .. }) {
-                self.hit_zones = new_hits;
-            }
+        for (node_id, zones) in rebuilt_hits {
+            self.hit_zones_by_node.insert(node_id, zones);
         }
         if rebuild_mono {
             self.backdrop_mono_list = fresh_mono;
@@ -636,8 +634,9 @@ impl ApplicationHandler for StudioShellApp {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 let (x, y) = self.cursor_pos;
                 if let Some(zone) = self
-                    .hit_zones
-                    .iter()
+                    .hit_zones_by_node
+                    .values()
+                    .flat_map(|zones| zones.iter())
                     .rev()
                     .find(|z| x >= z.rect.x && x <= z.rect.x + z.rect.width && y >= z.rect.y && y <= z.rect.y + z.rect.height)
                     .cloned()
