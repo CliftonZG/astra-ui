@@ -44,7 +44,7 @@ pub mod prelude {
     pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{
         Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
-        SpringSpec, SpringState, TweenSpec,
+        MotionScheme, SpringSpec, SpringState, TweenSpec,
     };
     pub use astra_platform::{
         AdaptiveTokens, DesignLanguage, DisplayId, DisplayInfo, GesturePhase, HapticCapabilities,
@@ -57,8 +57,9 @@ pub mod prelude {
     };
     pub use astra_render::{BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId};
     pub use astra_style_layout::{
-        Alignment, Color, Constraints, FontWeight, Length, Overflow, Style, StyleSheet,
-        TextOverflow, TextWrap, ThemeTokens,
+        Alignment, Color, Constraints, FontWeight, Length, Material3ColorScheme, Overflow,
+        ShapeMorph, ShapeScale, StateLayerRole, Style, StyleSheet, TextOverflow, TextWrap,
+        ThemeTokens, TonalPalette,
     };
     pub use astra_widgets::{
         Badge, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics, Dialog, DropdownSelect,

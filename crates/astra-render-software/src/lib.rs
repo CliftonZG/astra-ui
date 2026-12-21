@@ -133,6 +133,7 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             })
         }
         DrawCommand::Shadow { .. }
+        | DrawCommand::Ripple { .. }
         | DrawCommand::Icon { .. }
         | DrawCommand::ImageBlit { .. }
         | DrawCommand::RoundedImage { .. }

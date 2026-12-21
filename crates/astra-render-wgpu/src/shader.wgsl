@@ -59,6 +59,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let d = sd_rounded_box(local, in.rect_half_size, r);
 
+    if mode == 4 {
+        let packed = in.params.w;
+        let cx_u = floor(packed / 2048.0);
+        let cy_u = packed - cx_u * 2048.0;
+        let center_uv = vec2<f32>(cx_u / 1024.0, cy_u / 1024.0);
+        let dist = length((in.uv - center_uv) * in.rect_half_size * 2.0);
+        let rr = max(1.0, in.params.y);
+        let ripple = 1.0 - smoothstep(rr * 0.72, rr, dist);
+        let clip = 1.0 - smoothstep(-0.6, 0.6, d);
+        return vec4<f32>(in.color.rgb, in.color.a * ripple * clip);
+    }
+
     if mode == 1 {
         let bw = max(0.75, in.params.y);
         let outer = 1.0 - smoothstep(-0.6, 0.6, d);

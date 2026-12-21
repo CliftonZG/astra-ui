@@ -415,6 +415,24 @@ pub fn tessellate_display_list_with_effects(
                     }
                 }
             }
+            DrawCommand::Ripple {
+                rect,
+                radius,
+                center,
+                ripple_radius,
+                color,
+            } => {
+                push_ripple_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *rect,
+                    *radius,
+                    *center,
+                    *ripple_radius,
+                    scale_alpha(*color, opacity),
+                    w,
+                    h,
+                );
+            }
             DrawCommand::ImageBlit { .. } | DrawCommand::RoundedImage { .. } => {}
         }
     }
@@ -464,6 +482,36 @@ fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {
 
 fn to_ndc(x: f32, y: f32, w: f32, h: f32) -> [f32; 2] {
     [(x / w) * 2.0 - 1.0, 1.0 - (y / h) * 2.0]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_ripple_quad(
+    out: &mut Vec<Vertex>,
+    rect: Rect,
+    radius: f32,
+    center: (f32, f32),
+    ripple_radius: f32,
+    color: [f32; 4],
+    w: f32,
+    h: f32,
+) {
+    if rect.width <= 0.0 || rect.height <= 0.0 || ripple_radius <= 0.0 {
+        return;
+    }
+    let u = ((center.0 - rect.x) / rect.width).clamp(0.0, 1.0);
+    let v = ((center.1 - rect.y) / rect.height).clamp(0.0, 1.0);
+    let packed = (u * 1024.0).round() * 2048.0 + (v * 1024.0).round();
+    let x0 = rect.x;
+    let y0 = rect.y;
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+    let half = [rect.width * 0.5, rect.height * 0.5];
+    let params = [radius, ripple_radius, 4.0, packed];
+    let v0 = Vertex { pos: to_ndc(x0, y0, w, h), color, uv: [0.0, 0.0], rect_half_size: half, params };
+    let v1 = Vertex { pos: to_ndc(x1, y0, w, h), color, uv: [1.0, 0.0], rect_half_size: half, params };
+    let v2 = Vertex { pos: to_ndc(x1, y1, w, h), color, uv: [1.0, 1.0], rect_half_size: half, params };
+    let v3 = Vertex { pos: to_ndc(x0, y1, w, h), color, uv: [0.0, 1.0], rect_half_size: half, params };
+    out.extend_from_slice(&[v0, v1, v2, v0, v2, v3]);
 }
 
 #[allow(clippy::too_many_arguments)]
