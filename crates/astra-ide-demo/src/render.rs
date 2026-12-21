@@ -6,7 +6,7 @@ use crate::{
     FocusPane, HitAction, HitZone, StudioApp, CHAR_W, LINE_H, NODE_AI, NODE_CARET_OVERLAY,
     NODE_EDITOR, NODE_EXPLORER, NODE_QUICK_OPEN, NODE_STATUS, NODE_TERMINAL, NODE_TOOLBAR,
 };
-use astra_render::{DisplayList, DrawCommand, FramePlan, LayerId, Rect};
+use astra_render::{BackdropMaterial, DisplayList, DrawCommand, EffectPolicy, FramePlan, LayerId, Rect};
 use astra_text::{FontStyle, ParagraphOptions, TextOverflow, TextWrap};
 use astra_widgets::TextInputState;
 use std::collections::BTreeMap;
@@ -50,6 +50,7 @@ impl StudioApp {
         let ed_scroll = self.editor_scroll.offset_y;
         let ex_scroll = self.explorer_scroll.offset_y;
         let dark = self.dark_mode;
+        let fx_quality = self.effect_quality;
         let root_name = self.workspace.root.file_name().and_then(|n| n.to_str()).unwrap_or("workspace").to_string();
         let caret_vis = self.caret_visible && self.focused && focus == FocusPane::Editor && !self.quick_open_open;
         let qo_open = self.quick_open_open;
@@ -131,6 +132,12 @@ impl StudioApp {
                     dl.push(DrawCommand::RoundedRect { rect: Rect::new(12.0, 9.0, 26.0, 26.0), radius: 7.0, color: pal.accent });
                     dl.push(DrawCommand::TextRun { origin: (20.0, 14.0), text: "A".into(), font_size: 14.0, color: rgba(1.0, 1.0, 1.0, 1.0) });
                     dl.push(DrawCommand::TextRun { origin: (46.0, 13.0), text: format!("Astra UI IDE  /  {root_name}"), font_size: 13.0, color: pal.fg });
+
+                    let fx_btn = Rect::new(w - 434.0, 9.0, 94.0, 26.0);
+                    dl.push(DrawCommand::RoundedRect { rect: fx_btn, radius: 7.0, color: pal.accent_soft });
+                    dl.push(DrawCommand::RoundedBorder { rect: fx_btn, radius: 7.0, width: 1.0, color: pal.accent });
+                    dl.push(DrawCommand::TextRun { origin: (fx_btn.x + 10.0, fx_btn.y + 6.0), text: format!("FX: {}", fx_quality.label()), font_size: 11.5, color: pal.accent });
+                    hits.push(HitZone { rect: fx_btn, action: HitAction::CycleEffectQuality });
 
                     let qo_btn = Rect::new(w - 332.0, 9.0, 108.0, 26.0);
                     dl.push(DrawCommand::RoundedRect { rect: qo_btn, radius: 7.0, color: pal.surface });
@@ -312,11 +319,28 @@ impl StudioApp {
                     let mw = 520.0;
                     let mx = (w - mw) * 0.5;
                     let mr = Rect::new(mx, 86.0, mw, 360.0);
-                    dl.push(DrawCommand::Shadow { rect: mr, radius: 12.0, blur: 10.0, color: rgba(0.0, 0.0, 0.0, 0.42) });
-                    dl.push(DrawCommand::RoundedRect { rect: mr, radius: 12.0, color: pal.panel });
-                    dl.push(DrawCommand::RoundedBorder { rect: mr, radius: 12.0, width: 1.5, color: pal.accent });
+                    dl.push(DrawCommand::Shadow { rect: mr, radius: 14.0, blur: 12.0, color: rgba(0.0, 0.0, 0.0, 0.42) });
+                    let glass_tint = if dark {
+                        rgba(0.09, 0.105, 0.135, 0.46)
+                    } else {
+                        rgba(0.95, 0.96, 0.985, 0.52)
+                    };
+                    dl.push(DrawCommand::BackdropSurface {
+                        rect: mr,
+                        radius: 14.0,
+                        material: BackdropMaterial::LiquidGlass {
+                            tint: glass_tint,
+                            blur_radius: 18.0,
+                            refraction: 14.0,
+                            dispersion: 1.6,
+                            rim_light: 0.72,
+                            thickness: 22.0,
+                            saturation: 1.28,
+                        },
+                        policy: EffectPolicy::FollowGlobal,
+                    });
                     let inp = Rect::new(mx + 12.0, 98.0, mw - 24.0, 32.0);
-                    dl.push(DrawCommand::RoundedRect { rect: inp, radius: 7.0, color: pal.surface });
+                    dl.push(DrawCommand::RoundedRect { rect: inp, radius: 7.0, color: rgba(pal.surface.r, pal.surface.g, pal.surface.b, 0.65) });
                     let q_txt = if qo_query.is_empty() { "Type file name to open..." } else { &qo_query };
                     dl.push(DrawCommand::TextRun { origin: (inp.x + 10.0, inp.y + 8.0), text: q_txt.to_string(), font_size: 12.5, color: if qo_query.is_empty() { pal.muted } else { pal.fg } });
                     for (idx, ((rel, _), label)) in qo_hits.iter().zip(qo_labels.iter()).enumerate() {

@@ -1,6 +1,7 @@
 //! Converts `astra_render::DisplayList` commands into clip-batched SDF + glyph-atlas vertices.
 
-use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
+use crate::glass::{push_glass_quad, GlassBatch};
+use astra_render::{BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect};
 use astra_text::{FontStyle, TextEngine};
 use bytemuck::{Pod, Zeroable};
 
@@ -62,7 +63,8 @@ pub struct DrawBatch {
     pub vertices: Vec<Vertex>,
 }
 
-/// Tessellates a [`DisplayList`] into clip-grouped SDF & Swash glyph-atlas draw batches.
+/// Tessellates a [`DisplayList`] into clip-grouped SDF & Swash glyph-atlas draw batches
+/// (defaulting to [`EffectQuality::Balanced`]).
 pub fn tessellate_display_list(
     list: &DisplayList,
     surface_w: f32,
@@ -71,6 +73,28 @@ pub fn tessellate_display_list(
     text_engine: &mut TextEngine,
     text_style: FontStyle,
 ) -> Vec<DrawBatch> {
+    tessellate_display_list_with_effects(
+        list,
+        surface_w,
+        surface_h,
+        scale_factor,
+        text_engine,
+        text_style,
+        EffectQuality::Balanced,
+    )
+    .0
+}
+
+/// Tessellates a [`DisplayList`] into UI SDF/glyph batches AND separate glass backdrop batches.
+pub fn tessellate_display_list_with_effects(
+    list: &DisplayList,
+    surface_w: f32,
+    surface_h: f32,
+    scale_factor: f32,
+    text_engine: &mut TextEngine,
+    text_style: FontStyle,
+    effect_quality: EffectQuality,
+) -> (Vec<DrawBatch>, Vec<GlassBatch>) {
     let w = surface_w.max(1.0);
     let h = surface_h.max(1.0);
     let dpi = scale_factor.clamp(1.0, 4.0);
@@ -79,6 +103,10 @@ pub fn tessellate_display_list(
     let mut batches: Vec<DrawBatch> = vec![DrawBatch {
         clip: None,
         vertices: Vec::with_capacity(list.len() * 6),
+    }];
+    let mut glass_batches: Vec<GlassBatch> = vec![GlassBatch {
+        clip: None,
+        vertices: Vec::new(),
     }];
 
     for cmd in &list.commands {
@@ -186,13 +214,118 @@ pub fn tessellate_display_list(
                     clip: Some(next_clip),
                     vertices: Vec::new(),
                 });
+                glass_batches.push(GlassBatch {
+                    clip: Some(next_clip),
+                    vertices: Vec::new(),
+                });
             }
             DrawCommand::PopClip => {
                 clip_stack.pop();
+                let next = clip_stack.last().copied();
                 batches.push(DrawBatch {
-                    clip: clip_stack.last().copied(),
+                    clip: next,
                     vertices: Vec::new(),
                 });
+                glass_batches.push(GlassBatch {
+                    clip: next,
+                    vertices: Vec::new(),
+                });
+            }
+            DrawCommand::BackdropSurface {
+                rect,
+                radius,
+                material,
+                policy,
+            } => {
+                match material.resolve_for(effect_quality, *policy) {
+                    BackdropMaterial::Solid { color } => {
+                        push_sdf_quad(
+                            &mut batches.last_mut().expect("batch").vertices,
+                            *rect,
+                            scale_alpha(color, opacity),
+                            *radius,
+                            0.0,
+                            0.0,
+                            w,
+                            h,
+                        );
+                    }
+                    BackdropMaterial::Tinted { tint, opacity: t_op } => {
+                        let col = ColorRgba {
+                            r: tint.r,
+                            g: tint.g,
+                            b: tint.b,
+                            a: t_op.clamp(0.0, 1.0) * opacity,
+                        };
+                        push_sdf_quad(
+                            &mut batches.last_mut().expect("batch").vertices,
+                            *rect,
+                            scale_alpha(col, 1.0),
+                            *radius,
+                            0.0,
+                            0.0,
+                            w,
+                            h,
+                        );
+                        push_sdf_quad(
+                            &mut batches.last_mut().expect("batch").vertices,
+                            *rect,
+                            scale_alpha(ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }, opacity),
+                            *radius,
+                            1.0,
+                            1.0,
+                            w,
+                            h,
+                        );
+                    }
+                    BackdropMaterial::Frosted {
+                        tint,
+                        saturation,
+                        rim_light,
+                        ..
+                    } => {
+                        push_glass_quad(
+                            &mut glass_batches.last_mut().expect("glass").vertices,
+                            *rect,
+                            w,
+                            h,
+                            [tint.r, tint.g, tint.b, tint.a * opacity],
+                            [*radius, 0.0, 0.0, rim_light],
+                            [12.0, saturation, 0.0, 0.0],
+                        );
+                    }
+                    BackdropMaterial::LiquidGlass {
+                        tint,
+                        refraction,
+                        dispersion,
+                        rim_light,
+                        thickness,
+                        saturation,
+                        ..
+                    } => {
+                        push_glass_quad(
+                            &mut glass_batches.last_mut().expect("glass").vertices,
+                            *rect,
+                            w,
+                            h,
+                            [tint.r, tint.g, tint.b, tint.a * opacity],
+                            [*radius, refraction, dispersion, rim_light],
+                            [thickness, saturation, 1.0, 0.0],
+                        );
+                    }
+                    BackdropMaterial::CustomShader { tint, .. } => {
+                        push_sdf_quad(
+                            &mut batches.last_mut().expect("batch").vertices,
+                            *rect,
+                            scale_alpha(tint, opacity),
+                            *radius,
+                            0.0,
+                            0.0,
+                            w,
+                            h,
+                        );
+                    }
+                }
             }
             DrawCommand::PushLayer { opacity: layer_op, .. } => {
                 opacity_stack.push(opacity * layer_op.clamp(0.0, 1.0));
@@ -207,7 +340,8 @@ pub fn tessellate_display_list(
     }
 
     batches.retain(|b| !b.vertices.is_empty());
-    batches
+    glass_batches.retain(|b| !b.vertices.is_empty());
+    (batches, glass_batches)
 }
 
 fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {

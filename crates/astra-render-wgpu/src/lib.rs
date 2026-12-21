@@ -5,14 +5,16 @@
 //! Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 
 pub mod backend;
+pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;
 pub mod tessellator;
 
 pub use backend::WgpuBackend;
+pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
-pub use tessellator::{tessellate_display_list, DrawBatch, Vertex};
+pub use tessellator::{tessellate_display_list, tessellate_display_list_with_effects, DrawBatch, Vertex};
 
 #[cfg(test)]
 mod tests {

@@ -45,6 +45,7 @@ impl StudioApp {
         };
         match zone.action {
             HitAction::ToggleTheme => { self.dark_mode = !self.dark_mode; self.mark_all_backdrop_dirty(); }
+            HitAction::CycleEffectQuality => self.cycle_effect_quality(),
             HitAction::ToggleTerminal => { self.show_terminal = !self.show_terminal; self.mark_all_backdrop_dirty(); }
             HitAction::ToggleQuickOpen => self.toggle_quick_open(),
             HitAction::QuickOpenItem(id) => { self.toggle_quick_open(); self.open_file(&id); }
@@ -84,6 +85,7 @@ impl StudioApp {
                     "p" | "P" => { self.toggle_quick_open(); self.request_redraw(); return; }
                     "s" | "S" => { self.save_active(); self.request_redraw(); return; }
                     "j" | "J" => { self.show_terminal = !self.show_terminal; self.mark_all_backdrop_dirty(); self.request_redraw(); return; }
+                    "g" | "G" => { self.cycle_effect_quality(); self.request_redraw(); return; }
                     _ => {}
                 }
             }

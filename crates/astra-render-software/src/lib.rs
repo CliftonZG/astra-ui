@@ -112,6 +112,19 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             scale: (*font_size / 7.0).round().max(1.0) as u32,
             color: to_rgb(*color),
         }),
+        DrawCommand::BackdropSurface { rect, material, .. } => {
+            // Embedded/software profile automatically resolves every material to Opaque (zero blur cost).
+            let astra_render::BackdropMaterial::Solid { color } = material.resolve_for(
+                astra_render::EffectQuality::Opaque,
+                astra_render::EffectPolicy::FollowGlobal,
+            ) else {
+                return None;
+            };
+            Some(EmbeddedOp::FillRect {
+                region: rect_to_display_region(*rect),
+                color: to_rgb(color),
+            })
+        }
         DrawCommand::Shadow { .. }
         | DrawCommand::ImageBlit { .. }
         | DrawCommand::PushClip { .. }

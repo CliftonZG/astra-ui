@@ -10,7 +10,7 @@ mod syntax;
 mod terminal;
 mod workspace;
 
-use astra_render::{DisplayList, LayerId, Rect, RenderBackend, RenderTree};
+use astra_render::{DisplayList, EffectQuality, LayerId, Rect, RenderBackend, RenderTree};
 use astra_render_wgpu::WgpuBackend;
 use astra_widgets::{ScrollState, TextInputState};
 use std::collections::BTreeMap;
@@ -61,6 +61,7 @@ pub(crate) enum HitAction {
     TreeNode(String),
     Tab(String),
     ToggleTheme,
+    CycleEffectQuality,
     ToggleTerminal,
     ToggleQuickOpen,
     FocusEditor,
@@ -76,6 +77,7 @@ pub(crate) struct StudioApp {
     pub(crate) scale_factor: f64,
     pub(crate) modifiers: Modifiers,
     pub(crate) dark_mode: bool,
+    pub(crate) effect_quality: EffectQuality,
     pub(crate) focused: bool,
     pub(crate) show_terminal: bool,
     pub(crate) quick_open_open: bool,
@@ -132,6 +134,7 @@ impl StudioApp {
         }
         render_tree.insert_on_layer(NODE_CARET_OVERLAY, LayerId::OVERLAY, Rect::new(300.0, 92.0, 2.0, 17.0), None);
         render_tree.insert_on_layer(NODE_QUICK_OPEN, LayerId::OVERLAY, Rect::new(0.0, 0.0, 0.0, 0.0), None);
+        render_tree.set_backdrop_sample_radius(NODE_QUICK_OPEN, 24.0);
 
         let mut app = Self {
             window: None,
@@ -140,6 +143,7 @@ impl StudioApp {
             scale_factor: 2.0,
             modifiers: Modifiers::default(),
             dark_mode: true,
+            effect_quality: EffectQuality::Ultra,
             focused: true,
             show_terminal: true,
             quick_open_open: false,
@@ -261,6 +265,15 @@ impl StudioApp {
         }
         self.render_tree.mark_paint_dirty(NODE_QUICK_OPEN);
         self.refresh_caret(!self.quick_open_open);
+    }
+
+    pub(crate) fn cycle_effect_quality(&mut self) {
+        self.effect_quality = self.effect_quality.cycle();
+        if let Some(ref mut b) = self.backend {
+            b.set_effect_quality(self.effect_quality);
+        }
+        self.mark_all_backdrop_dirty();
+        self.render_tree.mark_paint_dirty(NODE_QUICK_OPEN);
     }
 
     pub(crate) fn request_redraw(&self) {
