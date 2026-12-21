@@ -7,7 +7,7 @@ use crate::{
     NODE_EDITOR, NODE_EXPLORER, NODE_QUICK_OPEN, NODE_STATUS, NODE_TERMINAL, NODE_TOOLBAR,
 };
 use astra_render::{DisplayList, DrawCommand, FramePlan, LayerId, Rect};
-use astra_text::FontStyle;
+use astra_text::{FontStyle, ParagraphOptions, TextOverflow, TextWrap};
 use astra_widgets::TextInputState;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -59,6 +59,64 @@ impl StudioApp {
         let status_flash = self.status_flash.as_ref().and_then(|(m, t)| if Instant::now() < *t { Some(m.clone()) } else { None });
         let atlas_glyphs = backend.atlas_glyph_count();
 
+        // Pre-compute real shaped paragraph layouts so cards wrap & resize cleanly and rows truncate with "…".
+        let te = backend.text_engine_mut();
+        let ai_msg_layouts: Vec<_> = ai_msgs
+            .iter()
+            .map(|(_, text)| {
+                te.layout_paragraph(
+                    text,
+                    FontStyle::Sans,
+                    11.5,
+                    ParagraphOptions {
+                        max_width: (ai_w - 44.0).max(60.0),
+                        wrap: TextWrap::Word,
+                        overflow: TextOverflow::Ellipsis,
+                        ..ParagraphOptions::default()
+                    },
+                )
+            })
+            .collect();
+        let explorer_labels: Vec<String> = visible_tree
+            .iter()
+            .map(|node| {
+                let prefix = if node.is_dir { if node.expanded { "v " } else { "> " } } else { "  " };
+                let full = format!("{prefix}{}", node.label);
+                let max_w = (sidebar_w - 24.0 - node.depth as f32 * 13.0).max(40.0);
+                let laid = te.layout_paragraph(
+                    &full,
+                    FontStyle::Sans,
+                    12.0,
+                    ParagraphOptions {
+                        max_width: max_w,
+                        wrap: TextWrap::None,
+                        overflow: TextOverflow::Ellipsis,
+                        max_lines: Some(1),
+                        ..ParagraphOptions::default()
+                    },
+                );
+                laid.lines.first().map_or(full, |l| l.text.clone())
+            })
+            .collect();
+        let qo_labels: Vec<String> = qo_hits
+            .iter()
+            .map(|(rel, _)| {
+                let laid = te.layout_paragraph(
+                    rel,
+                    FontStyle::Sans,
+                    12.0,
+                    ParagraphOptions {
+                        max_width: 476.0,
+                        wrap: TextWrap::None,
+                        overflow: TextOverflow::Ellipsis,
+                        max_lines: Some(1),
+                        ..ParagraphOptions::default()
+                    },
+                );
+                laid.lines.first().map_or_else(|| rel.clone(), |l| l.text.clone())
+            })
+            .collect();
+
         let mut rebuilt_hits: BTreeMap<u64, Vec<HitZone>> = BTreeMap::new();
         let mut rebuild_mono = false;
         let mut fresh_mono = DisplayList::new();
@@ -98,7 +156,7 @@ impl StudioApp {
                     dl.push(DrawCommand::TextRun { origin: (14.0, body_y + 11.0), text: "EXPLORER".into(), font_size: 11.0, color: pal.muted });
                     dl.push(DrawCommand::PushClip { rect: Rect::new(0.0, body_y + 30.0, sidebar_w - 1.0, body_h - 30.0) });
                     let mut ry = body_y + 34.0 - ex_scroll;
-                    for node in &visible_tree {
+                    for (node, label) in visible_tree.iter().zip(explorer_labels.iter()) {
                         if ry + 24.0 < body_y + 28.0 || ry > body_y + body_h {
                             ry += 23.0;
                             continue;
@@ -108,10 +166,9 @@ impl StudioApp {
                         if sel {
                             dl.push(DrawCommand::RoundedRect { rect: rr, radius: 5.0, color: pal.selection });
                         }
-                        let prefix = if node.is_dir { if node.expanded { "v " } else { "> " } } else { "  " };
                         dl.push(DrawCommand::TextRun {
                             origin: (12.0 + node.depth as f32 * 13.0, ry + 3.5),
-                            text: format!("{prefix}{}", node.label),
+                            text: label.clone(),
                             font_size: 12.0,
                             color: if sel { pal.accent } else if node.is_dir { pal.fg } else { pal.muted },
                         });
@@ -203,19 +260,36 @@ impl StudioApp {
                     dl.push(DrawCommand::FillRect { rect: Rect::new(ai_x, body_y, 1.0, body_h), color: pal.border });
                     dl.push(DrawCommand::TextRun { origin: (ai_x + 14.0, body_y + 11.0), text: "AI ASSISTANT".into(), font_size: 11.0, color: pal.muted });
                     let mut my = body_y + 36.0;
-                    for (is_user, text) in &ai_msgs {
-                        let card = Rect::new(ai_x + 12.0, my, ai_w - 24.0, 44.0);
+                    let ai_clip = Rect::new(ai_x + 1.0, body_y + 30.0, ai_w - 1.0, (body_h - 82.0).max(0.0));
+                    dl.push(DrawCommand::PushClip { rect: ai_clip });
+                    for ((is_user, _), layout) in ai_msgs.iter().zip(ai_msg_layouts.iter()) {
+                        let card_h = (layout.height + 20.0).max(38.0);
+                        let card = Rect::new(ai_x + 12.0, my, ai_w - 24.0, card_h);
                         dl.push(DrawCommand::Shadow { rect: card, radius: 9.0, blur: 5.0, color: rgba(0.0, 0.0, 0.0, 0.16) });
                         dl.push(DrawCommand::RoundedRect { rect: card, radius: 9.0, color: if *is_user { pal.accent_soft } else { pal.surface } });
                         dl.push(DrawCommand::RoundedBorder { rect: card, radius: 9.0, width: 1.0, color: if *is_user { pal.accent } else { pal.border } });
-                        dl.push(DrawCommand::TextRun { origin: (card.x + 10.0, card.y + 14.0), text: text.clone(), font_size: 11.5, color: pal.fg });
-                        my += 52.0;
+                        let content_rect = Rect::new(card.x + 10.0, card.y + 8.0, (card.width - 20.0).max(0.0), (card.height - 16.0).max(0.0));
+                        dl.push(DrawCommand::PushClip { rect: content_rect });
+                        for (idx, line) in layout.lines.iter().enumerate() {
+                            dl.push(DrawCommand::TextRun {
+                                origin: (content_rect.x, content_rect.y + 2.0 + idx as f32 * layout.line_height),
+                                text: line.text.clone(),
+                                font_size: 11.5,
+                                color: pal.fg,
+                            });
+                        }
+                        dl.push(DrawCommand::PopClip);
+                        my += card_h + 8.0;
                     }
+                    dl.push(DrawCommand::PopClip);
                     let pr = Rect::new(ai_x + 12.0, body_y + body_h - 46.0, ai_w - 24.0, 34.0);
                     dl.push(DrawCommand::RoundedRect { rect: pr, radius: 8.0, color: pal.surface });
                     dl.push(DrawCommand::RoundedBorder { rect: pr, radius: 8.0, width: 1.0, color: if focus == FocusPane::AiPrompt { pal.accent } else { pal.border } });
                     let p_txt = if ai_prompt_text.is_empty() { "Ask Astra AI..." } else { &ai_prompt_text };
+                    let pr_clip = Rect::new(pr.x + 8.0, pr.y + 4.0, (pr.width - 16.0).max(0.0), (pr.height - 8.0).max(0.0));
+                    dl.push(DrawCommand::PushClip { rect: pr_clip });
                     dl.push(DrawCommand::TextRun { origin: (pr.x + 10.0, pr.y + 9.0), text: p_txt.to_string(), font_size: 11.5, color: if ai_prompt_text.is_empty() { pal.muted } else { pal.fg } });
+                    dl.push(DrawCommand::PopClip);
                     hits.push(HitZone { rect: pr, action: HitAction::FocusAiPrompt });
                 }
                 NODE_STATUS => {
@@ -245,12 +319,12 @@ impl StudioApp {
                     dl.push(DrawCommand::RoundedRect { rect: inp, radius: 7.0, color: pal.surface });
                     let q_txt = if qo_query.is_empty() { "Type file name to open..." } else { &qo_query };
                     dl.push(DrawCommand::TextRun { origin: (inp.x + 10.0, inp.y + 8.0), text: q_txt.to_string(), font_size: 12.5, color: if qo_query.is_empty() { pal.muted } else { pal.fg } });
-                    for (idx, (rel, _)) in qo_hits.iter().enumerate() {
+                    for (idx, ((rel, _), label)) in qo_hits.iter().zip(qo_labels.iter()).enumerate() {
                         let rr = Rect::new(mx + 12.0, 140.0 + idx as f32 * 29.0, mw - 24.0, 26.0);
                         if idx == qo_sel {
                             dl.push(DrawCommand::RoundedRect { rect: rr, radius: 6.0, color: pal.selection });
                         }
-                        dl.push(DrawCommand::TextRun { origin: (rr.x + 10.0, rr.y + 5.5), text: rel.clone(), font_size: 12.0, color: if idx == qo_sel { pal.accent } else { pal.fg } });
+                        dl.push(DrawCommand::TextRun { origin: (rr.x + 10.0, rr.y + 5.5), text: label.clone(), font_size: 12.0, color: if idx == qo_sel { pal.accent } else { pal.fg } });
                         hits.push(HitZone { rect: rr, action: HitAction::QuickOpenItem(rel.clone()) });
                     }
                 }

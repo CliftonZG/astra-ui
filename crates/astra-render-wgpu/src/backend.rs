@@ -296,6 +296,11 @@ impl WgpuBackend {
         self.text_engine.atlas().glyph_count()
     }
 
+    /// Mutably borrows the internal [`TextEngine`] for shaped paragraph layout and measurements.
+    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
+        &mut self.text_engine
+    }
+
     pub fn begin_backdrop(&mut self) {
         self.backdrop_batches.clear();
     }
