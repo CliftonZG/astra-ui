@@ -155,3 +155,31 @@ pub(crate) fn push_glyph_quad(
         Vertex { pos: br, color, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
     ]);
 }
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn push_hairline_quad(
+    out: &mut Vec<Vertex>,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    color: [f32; 4],
+    dpi: f32,
+    w: f32,
+    h: f32,
+) {
+    let px = 1.0 / dpi;
+    let snap = |v: f32| (v * dpi).round() / dpi;
+    let rect = if (x1 - x0).abs() >= (y1 - y0).abs() {
+        let sx0 = snap(x0.min(x1));
+        let sx1 = snap(x0.max(x1));
+        let sy = snap((y0 + y1) * 0.5);
+        Rect::new(sx0, sy, (sx1 - sx0).max(0.0), px)
+    } else {
+        let sx = snap((x0 + x1) * 0.5);
+        let sy0 = snap(y0.min(y1));
+        let sy1 = snap(y0.max(y1));
+        Rect::new(sx, sy0, px, (sy1 - sy0).max(0.0))
+    };
+    push_sdf_quad(out, rect, color, 0.0, 0.0, 0.0, w, h);
+}

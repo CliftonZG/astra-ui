@@ -9,6 +9,7 @@ use winit::window::Window;
 
 use crate::glass::{GlassBatch, GlassPipeline};
 use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+use crate::gpu_context::GpuContext;
 use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache};
 use crate::tessellator::{
     srgb_to_linear, tessellate_display_list_with_effects, DrawBatch, Vertex,
@@ -17,8 +18,7 @@ use crate::tessellator::{
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    gpu: Arc<GpuContext>,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     blit_pipeline: wgpu::RenderPipeline,
@@ -49,50 +49,38 @@ pub struct WgpuBackend {
 impl WgpuBackend {
     /// Initializes a `wgpu` surface, device, retained offscreen layers, and SDF pipeline.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
-        let size = window.inner_size();
-        let scale_factor = window.scale_factor().clamp(1.0, 4.0) as f32;
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
-            .create_surface(window)
+            .create_surface(Arc::clone(&window))
             .map_err(|e| format!("create_surface failed: {e}"))?;
+        let gpu = GpuContext::new_for_surface(instance, &surface)?;
+        Self::new_with_surface(window, surface, gpu)
+    }
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        }))
-        .ok_or_else(|| "No compatible GPU adapter found".to_string())?;
+    /// Initializes a `WgpuBackend` reusing an existing shared [`GpuContext`].
+    pub fn new_with_context(window: Arc<Window>, gpu: Arc<GpuContext>) -> Result<Self, String> {
+        let surface = gpu
+            .instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|e| format!("create_surface failed: {e}"))?;
+        Self::new_with_surface(window, surface, gpu)
+    }
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("astra-wgpu-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::default(),
-            },
-            None,
-        ))
-        .map_err(|e| format!("request_device failed: {e}"))?;
+    /// Returns a cloned handle to the shared [`GpuContext`].
+    #[must_use]
+    pub fn gpu_context(&self) -> Arc<GpuContext> {
+        Arc::clone(&self.gpu)
+    }
 
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(wgpu::TextureFormat::is_srgb)
-            .unwrap_or(caps.formats[0]);
-
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
-        surface.configure(&device, &config);
+    fn new_with_surface(
+        window: Arc<Window>,
+        surface: wgpu::Surface<'static>,
+        gpu: Arc<GpuContext>,
+    ) -> Result<Self, String> {
+        let size = window.inner_size();
+        let scale_factor = window.scale_factor().clamp(1.0, 4.0) as f32;
+        let device = &gpu.device;
+        let config = gpu.configure_surface(&surface, size.width, size.height);
 
         let tex_bgl = |label| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -164,14 +152,14 @@ impl WgpuBackend {
             ..wgpu::SamplerDescriptor::default()
         });
         let layers = LayerSurfaceCache::new(
-            &device,
+            device,
             &layer_bgl,
             &layer_sampler,
             config.width,
             config.height,
             config.format,
         );
-        let glass = GlassPipeline::new(&device, config.format, config.width, config.height);
+        let glass = GlassPipeline::new(device, config.format, config.width, config.height);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("astra-ui-sdf-shader"),
@@ -257,14 +245,13 @@ impl WgpuBackend {
             contents: bytemuck::cast_slice(&blit_verts),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let backdrop_vbuf = ReusableVertexBuffer::new(&device, "astra-backdrop-vbuf", 4096);
-        let overlay_pre_vbuf = ReusableVertexBuffer::new(&device, "astra-overlay-pre-vbuf", 128);
-        let overlay_vbuf = ReusableVertexBuffer::new(&device, "astra-overlay-vbuf", 256);
+        let backdrop_vbuf = ReusableVertexBuffer::new(device, "astra-backdrop-vbuf", 4096);
+        let overlay_pre_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-pre-vbuf", 128);
+        let overlay_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-vbuf", 256);
 
         Ok(Self {
             surface,
-            device,
-            queue,
+            gpu,
             config,
             pipeline,
             blit_pipeline,
@@ -445,21 +432,21 @@ impl WgpuBackend {
         let (bd_verts, bd_ranges) = flatten_batches(&self.backdrop_batches);
         let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
-        self.backdrop_vbuf.upload(&self.device, &self.queue, &bd_verts);
-        self.overlay_pre_vbuf.upload(&self.device, &self.queue, &pre_verts);
-        self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
+        self.backdrop_vbuf.upload(&self.gpu.device, &self.gpu.queue, &bd_verts);
+        self.overlay_pre_vbuf.upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+        self.overlay_vbuf.upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
         self.last_quad_count = (bd_verts.len() + pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface.configure(&self.gpu.device, &self.config);
                 return;
             }
             Err(_) => return,
         };
         let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("astra-full-encoder"),
         });
 
@@ -513,8 +500,8 @@ impl WgpuBackend {
         // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
         if !self.overlay_glass_batches.is_empty() {
             self.glass.rebuild_blur_if_needed(
-                &self.device,
-                &self.queue,
+                &self.gpu.device,
+                &self.gpu.queue,
                 &mut encoder,
                 &self.layers.backdrop_view,
                 self.layers.width,
@@ -522,8 +509,8 @@ impl WgpuBackend {
             );
             let full_scissor = [(None, 0, 0, self.config.width, self.config.height)];
             self.glass.draw_glass_pass(
-                &self.device,
-                &self.queue,
+                &self.gpu.device,
+                &self.gpu.queue,
                 &mut encoder,
                 &self.layers.backdrop_view,
                 &self.layers.composed_view,
@@ -553,7 +540,7 @@ impl WgpuBackend {
 
         // 4. Present composed texture to swapchain.
         self.blit_composed_to_swapchain(&mut encoder, &swap_view);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
 
         let total_px = (self.layers.width as u64) * (self.layers.height as u64);
@@ -580,20 +567,20 @@ impl WgpuBackend {
         self.upload_atlas_if_dirty();
         let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
-        self.overlay_pre_vbuf.upload(&self.device, &self.queue, &pre_verts);
-        self.overlay_vbuf.upload(&self.device, &self.queue, &ov_verts);
+        self.overlay_pre_vbuf.upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+        self.overlay_vbuf.upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
         self.last_quad_count = (pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface.configure(&self.gpu.device, &self.config);
                 return;
             }
             Err(_) => return,
         };
         let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("astra-partial-encoder"),
         });
 
@@ -649,8 +636,8 @@ impl WgpuBackend {
         // 2b. Draw any frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
         if !self.overlay_glass_batches.is_empty() {
             self.glass.rebuild_blur_if_needed(
-                &self.device,
-                &self.queue,
+                &self.gpu.device,
+                &self.gpu.queue,
                 &mut encoder,
                 &self.layers.backdrop_view,
                 self.layers.width,
@@ -661,8 +648,8 @@ impl WgpuBackend {
                 .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
                 .collect();
             self.glass.draw_glass_pass(
-                &self.device,
-                &self.queue,
+                &self.gpu.device,
+                &self.gpu.queue,
                 &mut encoder,
                 &self.layers.backdrop_view,
                 &self.layers.composed_view,
@@ -713,7 +700,7 @@ impl WgpuBackend {
 
         // 3. Present cached composed texture to swapchain (single 6-vertex blit).
         self.blit_composed_to_swapchain(&mut encoder, &swap_view);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
 
         let total_px = (self.layers.width as u64) * (self.layers.height as u64);
@@ -780,7 +767,7 @@ impl WgpuBackend {
             return;
         }
         let atlas = self.text_engine.atlas();
-        self.queue.write_texture(
+        self.gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.atlas_texture,
                 mip_level: 0,
@@ -841,21 +828,21 @@ impl RenderBackend for WgpuBackend {
         if width > 0 && height > 0 {
             self.config.width = width;
             self.config.height = height;
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.gpu.device, &self.config);
             self.layers = LayerSurfaceCache::new(
-                &self.device,
+                &self.gpu.device,
                 &self.layer_bgl,
                 &self.layer_sampler,
                 width,
                 height,
                 self.config.format,
             );
-            self.glass.resize(&self.device, self.config.format, width, height);
+            self.glass.resize(&self.gpu.device, self.config.format, width, height);
         }
     }
 
     fn on_device_loss(&mut self) {
-        self.surface.configure(&self.device, &self.config);
+        self.surface.configure(&self.gpu.device, &self.config);
     }
 }
 

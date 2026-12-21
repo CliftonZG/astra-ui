@@ -2,8 +2,8 @@
 
 use crate::glass::{push_glass_quad, GlassBatch};
 use crate::tessellator_geom::{
-    map_text_style, push_glyph_quad, push_ripple_quad, push_sdf_quad, push_shaped_line,
-    scale_alpha,
+    map_text_style, push_glyph_quad, push_hairline_quad, push_ripple_quad, push_sdf_quad,
+    push_shaped_line, scale_alpha,
 };
 pub use crate::tessellator_geom::srgb_to_linear;
 use astra_render::{
@@ -209,6 +209,19 @@ pub fn tessellate_display_list_with_effects(
                     0.0,
                     *width,
                     1.0,
+                    w,
+                    h,
+                );
+            }
+            DrawCommand::Hairline { x0, y0, x1, y1, color } => {
+                push_hairline_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *x0,
+                    *y0,
+                    *x1,
+                    *y1,
+                    scale_alpha(*color, opacity),
+                    dpi,
                     w,
                     h,
                 );

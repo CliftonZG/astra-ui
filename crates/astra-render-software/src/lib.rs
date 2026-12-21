@@ -100,6 +100,17 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             region: rect_to_display_region(*rect),
             color: to_rgb(*color),
         }),
+        DrawCommand::Hairline { x0, y0, x1, y1, color } => {
+            let rect = if (x1 - x0).abs() >= (y1 - y0).abs() {
+                Rect::new(x0.min(*x1), *y0, (x1 - x0).abs(), 1.0)
+            } else {
+                Rect::new(*x0, y0.min(*y1), 1.0, (y1 - y0).abs())
+            };
+            Some(EmbeddedOp::FillRect {
+                region: rect_to_display_region(rect),
+                color: to_rgb(*color),
+            })
+        }
         DrawCommand::TextRun {
             origin,
             text,

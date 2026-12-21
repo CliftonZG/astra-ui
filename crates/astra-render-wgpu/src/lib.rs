@@ -4,13 +4,16 @@
 //! Swash/Rustybuzz `R8` glyph-atlas text, and hardware scissor-clipped viewports over
 //! Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 
+pub mod accessibility_bridge;
 pub mod app_runner;
 pub mod backend;
 pub mod clipboard;
 pub mod dynamic_color;
+pub mod file_dialog;
 pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;
+pub mod gpu_context;
 pub mod haptics;
 pub mod image_pipeline;
 mod node_cache;
@@ -18,15 +21,18 @@ pub mod tessellator;
 mod tessellator_geom;
 pub mod window_chrome;
 
+pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};
 pub use backend::WgpuBackend;
 pub use clipboard::{NativeClipboardPort, NativeSoftKeyboardPort};
 pub use dynamic_color::{
     install_system_theme_observer, read_system_seed_color, NativeSystemThemePort,
 };
+pub use file_dialog::NativeFileDialogPort;
 pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+pub use gpu_context::GpuContext;
 pub use haptics::NativeHapticPort;
 pub use image_pipeline::{push_image_quad, ImagePipeline, ImageVertex};
 pub use tessellator::{
@@ -134,5 +140,73 @@ mod tests {
         let x_center = min_x_for(astra_render::TextAlign::Center, &mut engine);
         let x_end = min_x_for(astra_render::TextAlign::End, &mut engine);
         assert!(x_start < x_center && x_center < x_end);
+    }
+
+    #[test]
+    fn hairline_tessellates_to_one_physical_pixel_at_2x_dpi() {
+        let mut engine = TextEngine::new();
+        let color = ColorRgba { r: 0.5, g: 0.5, b: 0.5, a: 1.0 };
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::Hairline { x0: 10.2, y0: 48.3, x1: 110.4, y1: 48.3, color });
+        dl.push(DrawCommand::Hairline { x0: 20.4, y0: 10.0, x1: 20.4, y1: 90.0, color });
+        let batches = tessellate_display_list(&dl, 400.0, 200.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].vertices.len(), 12);
+        // Horizontal hairline: half-height = 0.25 logical px => 0.5 logical px = 1 physical px at 2x DPI.
+        let h_half = batches[0].vertices[0].rect_half_size;
+        assert!((h_half[1] - 0.25).abs() < 1e-6, "got {h_half:?}");
+        assert!((h_half[0] - 50.25).abs() < 1e-6, "got {h_half:?}");
+        // Vertical hairline: half-width = 0.25 logical px => 0.5 logical px = 1 physical px at 2x DPI.
+        let v_half = batches[0].vertices[6].rect_half_size;
+        assert!((v_half[0] - 0.25).abs() < 1e-6, "got {v_half:?}");
+        assert!((v_half[1] - 40.0).abs() < 1e-6, "got {v_half:?}");
+    }
+
+    #[test]
+    fn native_accessibility_bridge_tracks_diffs_focus_and_bounded_announcements() {
+        use astra_platform::{
+            AccessibilityAnnouncement, AccessibilityBridgePort, SemanticsNode, SemanticsRole,
+            SemanticsState, SemanticsTree,
+        };
+
+        let node = |id: u64, label: &str| SemanticsNode {
+            id,
+            role: SemanticsRole::Button,
+            label: label.to_owned(),
+            state: SemanticsState::default(),
+            children: vec![],
+        };
+
+        let mut bridge = NativeAccessibilityBridge::with_capacity(2);
+        let mut t1 = SemanticsTree::new();
+        t1.upsert(node(1, "Save"));
+        t1.upsert(node(2, "Cancel"));
+        bridge.sync_tree(&t1);
+        assert_eq!(bridge.last_changed_ids(), &[1, 2]);
+        assert_eq!(bridge.snapshot().len(), 2);
+
+        let mut t2 = t1.clone();
+        t2.upsert(node(2, "Close"));
+        t2.upsert(node(3, "Help"));
+        bridge.sync_tree(&t2);
+        assert_eq!(bridge.last_changed_ids(), &[2, 3]);
+        assert_eq!(bridge.snapshot().get(2).unwrap().label, "Close");
+
+        bridge.set_focus(Some(3));
+        assert_eq!(bridge.last_focus(), Some(3));
+        bridge.set_focus(None);
+        assert_eq!(bridge.last_focus(), None);
+
+        for msg in ["first", "second", "third"] {
+            bridge.announce(&AccessibilityAnnouncement {
+                message: msg.to_owned(),
+                polite: true,
+            });
+        }
+        let drained = bridge.drain_announcements();
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].message, "second");
+        assert_eq!(drained[1].message, "third");
+        assert!(bridge.drain_announcements().is_empty());
     }
 }
