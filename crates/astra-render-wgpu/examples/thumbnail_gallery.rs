@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
@@ -33,6 +33,12 @@ const CARD_CAPTION_H: f32 = 28.0;
 enum LayoutMode {
     Grid,
     Row,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScrollAxis {
+    Horizontal,
+    Vertical,
 }
 
 struct LruTextureCache {
@@ -215,6 +221,7 @@ struct GalleryApp {
     size: (f32, f32),
     scale: f64,
     scroll: f32,
+    scroll_axis: Option<ScrollAxis>,
     cursor: (f32, f32),
     toggle_rect: Rect,
     last_frame_ms: f32,
@@ -243,6 +250,7 @@ impl GalleryApp {
             size: (1180.0, 760.0),
             scale: 2.0,
             scroll: 0.0,
+            scroll_axis: None,
             cursor: (0.0, 0.0),
             toggle_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             last_frame_ms: 0.0,
@@ -445,6 +453,7 @@ impl GalleryApp {
             LayoutMode::Row => LayoutMode::Grid,
         };
         self.scroll = 0.0;
+        self.scroll_axis = None;
     }
 }
 
@@ -479,15 +488,39 @@ impl ApplicationHandler for GalleryApp {
                 self.size = (sz.width as f32 / self.scale as f32, sz.height as f32 / self.scale as f32);
                 if let Some(ref w) = self.window { w.request_redraw(); }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, phase, .. } => {
+                if phase == TouchPhase::Started {
+                    self.scroll_axis = None;
+                }
                 let (dx, dy) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (-x * 48.0, -y * 48.0),
                     MouseScrollDelta::PixelDelta(p) => (-(p.x as f32) / self.scale as f32, -(p.y as f32) / self.scale as f32),
                 };
                 self.scroll += match self.mode {
                     LayoutMode::Grid => dy,
-                    LayoutMode::Row => if dx.abs() > dy.abs() { dx } else { dy },
+                    LayoutMode::Row => {
+                        let axis = match self.scroll_axis {
+                            Some(locked) => locked,
+                            None if dx.abs() > 0.1 || dy.abs() > 0.1 => {
+                                let chosen = if dx.abs() >= dy.abs() {
+                                    ScrollAxis::Horizontal
+                                } else {
+                                    ScrollAxis::Vertical
+                                };
+                                self.scroll_axis = Some(chosen);
+                                chosen
+                            }
+                            None => ScrollAxis::Horizontal,
+                        };
+                        match axis {
+                            ScrollAxis::Horizontal => dx,
+                            ScrollAxis::Vertical => dy,
+                        }
+                    }
                 };
+                if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    self.scroll_axis = None;
+                }
                 self.scroll = self.scroll.clamp(0.0, self.max_scroll());
                 if let Some(ref w) = self.window { w.request_redraw(); }
             }
