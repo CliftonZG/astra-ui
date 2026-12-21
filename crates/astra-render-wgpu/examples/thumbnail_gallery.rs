@@ -8,8 +8,10 @@ use astra_render_wgpu::WgpuBackend;
 use astra_style_layout::{GridTemplate, LayoutRect};
 use astra_text::FontStyle;
 use std::collections::{HashMap, VecDeque};
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -150,11 +152,56 @@ impl FpsWindow {
     }
 }
 
+/// Background resource monitor (samples RSS KB and CPU% off the UI thread every 1s).
+struct ResourceMonitor {
+    rss_kb: Arc<AtomicU64>,
+    cpu_tenths: Arc<AtomicU64>,
+}
+
+impl ResourceMonitor {
+    fn spawn() -> Self {
+        let rss_kb = Arc::new(AtomicU64::new(0));
+        let cpu_tenths = Arc::new(AtomicU64::new(0));
+        let rss_tx = Arc::clone(&rss_kb);
+        let cpu_tx = Arc::clone(&cpu_tenths);
+        let pid = std::process::id().to_string();
+        let _ = std::thread::Builder::new()
+            .name("astra-perf-monitor".into())
+            .spawn(move || loop {
+                if let Ok(out) = std::process::Command::new("ps")
+                    .args(["-o", "rss=,pcpu=", "-p", &pid])
+                    .output()
+                {
+                    if let Ok(text) = std::str::from_utf8(&out.stdout) {
+                        let mut parts = text.split_whitespace();
+                        if let Some(rss) = parts.next().and_then(|s| s.parse::<u64>().ok()) {
+                            rss_tx.store(rss, Ordering::Relaxed);
+                        }
+                        if let Some(cpu) = parts.next().and_then(|s| s.parse::<f64>().ok()) {
+                            cpu_tx.store((cpu * 10.0).round().max(0.0) as u64, Ordering::Relaxed);
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            });
+        Self { rss_kb, cpu_tenths }
+    }
+
+    fn rss_mb(&self) -> f32 {
+        self.rss_kb.load(Ordering::Relaxed) as f32 / 1024.0
+    }
+
+    fn cpu_pct(&self) -> f32 {
+        self.cpu_tenths.load(Ordering::Relaxed) as f32 / 10.0
+    }
+}
+
 struct GalleryApp {
     window: Option<Arc<Window>>,
     backend: Option<WgpuBackend>,
     cache: LruTextureCache,
     fps: FpsWindow,
+    res: ResourceMonitor,
     mode: LayoutMode,
     size: (f32, f32),
     scale: f64,
@@ -162,15 +209,27 @@ struct GalleryApp {
     cursor: (f32, f32),
     toggle_rect: Rect,
     last_frame_ms: f32,
+    last_cpu_ms: f32,
+    last_log: Instant,
+    log_file: Option<std::fs::File>,
 }
 
 impl GalleryApp {
     fn new() -> Self {
+        let log_path = std::env::var("ASTRA_PERF_LOG")
+            .unwrap_or_else(|_| "thumbnail_gallery_perf.log".into());
+        let log_file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .ok();
+        println!("perf_log={log_path}");
         Self {
             window: None,
             backend: None,
             cache: LruTextureCache::new(),
             fps: FpsWindow::new(),
+            res: ResourceMonitor::spawn(),
             mode: LayoutMode::Grid,
             size: (1180.0, 760.0),
             scale: 2.0,
@@ -178,6 +237,9 @@ impl GalleryApp {
             cursor: (0.0, 0.0),
             toggle_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             last_frame_ms: 0.0,
+            last_cpu_ms: 0.0,
+            last_log: Instant::now() - Duration::from_secs(1),
+            log_file,
         }
     }
 
@@ -303,22 +365,25 @@ impl GalleryApp {
         // Header HUD + GPU counters + layout toggle button
         let vram_mb = (self.cache.len() * TEX_BYTES) as f32 / (1024.0 * 1024.0);
         let st = &backend.stats;
+        let full_renders = st.full_backdrop_renders;
+        let dmg_hits = st.backdrop_cache_hits;
         let dmg_pct = if st.total_pixels > 0 {
             st.damage_pixels as f32 / st.total_pixels as f32 * 100.0
         } else {
             0.0
         };
+        let rss_mb = self.res.rss_mb();
+        let cpu_pct = self.res.cpu_pct();
         let hud = format!(
-            "{TOTAL_ITEMS} · Vis {visible_count} (#{first_visible}) · LRU {}/{MAX_GPU_TEXTURES} ({vram_mb:.1}MB) · Full {} DmgHits {} ({dmg_pct:.0}%) · Frame {:.2}ms · FPS avg {fps_avg:.0} med {fps_med:.0} min {fps_min:.0} max {fps_max:.0}",
+            "Vis {visible_count} (#{first_visible}) · LRU {}/{MAX_GPU_TEXTURES} ({vram_mb:.0}MB) · RSS {rss_mb:.0}MB CPU {cpu_pct:.0}% · Work {:.2}ms / Frame {:.1}ms · FPS avg {fps_avg:.0} med {fps_med:.0} min {fps_min:.0} max {fps_max:.0}",
             self.cache.len(),
-            st.full_backdrop_renders,
-            st.backdrop_cache_hits,
+            self.last_cpu_ms,
             self.last_frame_ms,
         );
         dl.push(DrawCommand::AlignedTextRun {
-            rect: Rect::new(PAD, 0.0, (w - 160.0).max(120.0), HEADER_H),
+            rect: Rect::new(PAD, 0.0, (w - 156.0).max(120.0), HEADER_H),
             text: hud,
-            font_size: 11.5,
+            font_size: 11.0,
             style: TextWeightStyle::SansMedium,
             align: TextAlign::Start,
             color: text_hi,
@@ -342,8 +407,27 @@ impl GalleryApp {
         backend.begin_frame();
         backend.begin_overlay();
         backend.submit_overlay_styled(&dl, w, h, FontStyle::Sans);
+        self.last_cpu_ms = t0.elapsed().as_secs_f32() * 1000.0;
         backend.present();
         self.last_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
+
+        if t0.duration_since(self.last_log) >= Duration::from_millis(500) {
+            self.last_log = t0;
+            let mode_s = match self.mode { LayoutMode::Grid => "grid", LayoutMode::Row => "row" };
+            let line = format!(
+                "mode={mode_s} first={first_visible} vis={visible_count} lru={} vram_mb={vram_mb:.1} rss_mb={rss_mb:.1} cpu_pct={cpu_pct:.1} work_ms={:.2} frame_ms={:.2} fps_avg={fps_avg:.1} fps_med={fps_med:.1} fps_min={fps_min:.1} fps_max={fps_max:.1} full={} dmg_hits={} dmg_pct={dmg_pct:.1}\n",
+                self.cache.len(),
+                self.last_cpu_ms,
+                self.last_frame_ms,
+                full_renders,
+                dmg_hits,
+            );
+            print!("{line}");
+            if let Some(ref mut f) = self.log_file {
+                let _ = f.write_all(line.as_bytes());
+                let _ = f.flush();
+            }
+        }
     }
 
     fn toggle_mode(&mut self) {
