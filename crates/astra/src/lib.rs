@@ -47,9 +47,9 @@ pub mod prelude {
         SpringSpec, SpringState, TweenSpec,
     };
     pub use astra_platform::{
-        AdaptiveTokens, DesignLanguage, DisplayId, DisplayInfo, GesturePhase, HapticPort,
-        HapticStyle, MultiWindowRegistry, PlatformKind, ResponsiveBreakpoint, SafeAreaInsets,
-        ZoomState,
+        AdaptiveTokens, DesignLanguage, DisplayId, DisplayInfo, GesturePhase, HapticCapabilities,
+        HapticEffect, HapticPolicy, HapticPort, HapticStep, HapticStyle, MultiWindowRegistry,
+        PlatformKind, ResponsiveBreakpoint, SafeAreaInsets, ZoomState,
     };
     pub use astra_reactive::{
         batch, batch_updates, effect, memo, on_cleanup, signal, transaction, untrack, untracked,
