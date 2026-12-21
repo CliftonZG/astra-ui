@@ -43,16 +43,17 @@ pub mod prelude {
     };
     pub use crate::{col, component, row, AstraApp};
     pub use astra_animation::{
-        Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Lerp,
-        MotionScheme, SpringSpec, SpringState, TweenSpec,
+        Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Keyframe,
+        KeyframeTrack, Lerp, MotionScheme, ReducedMotionPolicy, SpringSpec, SpringState,
+        StaggerConfig, TweenSpec,
     };
     pub use astra_platform::{
         format_currency, format_date, format_number, format_percent, plural_category,
         AccessibilityAnnouncement, AccessibilityBridgePort, AdaptiveTokens, DateStyle,
         DesignLanguage, DisplayId, DisplayInfo, DynamicColorRoles, DynamicColorSource,
         FileDialogFilter, FileDialogOptions, FileDialogPort, GesturePhase, HapticCapabilities,
-        HapticEffect, HapticPolicy, HapticPort, HapticStep, HapticStyle, LayoutDirection, Locale,
-        MultiWindowRegistry, NoopAccessibilityBridge, NoopFileDialogPort, NumberFormatOptions,
+        HapticEffect, HapticPolicy, HapticPort, HapticStep, HapticStyle, KeyValueStoragePort,
+        LayoutDirection, Locale, MemoryKeyValueStorage, MultiWindowRegistry, NoopAccessibilityBridge, NoopFileDialogPort, NumberFormatOptions,
         PlatformKind, PluralCategory, PluralForms, ResourceKey, ResponsiveBreakpoint,
         SafeAreaInsets, SoftKeyboardPort, StringCatalog, SystemThemePort, SystemThemeSnapshot,
         ThemeSource, ZoomAnchor, ZoomState,
@@ -73,10 +74,11 @@ pub mod prelude {
         ViewportEnv,
     };
     pub use astra_widgets::{
-        Badge, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics, Dialog, DropdownSelect,
-        EditableTextState, FormFieldState, HStack, OverlayRect, ProgressBar, RadioGroup, Scaffold,
-        ScrollState2D, ScrollThumbMetrics, SegmentedControl, Shortcut, ShortcutRegistry, Slider,
-        SnackbarHost, Switch, TabRow, Text, TooltipState, VStack, ValidationState, View, ViewExt,
+        Badge, BarChartModel, BarDatum, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics,
+        DataPoint, Dialog, DropdownSelect, EditableTextState, FormFieldState, HStack, OverlayRect,
+        PieArc, PieChartModel, PieSlice, ProgressBar, RadioGroup, Scaffold, ScrollState2D,
+        ScrollThumbMetrics, SegmentedControl, Shortcut, ShortcutRegistry, Slider, SnackbarHost,
+        SparklineModel, Switch, TabRow, Text, TooltipState, VStack, ValidationState, View, ViewExt,
         VirtualListModel, ZStack,
     };
 }

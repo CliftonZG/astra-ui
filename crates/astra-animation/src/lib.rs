@@ -25,11 +25,13 @@ pub mod animatable;
 pub mod easing;
 pub mod motion_scheme;
 pub mod spring;
+pub mod transitions;
 
 pub use animatable::{Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, Lerp};
 pub use easing::{CubicBezier, TweenSpec};
 pub use motion_scheme::MotionScheme;
 pub use spring::{SpringSpec, SpringState};
+pub use transitions::{Keyframe, KeyframeTrack, ReducedMotionPolicy, StaggerConfig};
 
 #[cfg(test)]
 mod tests {
