@@ -105,6 +105,13 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             text,
             font_size,
             color,
+        }
+        | DrawCommand::StyledTextRun {
+            origin,
+            text,
+            font_size,
+            color,
+            ..
         } => Some(EmbeddedOp::Text5x7 {
             x: origin.0.max(0.0) as u32,
             y: origin.1.max(0.0) as u32,
@@ -126,7 +133,9 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             })
         }
         DrawCommand::Shadow { .. }
+        | DrawCommand::Icon { .. }
         | DrawCommand::ImageBlit { .. }
+        | DrawCommand::RoundedImage { .. }
         | DrawCommand::PushClip { .. }
         | DrawCommand::PopClip
         | DrawCommand::PushLayer { .. }

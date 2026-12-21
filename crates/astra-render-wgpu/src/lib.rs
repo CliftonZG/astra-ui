@@ -9,14 +9,21 @@ pub mod backend;
 pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;
+pub mod image_pipeline;
 pub mod tessellator;
+pub mod window_chrome;
 
 pub use app_runner::{run_app, ActionContext, AppConfig};
 pub use backend::WgpuBackend;
 pub use glass::{GlassBatch, GlassPipeline, GlassVertex};
 pub use glyphs::{glyph_5x7, measure_text_width};
 pub use gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
-pub use tessellator::{tessellate_display_list, tessellate_display_list_with_effects, DrawBatch, TessellatedLayer, Vertex};
+pub use image_pipeline::{push_image_quad, ImagePipeline, ImageVertex};
+pub use tessellator::{
+    srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
+    TessellatedLayer, Vertex,
+};
+pub use window_chrome::{apply_cursor_style, apply_unified_titlebar, ChromeCursor};
 
 #[cfg(test)]
 mod tests {
@@ -66,5 +73,31 @@ mod tests {
         let batches = tessellate_display_list(&dl, 800.0, 600.0, 2.0, &mut engine, FontStyle::Sans);
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].clip, Some(Rect::new(50.0, 60.0, 60.0, 50.0)));
+    }
+
+    #[test]
+    fn srgb_to_linear_matches_exact_curve() {
+        assert!((srgb_to_linear(0.0) - 0.0).abs() < 1e-6);
+        assert!((srgb_to_linear(1.0) - 1.0).abs() < 1e-6);
+        assert!((srgb_to_linear(-0.5) - 0.0).abs() < 1e-6);
+        assert!((srgb_to_linear(1.5) - 1.0).abs() < 1e-6);
+        let dark_19 = srgb_to_linear(0x19 as f32 / 255.0);
+        assert!((dark_19 - 0.00972).abs() < 1e-4, "got {dark_19}");
+        let dark_11 = srgb_to_linear(0x11 as f32 / 255.0);
+        assert!((dark_11 - 0.00561).abs() < 1e-4, "got {dark_11}");
+        let toe = srgb_to_linear(0.04045);
+        assert!((toe - 0.04045 / 12.92).abs() < 1e-6);
+    }
+
+    #[test]
+    fn push_image_quad_emits_six_vertices_in_ndc() {
+        let mut verts = Vec::new();
+        push_image_quad(&mut verts, Rect::new(0.0, 0.0, 400.0, 300.0), 800.0, 600.0, 12.0, 0.8);
+        assert_eq!(verts.len(), 6);
+        assert_eq!(verts[0].pos, [-1.0, 1.0]);
+        assert_eq!(verts[5].pos, [0.0, 0.0]);
+        assert_eq!(verts[0].rect_half_size, [200.0, 150.0]);
+        assert_eq!(verts[0].params[0], 12.0);
+        assert!((verts[0].params[1] - 0.8).abs() < 1e-6);
     }
 }

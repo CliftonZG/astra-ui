@@ -1,8 +1,10 @@
 //! Converts `astra_render::DisplayList` commands into clip-batched SDF + glyph-atlas vertices.
 
 use crate::glass::{push_glass_quad, GlassBatch};
-use astra_render::{BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect};
-use astra_text::{FontStyle, TextEngine};
+use astra_render::{
+    BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, TextWeightStyle,
+};
+use astra_text::{FontStyle, TextEngine, VectorIcon};
 use bytemuck::{Pod, Zeroable};
 
 /// Interleaved GPU vertex matching `shader.wgsl`.
@@ -316,7 +318,7 @@ pub fn tessellate_display_list_with_effects(
                             *rect,
                             w,
                             h,
-                            [tint.r, tint.g, tint.b, tint.a * opacity],
+                            scale_alpha(tint, opacity),
                             [*radius, 0.0, 0.0, rim_light],
                             [12.0, saturation, 0.0, 0.0],
                         );
@@ -336,7 +338,7 @@ pub fn tessellate_display_list_with_effects(
                             *rect,
                             w,
                             h,
-                            [tint.r, tint.g, tint.b, tint.a * opacity],
+                            scale_alpha(tint, opacity),
                             [*radius, refraction, dispersion, rim_light],
                             [thickness, saturation, 1.0, 0.0],
                         );
@@ -363,7 +365,57 @@ pub fn tessellate_display_list_with_effects(
                     opacity_stack.pop();
                 }
             }
-            DrawCommand::ImageBlit { .. } => {}
+            DrawCommand::StyledTextRun {
+                origin,
+                text,
+                font_size,
+                style,
+                color,
+            } => {
+                let c = scale_alpha(*color, opacity);
+                let fs = match style {
+                    TextWeightStyle::Sans => FontStyle::Sans,
+                    TextWeightStyle::SansMedium => FontStyle::SansMedium,
+                    TextWeightStyle::SansBold => FontStyle::SansBold,
+                    TextWeightStyle::Mono => FontStyle::Mono,
+                    TextWeightStyle::MonoBold => FontStyle::MonoBold,
+                    TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
+                };
+                let shaped = text_engine.shape_line(text, fs, *font_size, dpi);
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                for g in shaped.glyphs {
+                    let gw = g.region.width as f32 / dpi;
+                    let gh = g.region.height as f32 / dpi;
+                    let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
+                    push_glyph_quad(out, r, c, [g.region.u0, g.region.v0, g.region.u1, g.region.v1], w, h);
+                }
+            }
+            DrawCommand::Icon { rect, name, color } => {
+                if let Some(icon) = VectorIcon::from_name(name) {
+                    let size_px = rect.width.min(rect.height).max(4.0);
+                    let region = text_engine.rasterize_icon(icon, size_px, dpi);
+                    if region.width > 0 && region.height > 0 {
+                        let c = scale_alpha(*color, opacity);
+                        let iw = region.width as f32 / dpi;
+                        let ih = region.height as f32 / dpi;
+                        let r = Rect::new(
+                            rect.x + (rect.width - iw) * 0.5,
+                            rect.y + (rect.height - ih) * 0.5,
+                            iw,
+                            ih,
+                        );
+                        push_glyph_quad(
+                            &mut batches.last_mut().expect("batch").vertices,
+                            r,
+                            c,
+                            [region.u0, region.v0, region.u1, region.v1],
+                            w,
+                            h,
+                        );
+                    }
+                }
+            }
+            DrawCommand::ImageBlit { .. } | DrawCommand::RoundedImage { .. } => {}
         }
     }
 
@@ -386,8 +438,28 @@ pub fn tessellate_display_list_with_effects(
     }
 }
 
+/// Converts a single sRGB color channel in `[0.0, 1.0]` to linear light space.
+///
+/// Swapchains using an `*Srgb` format automatically encode linear shader outputs back
+/// to sRGB, so converting input sRGB colors to linear prevents double-gamma washout.
+#[inline]
+#[must_use]
+pub fn srgb_to_linear(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 fn scale_alpha(c: ColorRgba, opacity: f32) -> [f32; 4] {
-    [c.r, c.g, c.b, c.a * opacity]
+    [
+        srgb_to_linear(c.r),
+        srgb_to_linear(c.g),
+        srgb_to_linear(c.b),
+        c.a * opacity,
+    ]
 }
 
 fn to_ndc(x: f32, y: f32, w: f32, h: f32) -> [f32; 2] {

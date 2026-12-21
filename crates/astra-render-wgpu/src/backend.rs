@@ -9,7 +9,9 @@ use winit::window::Window;
 
 use crate::glass::{GlassBatch, GlassPipeline};
 use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
-use crate::tessellator::{tessellate_display_list_with_effects, DrawBatch, Vertex};
+use crate::tessellator::{
+    srgb_to_linear, tessellate_display_list_with_effects, DrawBatch, Vertex,
+};
 
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
@@ -278,9 +280,9 @@ impl WgpuBackend {
             text_engine: TextEngine::new(),
             scale_factor,
             clear_color: wgpu::Color {
-                r: 0.067,
-                g: 0.075,
-                b: 0.094,
+                r: f64::from(srgb_to_linear(0.067)),
+                g: f64::from(srgb_to_linear(0.075)),
+                b: f64::from(srgb_to_linear(0.094)),
                 a: 1.0,
             },
             backdrop_batches: Vec::new(),
@@ -296,8 +298,15 @@ impl WgpuBackend {
         })
     }
 
+    /// Sets the clear color from sRGB `[0.0, 1.0]` components, converting RGB to linear
+    /// so `*Srgb` swapchains match exact dark and light hex values without washout.
     pub fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) {
-        self.clear_color = wgpu::Color { r, g, b, a };
+        self.clear_color = wgpu::Color {
+            r: f64::from(srgb_to_linear(r as f32)),
+            g: f64::from(srgb_to_linear(g as f32)),
+            b: f64::from(srgb_to_linear(b as f32)),
+            a,
+        };
     }
 
     pub fn set_scale_factor(&mut self, scale_factor: f64) {

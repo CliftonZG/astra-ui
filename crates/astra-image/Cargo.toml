@@ -1,0 +1,9 @@
+[package]
+name = "astra-image"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Non-blocking image decoding and byte-budget LRU cache for Astra UI."
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
