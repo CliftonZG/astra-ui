@@ -313,13 +313,20 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 Some(_) => (label.to_owned(), true),
                 None => (label.to_owned(), true),
             };
+            let is_rtl = astra_text::bidi::resolve_base_direction(&display_text).is_rtl();
+            let text_align = if is_rtl { TextAlign::End } else { TextAlign::Start };
             if let Some(ed) = text_state {
                 if let Some((start, end)) = ed.selected_range() {
                     let x0 = measure_label_width(&ed.text[..start], FontStyle::Sans, font_size, text_engine.as_deref_mut());
                     let x1 = measure_label_width(&ed.text[..end], FontStyle::Sans, font_size, text_engine.as_deref_mut());
                     let sel_w = (x1 - x0).max(2.0).min((inner.width - x0).max(0.0));
+                    let sel_x = if is_rtl {
+                        (inner.x + inner.width - x1).max(inner.x)
+                    } else {
+                        inner.x + x0
+                    };
                     dl.push(DrawCommand::FillRect {
-                        rect: Rect::new(inner.x + x0, rect.y + 7.0, sel_w, (rect.height - 14.0).max(12.0)),
+                        rect: Rect::new(sel_x, rect.y + 7.0, sel_w, (rect.height - 14.0).max(12.0)),
                         color: with_alpha(to_rgba(theme.accent), 0.35),
                     });
                 }
@@ -330,9 +337,26 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 text: display_text,
                 font_size,
                 style: TextWeightStyle::Sans,
-                align: TextAlign::Start,
+                align: text_align,
                 color: if is_placeholder { with_alpha(text_col, 0.45) } else { text_col },
             });
+            // Draw underline beneath uncommitted IME preedit (e.g., Japanese/Chinese composition).
+            if let Some(ed) = text_state {
+                if let Some(pre) = &ed.ime_preedit {
+                    let c = ed.cursor.min(ed.text.len());
+                    let pre_x0 = measure_label_width(&ed.text[..c], FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                    let pre_w = measure_label_width(pre, FontStyle::Sans, font_size, text_engine.as_deref_mut());
+                    let ux = if is_rtl {
+                        (inner.x + inner.width - pre_x0 - pre_w).max(inner.x)
+                    } else {
+                        inner.x + pre_x0
+                    };
+                    dl.push(DrawCommand::FillRect {
+                        rect: Rect::new(ux, rect.y + rect.height - 9.0, pre_w.max(2.0), 1.5),
+                        color: to_rgba(theme.accent),
+                    });
+                }
+            }
             dl.push(DrawCommand::PopClip);
             if flags.focused {
                 let cursor_x = match text_state {
@@ -342,7 +366,11 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                     }
                     None => 0.0,
                 };
-                let cx = (inner.x + cursor_x).min(inner.x + inner.width);
+                let cx = if is_rtl {
+                    (inner.x + inner.width - cursor_x).max(inner.x)
+                } else {
+                    (inner.x + cursor_x).min(inner.x + inner.width)
+                };
                 dl.push(DrawCommand::FillRect {
                     rect: Rect::new(cx, rect.y + 9.0, 1.5, (rect.height - 18.0).max(12.0)),
                     color: to_rgba(theme.accent),
