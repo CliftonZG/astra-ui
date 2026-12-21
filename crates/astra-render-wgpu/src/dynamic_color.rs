@@ -270,6 +270,7 @@ fn install_observer_inner(on_change: Box<dyn Fn() + Send + Sync + 'static>) {
     use std::sync::OnceLock;
 
     static CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync + 'static>> = OnceLock::new();
+    static OBSERVER_TAG: u8 = 0;
     let _ = CALLBACK.set(on_change);
 
     type CFNotificationCallback = extern "C" fn(
@@ -282,6 +283,7 @@ fn install_observer_inner(on_change: Box<dyn Fn() + Send + Sync + 'static>) {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
+        fn CFNotificationCenterGetLocalCenter() -> *mut c_void;
         fn CFNotificationCenterGetDistributedCenter() -> *mut c_void;
         fn CFNotificationCenterAddObserver(
             center: *mut c_void,
@@ -316,19 +318,38 @@ fn install_observer_inner(on_change: Box<dyn Fn() + Send + Sync + 'static>) {
     const DELIVER_IMMEDIATELY: isize = 4;
 
     unsafe {
-        let center = CFNotificationCenterGetDistributedCenter();
-        if center.is_null() {
-            return;
-        }
-        for notif_name in [
-            c"AppleColorPreferencesChangedNotification",
-            c"AppleInterfaceThemeChangedNotification",
-        ] {
-            let cf_name = CFStringCreateWithCString(std::ptr::null(), notif_name.as_ptr(), UTF8);
+        let observer_ptr = std::ptr::addr_of!(OBSERVER_TAG).cast::<c_void>();
+        // Local center posts NSSystemColorsDidChangeNotification AFTER AppKit refreshes controlAccentColor.
+        let local = CFNotificationCenterGetLocalCenter();
+        if !local.is_null() {
+            let cf_name = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"NSSystemColorsDidChangeNotification".as_ptr(),
+                UTF8,
+            );
             if !cf_name.is_null() {
                 CFNotificationCenterAddObserver(
-                    center,
+                    local,
+                    observer_ptr,
+                    handle_notification,
+                    cf_name,
                     std::ptr::null(),
+                    DELIVER_IMMEDIATELY,
+                );
+                CFRelease(cf_name);
+            }
+        }
+        let distributed = CFNotificationCenterGetDistributedCenter();
+        if !distributed.is_null() {
+            let cf_name = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"AppleInterfaceThemeChangedNotification".as_ptr(),
+                UTF8,
+            );
+            if !cf_name.is_null() {
+                CFNotificationCenterAddObserver(
+                    distributed,
+                    observer_ptr,
                     handle_notification,
                     cf_name,
                     std::ptr::null(),
