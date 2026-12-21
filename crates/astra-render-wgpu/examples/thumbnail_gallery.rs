@@ -52,14 +52,23 @@ impl LruTextureCache {
             self.last_used.insert(id, self.tick);
             return;
         }
+        let rgba = generate_thumbnail(id, TEX_W, TEX_H);
+        let mut recycled = None;
         while self.last_used.len() >= MAX_GPU_TEXTURES {
             let Some(oldest_id) = self.order.pop_front() else { break };
             if self.last_used.remove(&oldest_id).is_some() {
-                backend.remove_image(oldest_id);
+                if recycled.is_none() {
+                    recycled = Some(oldest_id);
+                } else {
+                    backend.remove_image(oldest_id);
+                }
             }
         }
-        let rgba = generate_thumbnail(id, TEX_W, TEX_H);
-        backend.upload_image(id, TEX_W, TEX_H, &rgba);
+        if let Some(old_id) = recycled {
+            backend.recycle_image(old_id, id, TEX_W, TEX_H, &rgba);
+        } else {
+            backend.upload_image(id, TEX_W, TEX_H, &rgba);
+        }
         self.last_used.insert(id, self.tick);
         self.order.push_back(id);
     }

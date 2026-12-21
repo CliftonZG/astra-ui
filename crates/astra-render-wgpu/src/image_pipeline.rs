@@ -199,6 +199,46 @@ impl ImagePipeline {
         self.textures.insert(id, CachedTexture { _texture: texture, bind_group, width, height });
     }
 
+    /// Recycles an existing texture slot from `old_id` into `new_id` when dimensions match,
+    /// avoiding GPU texture/bind-group allocation and Metal/Vulkan heap churn.
+    pub fn recycle_rgba(
+        &mut self,
+        gpu: &crate::GpuContext,
+        old_id: u64,
+        new_id: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) {
+        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        if width == 0 || height == 0 || rgba.len() < expected {
+            return;
+        }
+        if let Some(reused) = self.textures.remove(&old_id) {
+            if reused.width == width && reused.height == height {
+                let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+                gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &reused._texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &rgba[..expected],
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: Some(height),
+                    },
+                    size,
+                );
+                self.textures.insert(new_id, reused);
+                return;
+            }
+        }
+        self.upload_rgba(&gpu.device, &gpu.queue, new_id, width, height, rgba);
+    }
+
     /// Removes a cached texture by `id`, returning `true` if it was present.
     pub fn remove(&mut self, id: u64) -> bool { self.textures.remove(&id).is_some() }
 

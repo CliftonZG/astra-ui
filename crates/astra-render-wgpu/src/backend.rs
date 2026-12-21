@@ -311,6 +311,13 @@ impl WgpuBackend {
             .upload_rgba(&self.gpu.device, &self.gpu.queue, id, width, height, rgba);
     }
 
+    /// Recycles `old_id`'s GPU texture/bind-group slot for `new_id` when dimensions match
+    /// (zero allocation churn during LRU scrolling).
+    pub fn recycle_image(&mut self, old_id: u64, new_id: u64, width: u32, height: u32, rgba: &[u8]) {
+        self.image_pipeline
+            .recycle_rgba(&self.gpu, old_id, new_id, width, height, rgba);
+    }
+
     /// Removes a cached GPU image texture by `id`.
     pub fn remove_image(&mut self, id: u64) -> bool {
         self.image_pipeline.remove(id)
