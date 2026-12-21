@@ -101,7 +101,7 @@ fn measure_view_node_inner(node: &ViewNode, text_engine: Option<&mut TextEngine>
     let line_h = font_size * 1.4;
 
     let (w, h) = match node.kind.as_str() {
-        "Text" => (text_w.max(24.0), line_h),
+        "Text" => (text_w.max(1.0), line_h),
         "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
