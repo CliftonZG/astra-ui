@@ -254,6 +254,95 @@ fn read_platform_snapshot() -> SystemThemeSnapshot {
     SystemThemeSnapshot::default()
 }
 
+/// Registers an event-driven OS observer that invokes `on_change` whenever the system accent
+/// color or appearance changes (zero polling, 0% idle CPU).
+///
+/// - **macOS**: subscribes to `AppleColorPreferencesChangedNotification` and
+///   `AppleInterfaceThemeChangedNotification` on `CFNotificationCenterGetDistributedCenter()`.
+/// - **Other targets**: safe no-op.
+pub fn install_system_theme_observer(on_change: impl Fn() + Send + Sync + 'static) {
+    install_observer_inner(Box::new(on_change));
+}
+
+#[cfg(target_os = "macos")]
+fn install_observer_inner(on_change: Box<dyn Fn() + Send + Sync + 'static>) {
+    use std::ffi::{c_char, c_void};
+    use std::sync::OnceLock;
+
+    static CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync + 'static>> = OnceLock::new();
+    let _ = CALLBACK.set(on_change);
+
+    type CFNotificationCallback = extern "C" fn(
+        center: *mut c_void,
+        observer: *mut c_void,
+        name: *const c_void,
+        object: *const c_void,
+        user_info: *const c_void,
+    );
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFNotificationCenterGetDistributedCenter() -> *mut c_void;
+        fn CFNotificationCenterAddObserver(
+            center: *mut c_void,
+            observer: *const c_void,
+            callback: CFNotificationCallback,
+            name: *const c_void,
+            object: *const c_void,
+            suspension_behavior: isize,
+        );
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    extern "C" fn handle_notification(
+        _center: *mut c_void,
+        _observer: *mut c_void,
+        _name: *const c_void,
+        _object: *const c_void,
+        _user_info: *const c_void,
+    ) {
+        if let Some(cb) = CALLBACK.get() {
+            cb();
+        }
+    }
+
+    // kCFStringEncodingUTF8 = 0x08000100, CFNotificationSuspensionBehaviorDeliverImmediately = 4
+    const UTF8: u32 = 0x0800_0100;
+    const DELIVER_IMMEDIATELY: isize = 4;
+
+    unsafe {
+        let center = CFNotificationCenterGetDistributedCenter();
+        if center.is_null() {
+            return;
+        }
+        for notif_name in [
+            c"AppleColorPreferencesChangedNotification",
+            c"AppleInterfaceThemeChangedNotification",
+        ] {
+            let cf_name = CFStringCreateWithCString(std::ptr::null(), notif_name.as_ptr(), UTF8);
+            if !cf_name.is_null() {
+                CFNotificationCenterAddObserver(
+                    center,
+                    std::ptr::null(),
+                    handle_notification,
+                    cf_name,
+                    std::ptr::null(),
+                    DELIVER_IMMEDIATELY,
+                );
+                CFRelease(cf_name);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_observer_inner(_on_change: Box<dyn Fn() + Send + Sync + 'static>) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +352,6 @@ mod tests {
         let snap = NativeSystemThemePort.read_snapshot();
         assert!((0.0..=1.0).contains(&snap.contrast_level));
         let _ = read_system_seed_color();
+        install_system_theme_observer(|| {});
     }
 }
