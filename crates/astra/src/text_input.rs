@@ -13,6 +13,13 @@ pub enum TextInputEvent {
     MoveRight { extend: bool },
     MoveWordLeft { extend: bool },
     MoveWordRight { extend: bool },
+    MoveLineStart { extend: bool },
+    MoveLineEnd { extend: bool },
+    MoveUp { extend: bool },
+    MoveDown { extend: bool },
+    MoveDocStart { extend: bool },
+    MoveDocEnd { extend: bool },
+    DeleteWordBackward,
     SelectAll,
     Undo,
     Redo,
@@ -59,6 +66,41 @@ pub fn apply_text_event(state: &mut EditableTextState, event: TextInputEvent) ->
             let before = (state.cursor, state.selection_anchor);
             state.move_word_right(extend);
             before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveLineStart { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_line_start(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveLineEnd { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_line_end(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveUp { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_up(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveDown { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_down(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveDocStart { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_doc_start(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::MoveDocEnd { extend } => {
+            let before = (state.cursor, state.selection_anchor);
+            state.move_doc_end(extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::DeleteWordBackward => {
+            let before = (state.text.len(), state.cursor, state.selected_range());
+            state.delete_word_backward();
+            before != (state.text.len(), state.cursor, state.selected_range())
         }
         TextInputEvent::SelectAll => {
             let before = (state.cursor, state.selection_anchor);

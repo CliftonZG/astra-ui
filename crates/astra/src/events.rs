@@ -139,10 +139,23 @@ fn map_key_to_text_event(key: &str, mods: KeyMods) -> Option<TextInputEvent> {
         return Some(TextInputEvent::Undo);
     }
     match key {
+        "Backspace" if mods.alt => Some(TextInputEvent::DeleteWordBackward),
         "Backspace" => Some(TextInputEvent::Backspace),
         "Delete" => Some(TextInputEvent::DeleteForward),
+        "Home" if mods.primary => Some(TextInputEvent::MoveDocStart { extend: mods.shift }),
+        "End" if mods.primary => Some(TextInputEvent::MoveDocEnd { extend: mods.shift }),
+        "Home" => Some(TextInputEvent::MoveLineStart { extend: mods.shift }),
+        "End" => Some(TextInputEvent::MoveLineEnd { extend: mods.shift }),
+        "ArrowLeft" if mods.primary => Some(TextInputEvent::MoveLineStart { extend: mods.shift }),
+        "ArrowRight" if mods.primary => Some(TextInputEvent::MoveLineEnd { extend: mods.shift }),
+        "ArrowLeft" if mods.alt => Some(TextInputEvent::MoveWordLeft { extend: mods.shift }),
+        "ArrowRight" if mods.alt => Some(TextInputEvent::MoveWordRight { extend: mods.shift }),
         "ArrowLeft" => Some(TextInputEvent::MoveLeft { extend: mods.shift }),
         "ArrowRight" => Some(TextInputEvent::MoveRight { extend: mods.shift }),
+        "ArrowUp" if mods.primary => Some(TextInputEvent::MoveDocStart { extend: mods.shift }),
+        "ArrowDown" if mods.primary => Some(TextInputEvent::MoveDocEnd { extend: mods.shift }),
+        "ArrowUp" => Some(TextInputEvent::MoveUp { extend: mods.shift }),
+        "ArrowDown" => Some(TextInputEvent::MoveDown { extend: mods.shift }),
         "Space" | " " => Some(TextInputEvent::Insert(" ".into())),
         s if !mods.primary && s.chars().count() == 1 => Some(TextInputEvent::Insert(s.to_string())),
         _ => None,
