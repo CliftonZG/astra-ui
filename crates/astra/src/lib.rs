@@ -246,6 +246,15 @@ impl AstraApp {
         self.last_damage_rect
     }
 
+    /// Updates the active theme tokens and marks all retained nodes dirty for style and paint.
+    pub fn set_theme(&mut self, theme: ThemeTokens) {
+        self.theme = theme;
+        for &id in self.nodes.keys() {
+            self.styles.mark_dirty(id);
+            self.render.mark_paint_dirty(id);
+        }
+    }
+
     fn mount_view_node(&mut self, incoming: ViewNode, constraints: Constraints) -> FrameProfile {
         let root_id = self.widgets.mount(PrebuiltView(incoming));
         self.nodes.clear();

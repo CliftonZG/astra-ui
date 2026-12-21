@@ -147,11 +147,12 @@ impl DemoHost {
             }
             "toggle_theme" => {
                 self.state.dark = !self.state.dark;
-                self.app.theme = if self.state.dark {
+                let theme = if self.state.dark {
                     ThemeTokens::dark()
                 } else {
                     ThemeTokens::light()
                 };
+                self.app.set_theme(theme);
                 self.state.status = if self.state.dark { "Dark theme" } else { "Light theme" };
                 self.backdrop_valid = false;
             }
@@ -238,11 +239,20 @@ impl DemoHost {
                 color: hud_color,
             });
 
+            let is_full = !self.backdrop_valid || rec.remounted;
             backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
-            backend.begin_overlay();
+            if is_full {
+                backend.begin_frame();
+                backend.submit_backdrop_styled(&DisplayList::new(), w, h, FontStyle::Sans);
+            } else {
+                backend.begin_overlay();
+            }
             backend.submit_overlay_styled(&combined_dl, w, h, FontStyle::Sans);
             self.last_cpu_ms = t0.elapsed().as_secs_f32() * 1000.0;
-            if self.backdrop_valid && !rec.remounted {
+            if is_full {
+                backend.present();
+                self.backdrop_valid = true;
+            } else {
                 let mut damage = vec![hud_rect];
                 if let Some(d) = self.app.last_damage_rect() {
                     let pad = 6.0;
@@ -254,11 +264,6 @@ impl DemoHost {
                     ));
                 }
                 backend.present_overlay_partial(&damage);
-            } else {
-                backend.begin_frame();
-                backend.submit_backdrop_styled(&DisplayList::new(), w, h, FontStyle::Sans);
-                backend.present();
-                self.backdrop_valid = true;
             }
             self.last_frame_ms = t0.elapsed().as_secs_f32() * 1000.0;
 
