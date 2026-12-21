@@ -36,7 +36,9 @@ use astra_widgets::{View, ViewNode, WidgetTree};
 /// Convenience re-exports for building Astra UI applications.
 pub mod prelude {
     pub use crate::{component, AstraApp};
-    pub use astra_reactive::{batch, transaction, Effect, Memo, ReactiveRuntime, Signal, State, Store};
+    pub use astra_reactive::{
+        batch, transaction, untracked, Effect, Memo, ReactiveRuntime, Signal, State, Store,
+    };
     pub use astra_style_layout::{
         Alignment, Color, Constraints, FontWeight, Length, Style, StyleSheet, ThemeTokens,
     };
