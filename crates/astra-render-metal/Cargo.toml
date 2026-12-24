@@ -14,6 +14,7 @@ metal = "0.31"
 objc = "0.2"
 
 [dev-dependencies]
+astra-text = { path = "../../submodules/astra-text" }
 raw-window-handle = "0.6"
 winit = "0.30"
 

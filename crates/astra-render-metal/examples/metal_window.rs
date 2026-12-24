@@ -9,8 +9,12 @@
 #[cfg(target_os = "macos")]
 fn main() {
     use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
-    use astra_render_metal::{encode_display_list_quads, MetalBackend, MetalSurface, QuadPipeline};
-    use metal::{MTLClearColor, MTLPixelFormat};
+    use astra_render_metal::{
+        encode_display_list_quads, encode_text_draw, push_metal_glyph_quad, upload_atlas_r8,
+        MetalBackend, MetalSurface, MetalTextVertex, QuadPipeline, TextPipeline,
+    };
+    use astra_text::{FontStyle, TextEngine};
+    use metal::{MTLClearColor, MTLPixelFormat, Texture};
     use objc::runtime::{Object, YES};
     use objc::{msg_send, sel, sel_impl};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -54,6 +58,9 @@ fn main() {
         backend: Option<MetalBackend>,
         surface: Option<MetalSurface>,
         quads: Option<QuadPipeline>,
+        text_pipe: Option<TextPipeline>,
+        atlas_tex: Option<Texture>,
+        text_engine: TextEngine,
         logical_size: (f32, f32),
         scale: f64,
         cursor: (f32, f32),
@@ -117,13 +124,51 @@ fn main() {
             dl
         }
 
-        fn render(&self) {
-            let (Some(backend), Some(surface), Some(quads)) =
-                (&self.backend, &self.surface, &self.quads)
-            else {
+        fn render(&mut self) {
+            let (Some(backend), Some(surface), Some(quads), Some(text_pipe), Some(atlas_tex)) = (
+                &self.backend,
+                &self.surface,
+                &self.quads,
+                &self.text_pipe,
+                &self.atlas_tex,
+            ) else {
                 return;
             };
             let dl = self.build_demo_scene(self.logical_size.0, self.logical_size.1);
+            let vp = self.logical_size;
+            let scale = self.scale as f32;
+            let fg = rgba(0.95, 0.97, 1.0, 1.0);
+            let muted = rgba(0.62, 0.68, 0.78, 1.0);
+            let pct = (self.progress * 100.0).round() as i32;
+
+            let mut text_verts: Vec<MetalTextVertex> = Vec::new();
+            let mut label = |text: &str, x: f32, y: f32, size: f32, style: FontStyle, color: ColorRgba| {
+                let shaped = self.text_engine.shape_line_cached(text, style, size, scale);
+                for g in &shaped.glyphs {
+                    let r = &g.region;
+                    let rect = Rect::new(
+                        x + g.x,
+                        y + g.y,
+                        r.width as f32 / scale,
+                        r.height as f32 / scale,
+                    );
+                    push_metal_glyph_quad(&mut text_verts, rect, (r.u0, r.v0, r.u1, r.v1), vp, color);
+                }
+            };
+            label("Astra Render Metal (Zero wgpu)", 48.0, 48.0, 22.0, FontStyle::SansBold, fg);
+            label("-10%", 64.0, 128.0, 14.0, FontStyle::SansMedium, fg);
+            label("+10%", 182.0, 128.0, 14.0, FontStyle::SansBold, fg);
+            label("Reset", 312.0, 128.0, 14.0, FontStyle::SansMedium, fg);
+            label("Notifications", 104.0, 184.0, 14.0, FontStyle::Sans, fg);
+            label("Compact spacing", 80.0, 226.0, 14.0, FontStyle::Sans, fg);
+            label(&format!("Progress: {pct}%"), 48.0, 250.0, 13.0, FontStyle::Sans, muted);
+
+            if self.text_engine.atlas().is_dirty() {
+                let atlas = self.text_engine.atlas();
+                upload_atlas_r8(atlas_tex, u64::from(atlas.width()), u64::from(atlas.height()), atlas.pixels());
+                self.text_engine.atlas_mut().clear_dirty();
+            }
+
             let clear = MTLClearColor::new(
                 f64::from(srgb_to_linear(0.067)),
                 f64::from(srgb_to_linear(0.075)),
@@ -131,8 +176,6 @@ fn main() {
                 1.0,
             );
             let drawable = surface.drawable_size();
-            let scale = self.scale as f32;
-            let vp = self.logical_size;
             surface.present_clear(backend.command_queue(), clear, |encoder| {
                 let _ = encode_display_list_quads(
                     backend.device(),
@@ -143,6 +186,7 @@ fn main() {
                     scale,
                     (u64::from(drawable.0), u64::from(drawable.1)),
                 );
+                encode_text_draw(backend.device(), encoder, text_pipe, atlas_tex, &text_verts);
             });
         }
 
@@ -168,6 +212,14 @@ fn main() {
                 MetalSurface::new(backend.device(), phys.width, phys.height, MTLPixelFormat::BGRA8Unorm_sRGB);
             let quads = QuadPipeline::new(backend.device(), MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL quad pipeline");
+            let text_pipe = TextPipeline::new(backend.device(), MTLPixelFormat::BGRA8Unorm_sRGB)
+                .expect("compile MSL text pipeline");
+            let atlas = self.text_engine.atlas();
+            let atlas_tex = TextPipeline::create_atlas_texture(
+                backend.device(),
+                u64::from(atlas.width()),
+                u64::from(atlas.height()),
+            );
 
             let handle = window.window_handle().expect("window handle");
             if let RawWindowHandle::AppKit(appkit) = handle.as_raw() {
@@ -186,6 +238,8 @@ fn main() {
             self.backend = Some(backend);
             self.surface = Some(surface);
             self.quads = Some(quads);
+            self.text_pipe = Some(text_pipe);
+            self.atlas_tex = Some(atlas_tex);
             event_loop.set_control_flow(ControlFlow::Wait);
             self.render();
         }
@@ -261,6 +315,9 @@ fn main() {
         backend: None,
         surface: None,
         quads: None,
+        text_pipe: None,
+        atlas_tex: None,
+        text_engine: TextEngine::new(),
         logical_size: (620.0, 420.0),
         scale: 2.0,
         cursor: (0.0, 0.0),
