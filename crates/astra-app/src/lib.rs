@@ -109,8 +109,8 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         backend.begin_overlay();
         backend.swap_text_engine(&mut self.astra.text_engine);
         backend.submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
-        backend.swap_text_engine(&mut self.astra.text_engine);
         backend.present_full_backdrop();
+        backend.swap_text_engine(&mut self.astra.text_engine);
     }
 }
 
