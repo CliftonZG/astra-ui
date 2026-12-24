@@ -23,6 +23,25 @@ use astra_devtools::{
 };
 use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_render::DisplayList;
+use std::time::Duration;
+
+/// Absolute ceiling on sub-steps for the bounded time drivers, guarding against a
+/// zero or sub-nanosecond `step` so a driver can never spin unbounded (`max` is the
+/// primary bound; this only backstops pathological inputs).
+const MAX_ADVANCE_STEPS: u64 = 100_000;
+
+/// Zero-work frame profile used when an unmounted scene is advanced (refresh yields
+/// nothing). Mirrors `host.refresh(..) == None`: no styles, layouts, paints, or bytes.
+const fn empty_profile() -> FrameProfile {
+    FrameProfile {
+        frame_index: 0,
+        styles_recalculated: 0,
+        layouts_recomputed: 0,
+        nodes_repainted: 0,
+        nodes_reused: 0,
+        gpu_bytes: 0,
+    }
+}
 
 /// Lets external tools (see `astra_devtools::DevtoolsServer`) inspect and drive a [`TestScene`].
 ///
@@ -218,6 +237,143 @@ impl TestScene {
             }
         }
         passes
+    }
+
+    /// Advance caller-held animation/time by exactly `dt`, run `world` once, then re-render.
+    ///
+    /// The scene owns no clock: `world` is the caller's step hook. It receives `dt` and
+    /// ticks the caller's own `Animatable`s / `AnimationClock` / `TimerScheduler`,
+    /// returning `true` while anything is still animating. The harness feeds the exact
+    /// `Duration` (no internal `f32` conversion, no wall-clock read) and re-renders via
+    /// `host.refresh`, so the returned [`SceneSnapshot`] reflects the new values.
+    ///
+    /// ```
+    /// use astra::prelude::*;
+    /// use astra::testing::TestScene;
+    /// use astra::animation::{Animatable, SpringSpec};
+    /// use std::time::Duration;
+    ///
+    /// let mut scene = TestScene::new(Constraints { max_width: 240., max_height: 80. });
+    /// let mut offset = Animatable::new(40.0_f32);
+    /// offset.animate_to(0.0, SpringSpec::SNAPPY);
+    /// let frame = scene.advance(Duration::from_nanos(16_666_667), |dt| offset.tick(dt.as_secs_f32()));
+    /// assert_eq!(frame.constraints.max_width, 240.);
+    /// ```
+    pub fn advance(
+        &mut self,
+        dt: Duration,
+        mut world: impl FnMut(Duration) -> bool,
+    ) -> SceneSnapshot {
+        world(dt);
+        self.refresh_after_world()
+    }
+
+    /// Re-evaluate reactive bindings, then re-render at the current constraints.
+    ///
+    /// Shared by the `advance*` drivers so a caller-bound animated value (a signal patched
+    /// inside `world`) reaches layout/paint, while an idle `world` that changes nothing
+    /// yields a zero-work frame (`nodes_repainted == 0 && layouts_recomputed == 0`).
+    fn refresh_after_world(&mut self) -> SceneSnapshot {
+        self.host.sync_reactive_bindings();
+        let profile = self
+            .host
+            .refresh(self.constraints)
+            .unwrap_or_else(empty_profile);
+        self.capture(profile)
+    }
+
+    /// Repeatedly advance by fixed `step` until `world` reports idle or `max` is reached.
+    ///
+    /// Returns `true` iff `world` returned `false` (settled) within the cap, `false` if the
+    /// cap (`max` of accumulated time, or the internal iteration ceiling) was hit first. A
+    /// never settling `world` therefore cannot hang the test. A zero `step` is misuse and
+    /// returns `false` immediately rather than looping (no panic in a test hot path).
+    ///
+    /// ```
+    /// use astra::prelude::*;
+    /// use astra::testing::TestScene;
+    /// use astra::animation::{Animatable, SpringSpec};
+    /// use std::time::Duration;
+    ///
+    /// let mut scene = TestScene::new(Constraints { max_width: 240., max_height: 80. });
+    /// let mut offset = Animatable::new(40.0_f32);
+    /// offset.animate_to(0.0, SpringSpec::SNAPPY);
+    /// let settled = scene.advance_until_idle(
+    ///     Duration::from_nanos(16_666_667),
+    ///     Duration::from_secs(2),
+    ///     |dt| offset.tick(dt.as_secs_f32()),
+    /// );
+    /// assert!(settled);
+    /// ```
+    pub fn advance_until_idle(
+        &mut self,
+        step: Duration,
+        max: Duration,
+        mut world: impl FnMut(Duration) -> bool,
+    ) -> bool {
+        if step.is_zero() {
+            return false;
+        }
+        let mut elapsed = Duration::ZERO;
+        let mut iterations = 0u64;
+        while elapsed < max && iterations < MAX_ADVANCE_STEPS {
+            let still_running = world(step);
+            let _ = self.refresh_after_world();
+            elapsed = elapsed.saturating_add(step);
+            iterations += 1;
+            if !still_running {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Advance by fixed `step` until `predicate` holds on the fresh frame or `max` is reached.
+    ///
+    /// The predicate is evaluated on the [`SceneSnapshot`] captured after each step's
+    /// re-render. Returns `true` iff the predicate held within the cap; `false` if the cap
+    /// (`max` or the internal iteration ceiling) was hit first, so it never hangs. A zero
+    /// `step` returns `false` immediately.
+    ///
+    /// ```
+    /// use astra::prelude::*;
+    /// use astra::testing::TestScene;
+    /// use astra::animation::{Animatable, SpringSpec};
+    /// use std::time::Duration;
+    ///
+    /// let mut scene = TestScene::new(Constraints { max_width: 240., max_height: 80. });
+    /// let mut offset = Animatable::new(40.0_f32);
+    /// offset.animate_to(0.0, SpringSpec::SNAPPY);
+    /// let reached = scene.advance_until(
+    ///     Duration::from_nanos(16_666_667),
+    ///     Duration::from_secs(2),
+    ///     |frame| frame.profile.nodes_repainted == 0,
+    ///     |dt| offset.tick(dt.as_secs_f32()),
+    /// );
+    /// assert!(reached);
+    /// ```
+    pub fn advance_until(
+        &mut self,
+        step: Duration,
+        max: Duration,
+        mut predicate: impl FnMut(&SceneSnapshot) -> bool,
+        mut world: impl FnMut(Duration) -> bool,
+    ) -> bool {
+        if step.is_zero() {
+            return false;
+        }
+        let mut elapsed = Duration::ZERO;
+        let mut iterations = 0u64;
+        while elapsed < max && iterations < MAX_ADVANCE_STEPS {
+            world(step);
+            let snapshot = self.refresh_after_world();
+            elapsed = elapsed.saturating_add(step);
+            iterations += 1;
+            if predicate(&snapshot) {
+                return true;
+            }
+        }
+        false
     }
 
     fn capture(&self, profile: FrameProfile) -> SceneSnapshot {

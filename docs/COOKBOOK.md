@@ -344,3 +344,46 @@ declaring one of them also makes a custom container keyboard- and assistive-tech
 Decorative roles (`Group`, `Text`, `List`) stay non-focusable. `.disabled(true)` and
 `.enabled(false)` are equivalent; add `.selected(true)` for toggle/checked controls to surface
 `SemanticsState.checked`.
+
+## 14. Test an Animation Deterministically
+
+You own the `Animatable`; the scene feeds it a fixed `dt` and re-renders. Each step is the
+exact `Duration` you pass (no wall-clock read), so runs are byte-for-byte reproducible, and a
+hard cap means a running animation can never hang the test.
+
+```rust
+use astra::prelude::*;
+use astra::testing::TestScene;
+use astra::animation::{Animatable, SpringSpec};
+use std::time::Duration;
+
+let mut scene = TestScene::new(Constraints { max_width: 240., max_height: 80. });
+scene.render(text("0").size(120., 40.));
+
+let mut offset = Animatable::new(40.0_f32);
+offset.animate_to(0.0, SpringSpec::SNAPPY);
+
+// Fixed 1/60 s steps, hard 2 s cap: the loop stops the moment the world reports idle.
+let settled = scene.advance_until_idle(
+    Duration::from_nanos(16_666_667),
+    Duration::from_secs(2),
+    |dt| offset.tick(dt.as_secs_f32()),
+);
+assert!(settled);                    // reached its target within the cap
+assert!(offset.get().abs() < 0.01);  // rests at 0
+
+// Once idle, stepping again does zero layout/paint work (zero idle CPU).
+let frame = scene.advance(
+    Duration::from_nanos(16_666_667),
+    |dt| offset.tick(dt.as_secs_f32()),
+);
+assert_eq!(frame.profile.nodes_repainted, 0);
+assert_eq!(frame.profile.layouts_recomputed, 0);
+```
+
+The `world` closure returns `true` while anything still animates and `false` when idle; OR the
+`is_running()` flags when you drive several animatables. The step is caller-chosen and fixed
+within a run: ~1/60 s suits springs, while a blinking caret or a slow timer can take much larger
+steps so a few iterations cover seconds of virtual time. Use
+`advance_until(step, max, predicate, world)` when you want to stop on a frame condition (for
+example `frame.profile.nodes_repainted == 0`) rather than on idleness.
