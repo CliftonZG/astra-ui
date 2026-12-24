@@ -31,6 +31,11 @@ use astra_embedded::{
 };
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 
+pub mod raster;
+#[cfg(feature = "text")]
+mod text;
+pub use raster::RgbaCanvas;
+
 /// Adapter driving any [`DisplayDriver`] from Astra's retained [`DisplayList`].
 pub struct SoftwareDisplayBackend;
 

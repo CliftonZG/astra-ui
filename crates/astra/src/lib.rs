@@ -32,6 +32,7 @@ pub(crate) use layout::{scroll_geometry, scroll_runtime};
 pub use paint::{overlays, painter};
 pub(crate) use paint::shadow;
 pub use runtime::{events, hit_test, host, reactive_bind, resources};
+pub mod recording;
 pub mod testing;
 pub use text::{text_input, text_layout};
 pub use ui_widgets::{rich_widgets, ui};

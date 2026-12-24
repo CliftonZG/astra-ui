@@ -8,3 +8,9 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 astra-render = { path = "../../submodules/astra-render" }
 astra-embedded = { path = "../../submodules/astra-embedded" }
+astra-text = { path = "../../submodules/astra-text", optional = true }
+
+[features]
+default = []
+# CPU glyph blitting for `RgbaCanvas` (pulls in system font loading).
+text = ["dep:astra-text"]
