@@ -1,3 +1,4 @@
+use astra::text_input::TextInputEvent;
 use astra::prelude::*;
 use astra::testing::TestScene;
 

@@ -12,17 +12,18 @@
 //! assert_eq!(FontStyle::Sans, FontStyle::Sans);
 //! ```
 
-pub mod atlas;
-pub mod bidi;
-pub mod bidi_caret;
-mod cache;
-#[cfg(test)]
-mod recycle_tests;
-mod font_loader;
-pub mod icons;
-mod icons_extra;
-pub mod paragraph;
-pub mod shaper;
+pub mod atlas_sys;
+pub mod bidi_sys;
+pub mod icon_sys;
+pub mod shaping;
+
+pub use atlas_sys::atlas;
+pub(crate) use atlas_sys::cache;
+pub use bidi_sys::{bidi, bidi_caret};
+pub use icon_sys::icons;
+pub(crate) use icon_sys::icons_extra;
+pub(crate) use shaping::font_loader;
+pub use shaping::{paragraph, shaper};
 
 pub use atlas::{AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
 pub use bidi::{

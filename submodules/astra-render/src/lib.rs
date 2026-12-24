@@ -26,17 +26,16 @@
 //! assert_eq!(backend.frames_presented, 1);
 //! ```
 
-pub mod backend;
-pub mod damage;
-pub mod display_list;
-pub mod effects;
-pub mod interaction;
-pub mod resources;
-mod scale;
-pub use scale::PixelScale;
-pub mod transform;
-pub mod tree;
-mod tree_lifecycle;
+pub mod core;
+pub mod fx;
+pub mod tree_sys;
+
+pub use core::{backend, display_list, transform};
+pub use core::scale::PixelScale;
+pub use fx::{effects, interaction};
+pub use tree_sys::{damage, resources, tree};
+#[allow(unused_imports)]
+pub(crate) use tree_sys::tree_lifecycle;
 
 pub use backend::{HeadlessBackend, RenderBackend};
 pub use damage::{DamageRegion, FramePlan, LayerId};

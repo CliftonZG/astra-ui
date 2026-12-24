@@ -3,9 +3,10 @@
 //! Run with:
 //! `cargo run -p astra --example settings_panel`
 
+use astra::animation::{Animatable, AnimationClock, SpringSpec};
 use astra::devtools::{FrameBudget, RefreshTarget};
 use astra::prelude::*;
-use astra::render::ColorRgba;
+use astra::render::{BackdropMaterial, ColorRgba, EffectPolicy, EffectQuality};
 
 #[component]
 fn settings_view(quality_label: &str, blur_radius: f32) -> impl View {

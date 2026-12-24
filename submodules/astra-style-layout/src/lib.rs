@@ -19,15 +19,12 @@
 //! assert_eq!(sheet.rules.len(), 1);
 //! ```
 
-pub mod bidi_layout;
-mod flex_layout;
-pub mod layout;
-mod layout_node;
-mod layout_updates;
-pub mod material3;
-pub mod responsive_grid;
-pub mod style;
-pub mod tokens;
+pub mod layout_sys;
+pub mod style_sys;
+
+pub use layout_sys::{bidi_layout, layout, responsive_grid};
+pub(crate) use layout_sys::{flex_layout, layout_node};
+pub use style_sys::{material3, style, tokens};
 
 pub use bidi_layout::{mirror_rect_x, LogicalEdges};
 pub use layout::{
