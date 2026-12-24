@@ -387,3 +387,58 @@ within a run: ~1/60 s suits springs, while a blinking caret or a slow timer can 
 steps so a few iterations cover seconds of virtual time. Use
 `advance_until(step, max, predicate, world)` when you want to stop on a frame condition (for
 example `frame.profile.nodes_repainted == 0`) rather than on idleness.
+
+## Preview a view across themes and locales
+
+`PreviewMatrix` renders one view-producing closure across a typed matrix of environments
+(theme, locale, viewport size) and hands back one `SceneSnapshot` per cell. Each cell renders
+on its own fresh host, so a cell is a clean function of `(view, env)`: no edit buffers, focus,
+or scroll state leak between cells. The same matrix doubles as a developer preview and as a
+regression harness through cross-cell assertions.
+
+`cartesian` expands row-major (themes, then locales, then sizes), so the cell order is fixed and
+testable. RTL comes entirely from the locale chain: an `ar-SA` cell mirrors layout because the
+existing i18n machinery flips direction, not because the matrix reimplements it.
+
+```rust
+use astra::prelude::*;
+use astra::resources::{tr, SharedCatalog};
+use astra::testing::{PreviewCellsExt, PreviewMatrix, ThemeVariant};
+use astra::platform::{Locale, StringCatalog};
+
+// A small catalog with the same key resolved in English and Arabic.
+let en = Locale::parse("en").unwrap();
+let ar = Locale::parse("ar").unwrap();
+let mut strings = StringCatalog::new(en.clone());
+strings.insert(en, "nav.title", "Inbox");
+strings.insert(ar, "nav.title", "البريد الوارد");
+let catalog = SharedCatalog::new(strings);
+
+// 2 themes x 2 locales x 1 size = 4 cells, in row-major order.
+let cells = PreviewMatrix::cartesian(
+    &[ThemeVariant::Dark, ThemeVariant::Light],
+    &[Locale::parse("en-US").unwrap(), Locale::parse("ar-SA").unwrap()],
+    &[(360.0, 120.0)],
+)
+.with_catalog(catalog)
+.render(|| tr("nav.title", "Fallback").size(200., 28.));
+
+assert_eq!(cells.len(), 4);
+
+// Every English cell shows the localized title; a cross-cell check names the
+// offending cell's `env.label()` (for example `dark/en-US/360x120`) if it fails.
+let english: Vec<_> = cells
+    .iter()
+    .filter(|c| c.env.locales.first().map(|l| l.language.as_str()) == Some("en"))
+    .cloned()
+    .collect();
+english.assert_label_in_every_cell("Inbox");
+
+// No text run overflows its viewport in any of the four cells.
+cells.assert_no_text_clipped();
+```
+
+`PreviewEnv` also builds single cells directly: `PreviewEnv::dark().locale("ar").size(360., 120.)`
+for an explicit list, or `.rtl()` / `.ltr()` to force direction regardless of locale. Reach for
+`assert_every(what, check)` as the general escape hatch (focus order, element counts) when the
+built-in label and clip probes are not enough.
