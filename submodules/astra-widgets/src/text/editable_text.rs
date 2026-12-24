@@ -1,7 +1,10 @@
 //! Universal editable UTF-8 text buffer with selection, word/line navigation, IME preedit,
 //! and bounded undo/redo history. Suitable for forms, chat composers, notes, and code editors.
 
-use crate::unicode_text::{is_combining_or_extender, script_class, ScriptClass};
+use crate::unicode_text::{
+    adjust_next_regional_indicator, adjust_prev_regional_indicator, is_combining_or_extender,
+    script_class, ScriptClass,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -398,6 +401,10 @@ impl EditableTextState {
         if p == 0 {
             return 0;
         }
+        let ri = adjust_prev_regional_indicator(&self.text, p);
+        if ri != p {
+            return ri;
+        }
         loop {
             let Some((idx, ch)) = self.text[..p].char_indices().next_back() else {
                 return 0;
@@ -430,6 +437,10 @@ impl EditableTextState {
         let Some(first) = self.text[p..].chars().next() else {
             return len;
         };
+        let ri_end = adjust_next_regional_indicator(&self.text, p, p + first.len_utf8());
+        if ri_end != p + first.len_utf8() {
+            return ri_end;
+        }
         p += first.len_utf8();
         // Treat CRLF (`\r\n`) as a single atomic line break.
         if first == '\r' && p < len && self.text.as_bytes()[p] == b'\n' {

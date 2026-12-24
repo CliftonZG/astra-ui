@@ -192,3 +192,28 @@ fn emoji_skin_tone_and_keycap_step_and_delete_atomically() {
     skin.backspace();
     assert_eq!(skin.text, "xy", "backspace must remove emoji + skin tone modifier");
 }
+
+#[test]
+fn regional_indicator_flag_pair_steps_and_deletes_atomically() {
+    let mut state = EditableTextState::new("a🇸🇬b");
+    state.move_doc_start(false);
+    state.move_right(false);
+    assert_eq!(state.cursor, 1);
+    state.move_right(false);
+    assert_eq!(
+        state.cursor,
+        state.text.len() - 1,
+        "must jump over full SG flag pair as one grapheme"
+    );
+    state.backspace();
+    assert_eq!(state.text, "ab", "backspace must remove entire flag pair");
+
+    let mut two_flags = EditableTextState::new("🇸🇬🇯🇵");
+    two_flags.move_doc_start(false);
+    two_flags.move_right(false);
+    assert_eq!(
+        two_flags.cursor,
+        "🇸🇬".len(),
+        "must stop between two adjacent flag pairs, not merge all 4 indicators"
+    );
+}

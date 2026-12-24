@@ -50,3 +50,62 @@ pub(crate) fn is_combining_or_extender(ch: char) -> bool {
         | 0x1F3FB..=0x1F3FF // Emoji skin-tone modifiers
     )
 }
+
+/// Returns `true` for Regional Indicator symbols (`U+1F1E6..=U+1F1FF`) used in flag emoji pairs.
+pub(crate) fn is_regional_indicator(ch: char) -> bool {
+    matches!(ch as u32, 0x1F1E6..=0x1F1FF)
+}
+
+/// Steps back across the second symbol of a Regional Indicator flag pair when `text[..pos]`
+/// ends with an even number of consecutive Regional Indicators.
+pub(crate) fn adjust_prev_regional_indicator(text: &str, pos: usize) -> usize {
+    let mut ri_count = 0usize;
+    let mut scan = pos;
+    while let Some((idx, ch)) = text[..scan].char_indices().next_back() {
+        if is_regional_indicator(ch) {
+            ri_count += 1;
+            scan = idx;
+        } else {
+            break;
+        }
+    }
+    if ri_count >= 2 && ri_count.is_multiple_of(2) {
+        text[..pos]
+            .char_indices()
+            .rev()
+            .nth(1)
+            .map_or(0, |(idx, _)| idx)
+    } else {
+        pos
+    }
+}
+
+/// Advances past the second symbol of a Regional Indicator flag pair starting at `pos`.
+pub(crate) fn adjust_next_regional_indicator(text: &str, pos: usize, after_first: usize) -> usize {
+    let Some(first) = text[pos..].chars().next() else {
+        return after_first;
+    };
+    if !is_regional_indicator(first) {
+        return after_first;
+    }
+    let Some(second) = text[after_first..].chars().next() else {
+        return after_first;
+    };
+    if is_regional_indicator(second) {
+        // Only pair if an even number of RIs precede `pos` (per UAX #29 GB12/GB13).
+        let mut preceding = 0usize;
+        let mut scan = pos;
+        while let Some((idx, ch)) = text[..scan].char_indices().next_back() {
+            if is_regional_indicator(ch) {
+                preceding += 1;
+                scan = idx;
+            } else {
+                break;
+            }
+        }
+        if preceding.is_multiple_of(2) {
+            return after_first + second.len_utf8();
+        }
+    }
+    after_first
+}
