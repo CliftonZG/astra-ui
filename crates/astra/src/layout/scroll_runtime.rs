@@ -269,9 +269,18 @@ impl AstraApp {
                     handled: true,
                 }
             }
-            AccessibilityAction::Increment
-            | AccessibilityAction::Decrement
-            | AccessibilityAction::Dismiss => EventOutcome::default(),
+            AccessibilityAction::Increment | AccessibilityAction::Decrement => {
+                if node.kind == "SplitDivider" {
+                    if let Some(outcome) = self.split_divider_accessibility(
+                        node_id,
+                        matches!(action, AccessibilityAction::Increment),
+                    ) {
+                        return outcome;
+                    }
+                }
+                EventOutcome::default()
+            }
+            AccessibilityAction::Dismiss => EventOutcome::default(),
         }
     }
 

@@ -81,6 +81,14 @@ impl AstraApp {
     pub fn dispatch_event(&mut self, event: UiEvent) -> EventOutcome {
         match event {
             UiEvent::PointerMove { x, y } => {
+                if self.dragging_split_id.is_some() {
+                    let (changed, action) = self.drag_split(x, y);
+                    return EventOutcome {
+                        action,
+                        needs_redraw: changed,
+                        handled: true,
+                    };
+                }
                 if let Some(drag_id) = self.dragging_text_id {
                     let changed = self.drag_select_text(drag_id, x);
                     return EventOutcome {
@@ -108,12 +116,20 @@ impl AstraApp {
                 }
                 let prev_focus = self.hit_targets.focused_id();
                 let action = self.pointer_click(x, y);
-                self.dragging_text_id = self
-                    .hit_targets
-                    .focused_id()
-                    .filter(|&id| self.is_text_field_node(id));
+                // Capture a divider drag before any text-field selection drag.
+                self.begin_split_drag(x, y);
+                self.dragging_text_id = if self.dragging_split_id.is_some() {
+                    None
+                } else {
+                    self.hit_targets
+                        .focused_id()
+                        .filter(|&id| self.is_text_field_node(id))
+                };
                 let focus_changed = self.hit_targets.focused_id() != prev_focus;
-                let handled = action.is_some() || focus_changed || self.dragging_text_id.is_some();
+                let handled = action.is_some()
+                    || focus_changed
+                    || self.dragging_text_id.is_some()
+                    || self.dragging_split_id.is_some();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
@@ -148,11 +164,13 @@ impl AstraApp {
                 }
             }
             UiEvent::PointerUp => {
-                let was_dragging = self.dragging_text_id.take().is_some();
+                let was_text_drag = self.dragging_text_id.take().is_some();
+                let was_split_drag = self.dragging_split_id.take().is_some();
+                self.split_drag_origin = None;
                 EventOutcome {
                     action: None,
                     needs_redraw: false,
-                    handled: was_dragging,
+                    handled: was_text_drag || was_split_drag,
                 }
             }
             UiEvent::Scroll {
@@ -216,6 +234,9 @@ impl AstraApp {
         }
 
         if key.eq_ignore_ascii_case("Escape") {
+            if let Some(outcome) = self.cancel_split_drag() {
+                return outcome;
+            }
             if self.overlays.handle_escape() {
                 return EventOutcome {
                     action: None,
@@ -235,6 +256,11 @@ impl AstraApp {
         }
 
         if let Some(fid) = self.hit_targets.focused_id() {
+            if self.is_split_divider_node(fid) {
+                if let Some(outcome) = self.handle_split_divider_key(fid, key) {
+                    return outcome;
+                }
+            }
             if self.is_text_field_node(fid) {
                 if mods.primary {
                     if let Some(outcome) = self.handle_text_clipboard_key(fid, key) {
@@ -370,120 +396,12 @@ impl AstraApp {
     fn is_text_editor_node(&self, id: u64) -> bool {
         self.nodes.get(&id).is_some_and(|n| n.kind == "TextEditor")
     }
+
 }
 
 fn action_or_focus(app: &AstraApp) -> bool {
     app.hit_targets.focused_id().is_some()
 }
 
-fn map_key_to_text_event(key: &str, mods: KeyMods) -> Option<TextInputEvent> {
-    map_key_to_text_event_with_policy(key, mods, &crate::text_input::TextInputPolicy::default())
-}
-
-/// Maps a keyboard event to a [`TextInputEvent`] honoring [`crate::text_input::TextInputPolicy`]
-/// overrides and disable toggles.
-pub fn map_key_to_text_event_with_policy(
-    key: &str,
-    mods: KeyMods,
-    policy: &crate::text_input::TextInputPolicy,
-) -> Option<TextInputEvent> {
-    if mods.primary && key.eq_ignore_ascii_case("a") {
-        return Some(TextInputEvent::SelectAll);
-    }
-    if mods.primary && key.eq_ignore_ascii_case("z") && mods.shift {
-        return policy.enable_undo_redo.then_some(TextInputEvent::Redo);
-    }
-    if mods.primary && key.eq_ignore_ascii_case("z") {
-        return policy.enable_undo_redo.then_some(TextInputEvent::Undo);
-    }
-    match key {
-        "Backspace" if mods.alt && policy.alt_backspace_undo => {
-            policy.enable_undo_redo.then_some(TextInputEvent::Undo)
-        }
-        "Backspace" if mods.alt => {
-            (policy.enable_text_edit && policy.enable_delete_word)
-                .then_some(TextInputEvent::DeleteWordBackward)
-        }
-        "Backspace" => policy.enable_text_edit.then_some(TextInputEvent::Backspace),
-        "Delete" if mods.primary || mods.alt => {
-            (policy.enable_text_edit && policy.enable_delete_word)
-                .then_some(TextInputEvent::DeleteWordForward)
-        }
-        "Delete" => policy.enable_text_edit.then_some(TextInputEvent::DeleteForward),
-        "PageUp" => policy.enable_page_navigation.then_some(TextInputEvent::PageUp {
-            lines: policy.page_step_lines.max(1),
-            extend: mods.shift,
-        }),
-        "PageDown" => policy.enable_page_navigation.then_some(TextInputEvent::PageDown {
-            lines: policy.page_step_lines.max(1),
-            extend: mods.shift,
-        }),
-        "Home" if mods.primary => Some(TextInputEvent::MoveDocStart { extend: mods.shift }),
-        "End" if mods.primary => Some(TextInputEvent::MoveDocEnd { extend: mods.shift }),
-        "Home" => Some(TextInputEvent::MoveLineStart { extend: mods.shift }),
-        "End" => Some(TextInputEvent::MoveLineEnd { extend: mods.shift }),
-        "ArrowLeft" if mods.primary => Some(TextInputEvent::MoveLineStart { extend: mods.shift }),
-        "ArrowRight" if mods.primary => Some(TextInputEvent::MoveLineEnd { extend: mods.shift }),
-        "ArrowLeft" if mods.alt => {
-            policy
-                .enable_word_navigation
-                .then_some(TextInputEvent::MoveWordLeft { extend: mods.shift })
-        }
-        "ArrowRight" if mods.alt => {
-            policy
-                .enable_word_navigation
-                .then_some(TextInputEvent::MoveWordRight { extend: mods.shift })
-        }
-        "ArrowLeft" => Some(TextInputEvent::MoveLeft { extend: mods.shift }),
-        "ArrowRight" => Some(TextInputEvent::MoveRight { extend: mods.shift }),
-        "ArrowUp" if mods.primary => Some(TextInputEvent::MoveDocStart { extend: mods.shift }),
-        "ArrowDown" if mods.primary => Some(TextInputEvent::MoveDocEnd { extend: mods.shift }),
-        "ArrowUp" => Some(TextInputEvent::MoveUp { extend: mods.shift }),
-        "ArrowDown" => Some(TextInputEvent::MoveDown { extend: mods.shift }),
-        "Space" | " " => policy
-            .enable_text_edit
-            .then(|| TextInputEvent::Insert(" ".into())),
-        s if !mods.primary && s.chars().count() == 1 => policy
-            .enable_text_edit
-            .then(|| TextInputEvent::Insert(s.to_string())),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::text_input::TextInputPolicy;
-
-    #[test]
-    fn key_mapper_honors_policy_overrides_and_disables() {
-        let def = TextInputPolicy::default();
-        assert_eq!(
-            map_key_to_text_event_with_policy("Delete", KeyMods { primary: true, ..Default::default() }, &def),
-            Some(TextInputEvent::DeleteWordForward),
-        );
-        assert_eq!(
-            map_key_to_text_event_with_policy("PageDown", KeyMods { shift: true, ..Default::default() }, &def),
-            Some(TextInputEvent::PageDown { lines: 10, extend: true }),
-        );
-        assert_eq!(
-            map_key_to_text_event_with_policy("Backspace", KeyMods { alt: true, ..Default::default() }, &def),
-            Some(TextInputEvent::DeleteWordBackward),
-        );
-
-        let alt_undo = TextInputPolicy { alt_backspace_undo: true, page_step_lines: 20, ..def };
-        assert_eq!(
-            map_key_to_text_event_with_policy("Backspace", KeyMods { alt: true, ..Default::default() }, &alt_undo),
-            Some(TextInputEvent::Undo),
-        );
-        assert_eq!(
-            map_key_to_text_event_with_policy("PageUp", KeyMods::default(), &alt_undo),
-            Some(TextInputEvent::PageUp { lines: 20, extend: false }),
-        );
-
-        let disabled = TextInputPolicy::disabled();
-        assert_eq!(map_key_to_text_event_with_policy("Delete", KeyMods { primary: true, ..Default::default() }, &disabled), None);
-        assert_eq!(map_key_to_text_event_with_policy("PageDown", KeyMods::default(), &disabled), None);
-        assert_eq!(map_key_to_text_event_with_policy("z", KeyMods { primary: true, shift: true, ..Default::default() }, &disabled), None);
-    }
-}
+pub use crate::text_keymap::map_key_to_text_event_with_policy;
+use crate::text_keymap::map_key_to_text_event;

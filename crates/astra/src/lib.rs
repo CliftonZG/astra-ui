@@ -32,6 +32,7 @@ pub(crate) use layout::{scroll_geometry, scroll_runtime, split};
 pub use paint::{overlays, painter};
 pub(crate) use paint::shadow;
 pub use runtime::{events, hit_test, host, reactive_bind, resources};
+pub(crate) use runtime::text_keymap;
 pub mod recording;
 pub mod testing;
 pub use text::{text_input, text_layout};
@@ -98,6 +99,9 @@ pub struct AstraApp {
     pub overlays: OverlayStack,
     pub reactive_bindings: ReactiveBindings,
     dragging_text_id: Option<u64>,
+    pub(crate) dragging_split_id: Option<u64>,
+    /// Pointer start `(x, y)` and pre-drag ratio captured when a divider drag begins.
+    pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
     pub(crate) nodes: BTreeMap<u64, ViewNode>,
     pub(crate) last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
@@ -145,6 +149,8 @@ impl AstraApp {
             overlays: OverlayStack::new(),
             reactive_bindings: ReactiveBindings::new(),
             dragging_text_id: None,
+            dragging_split_id: None,
+            split_drag_origin: None,
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
@@ -185,6 +191,8 @@ impl AstraApp {
         self.overlays = OverlayStack::new();
         self.reactive_bindings = ReactiveBindings::new();
         self.dragging_text_id = None;
+        self.dragging_split_id = None;
+        self.split_drag_origin = None;
         self.nodes.clear();
         self.last_rects.clear();
         self.last_display_list = DisplayList::new();
@@ -413,6 +421,15 @@ impl AstraApp {
     #[must_use]
     pub fn display_list(&self) -> &DisplayList {
         &self.last_display_list
+    }
+
+    /// Whether a split-divider pointer drag is currently captured.
+    ///
+    /// Exposed for tests and tooling that verify drag-capture lifecycle (e.g. that it clears on
+    /// unmount).
+    #[must_use]
+    pub fn is_dragging_split(&self) -> bool {
+        self.dragging_split_id.is_some() || self.split_drag_origin.is_some()
     }
 }
 
