@@ -233,7 +233,7 @@ impl AstraApp {
             if node.label.as_deref() == Some(new_label.as_str()) {
                 continue;
             }
-            node.label = Some(new_label.clone());
+            node.label = Some(new_label.clone().into());
             let is_rtl = self.layout.effective_rtl(id);
             let (iw, ih) = measure_view_node_with_env(
                 node,

@@ -302,7 +302,7 @@ impl View for ScrollView {
         ViewNode {
             id,
             kind: "ScrollView".into(),
-            label: Some(spec.encode()),
+            label: Some(spec.encode().into()),
             spacing: self.spacing,
             modifiers: self.modifiers,
             children: self

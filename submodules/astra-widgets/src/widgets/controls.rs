@@ -210,7 +210,7 @@ impl View for Text {
         ViewNode {
             id: alloc_id(next_id),
             kind: "Text".into(),
-            label: Some(self.content),
+            label: Some(self.content.into()),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),
@@ -245,7 +245,7 @@ impl View for Button {
         ViewNode {
             id: alloc_id(next_id),
             kind: "Button".into(),
-            label: Some(self.label),
+            label: Some(self.label.into()),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),
@@ -262,7 +262,7 @@ impl View for TextField {
         ViewNode {
             id: alloc_id(next_id),
             kind: "TextField".into(),
-            label: Some(self.placeholder),
+            label: Some(self.placeholder.into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),
@@ -279,7 +279,7 @@ impl View for Checkbox {
         ViewNode {
             id: alloc_id(next_id),
             kind: "Checkbox".into(),
-            label: Some(format!("{}:{}", self.label, self.checked)),
+            label: Some(format!("{}:{}", self.label, self.checked).into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),
@@ -295,7 +295,7 @@ impl View for Switch {
         ViewNode {
             id: alloc_id(next_id),
             kind: "Switch".into(),
-            label: Some(self.on.to_string()),
+            label: Some(self.on.to_string().into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),
@@ -313,7 +313,7 @@ impl View for Slider {
         ViewNode {
             id: alloc_id(next_id),
             kind: "Slider".into(),
-            label: Some(format!("{:.2}", self.value.clamp(self.min, self.max))),
+            label: Some(format!("{:.2}", self.value.clamp(self.min, self.max)).into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),
@@ -329,7 +329,7 @@ impl View for ProgressBar {
         ViewNode {
             id: alloc_id(next_id),
             kind: "ProgressBar".into(),
-            label: Some(format!("{:.2}", self.progress.clamp(0.0, 1.0))),
+            label: Some(format!("{:.2}", self.progress.clamp(0.0, 1.0)).into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),

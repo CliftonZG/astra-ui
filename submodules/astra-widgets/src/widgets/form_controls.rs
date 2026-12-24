@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 fn leaf_node(next_id: &mut u64, kind: &str, label: Option<String>, modifiers: ViewModifier) -> ViewNode {
     let id = ViewId(*next_id);
     *next_id += 1;
-    ViewNode { id, kind: kind.into(), label, spacing: 0.0, modifiers, children: Vec::new() }
+    ViewNode { id, kind: kind.into(), label: label.map(Into::into), spacing: 0.0, modifiers, children: Vec::new() }
 }
 
 /// On/off toggle switch with optional label and disabled state.

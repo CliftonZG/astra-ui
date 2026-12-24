@@ -212,7 +212,7 @@ impl View for LazyRow {
         ViewNode {
             id,
             kind: "LazyRow".into(),
-            label: Some(LazyMeta::encode(&spec, &indices, self.pending_offset)),
+            label: Some(LazyMeta::encode(&spec, &indices, self.pending_offset).into()),
             spacing: self.spacing,
             modifiers: self.modifiers,
             children,

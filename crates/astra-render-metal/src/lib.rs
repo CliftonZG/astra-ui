@@ -7,6 +7,7 @@ pub mod encoders;
 pub mod pipelines;
 pub mod scissor;
 pub mod surface;
+pub mod svg;
 pub mod vector_path;
 
 pub use encoders::draw::{push_metal_quad, push_metal_quad_styled, tessellate_quads};
@@ -45,6 +46,7 @@ pub use scissor::{ClipStack, ScissorBounds};
 pub use scissor::apply_scissor;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use surface::native::MetalSurface;
+pub use svg::{parse_svg_path_d, parse_svg_paths, SvgPathElement};
 pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
 
 use astra_render::{DisplayList, RenderBackend};

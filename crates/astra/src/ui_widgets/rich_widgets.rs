@@ -111,7 +111,7 @@ impl View for ImageView {
         ViewNode {
             id,
             kind: "Image".into(),
-            label: Some(label),
+            label: Some(label.into()),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),
@@ -179,7 +179,7 @@ impl View for Grid {
         ViewNode {
             id,
             kind: "Grid".into(),
-            label: Some(self.columns.max(1).to_string()),
+            label: Some(self.columns.max(1).to_string().into()),
             spacing: self.gap.max(0.0),
             modifiers: self.modifiers,
             children,
@@ -219,10 +219,9 @@ impl View for TextEditor {
         ViewNode {
             id,
             kind: "TextEditor".into(),
-            label: Some(format!(
-                "{:.1},{:.1}|{}",
-                self.width, self.height, self.placeholder
-            )),
+            label: Some(
+                format!("{:.1},{:.1}|{}", self.width, self.height, self.placeholder).into(),
+            ),
             spacing: 0.0,
             modifiers: ViewModifier::default(),
             children: Vec::new(),

@@ -56,7 +56,7 @@ impl View for Icon {
         ViewNode {
             id,
             kind: "Icon".into(),
-            label: Some(self.name),
+            label: Some(self.name.into()),
             spacing: self.size.max(4.0),
             modifiers: ViewModifier::default(),
             children: Vec::new(),

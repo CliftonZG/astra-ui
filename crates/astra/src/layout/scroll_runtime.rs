@@ -39,7 +39,7 @@ fn collect_pending_offsets(node: &mut ViewNode, out: &mut Vec<PendingLazyOffset>
                     axis,
                     offset,
                 });
-                node.label = Some(stripped);
+                node.label = Some(stripped.into());
             }
         }
     }

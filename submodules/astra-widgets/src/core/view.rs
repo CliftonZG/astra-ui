@@ -3,6 +3,7 @@
 use crate::modifier_types::{
     CrossAlign, FlowDirection, FontWeightMode, MainJustify, TextAlignMode,
 };
+use crate::shared_string::SharedString;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -134,7 +135,7 @@ pub struct ViewModifier {
 pub struct ViewNode {
     pub id: ViewId,
     pub kind: String,
-    pub label: Option<String>,
+    pub label: Option<SharedString>,
     pub spacing: f32,
     pub modifiers: ViewModifier,
     pub children: Vec<ViewNode>,
