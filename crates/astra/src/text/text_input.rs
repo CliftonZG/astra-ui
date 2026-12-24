@@ -42,6 +42,8 @@ pub struct TextInputPolicy {
     pub enable_delete_word: bool,
     pub enable_page_navigation: bool,
     pub windows_word_right_skip_spaces: bool,
+    pub alt_backspace_undo: bool,
+    pub page_step_lines: usize,
     pub enable_undo_redo: bool,
     pub enable_ime: bool,
 }
@@ -54,6 +56,8 @@ impl Default for TextInputPolicy {
             enable_delete_word: true,
             enable_page_navigation: true,
             windows_word_right_skip_spaces: false,
+            alt_backspace_undo: false,
+            page_step_lines: 10,
             enable_undo_redo: true,
             enable_ime: true,
         }
@@ -79,6 +83,8 @@ impl TextInputPolicy {
             enable_delete_word: false,
             enable_page_navigation: false,
             windows_word_right_skip_spaces: false,
+            alt_backspace_undo: false,
+            page_step_lines: 0,
             enable_undo_redo: false,
             enable_ime: false,
         }
