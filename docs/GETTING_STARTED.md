@@ -1,72 +1,114 @@
 # Getting Started with Astra UI
 
-This 5-minute guide covers every core concept you need to build responsive, low-power UIs with Astra UI.
+A 5-minute path from an empty file to a running window. Everything here uses the
+day-to-day API from `astra::prelude::*` and `astra-app` — the same code the
+`astra-app` examples run.
 
-## 1. Hello View
+## 1. A View Is a Function
 
-Import `astra::prelude::*` and write ordinary Rust functions using `col!`, `row!`, and lowercase builders:
+Import the prelude and write ordinary Rust functions using `col!`, `row!`, `txt!`,
+and the lowercase builders (`button`, `text`, `slider`, …):
 
 ```rust
 use astra::prelude::*;
 
-#[component]
-fn hello_view(name: &str) -> impl View {
+fn hello(name: &str) -> impl View {
     col![12.0;
-        text(format!("Hello, {name}!")).font_size(24.0).font_weight("Bold"),
+        txt!("Hello, {name}!").font_size(24.0).bold(),
         row![8.0;
             button("Cancel"),
             button("Continue").style(ButtonStyle::Primary),
         ],
     ]
-    .padding(24.0)
+    .pad(24.0)
 }
+# let _ = hello("Astra");
 ```
 
-These macros expand directly to `VStack::new(...)` / `HStack::new(...)` calls — you get full `rust-analyzer` completion and straightforward compiler errors.
+`col!` / `row!` expand to `VStack::new(..)` / `HStack::new(..)`, so you get full
+`rust-analyzer` completion and ordinary compiler errors. Weights are typed
+methods, not strings: use `.bold()`, `.medium()`, or `.font_weight(FontWeightMode::Bold)`.
 
-## 2. Reactive State Without Wasted Work
+## 2. Reactive State Without Boilerplate
 
-Use `Signal<T>` for mutable state and `Memo::new_eq` to stop downstream updates when a derived value didn't actually change:
+`signal(v)` creates a `Copy` handle — no `&runtime`, no `.clone()` to move it into
+a closure. `memo(..)` derives a value and only notifies downstream when the result
+actually changes:
 
 ```rust
 use astra::prelude::*;
 
-let runtime = ReactiveRuntime::new();
-let scope = runtime.create_scope(None);
-let count = Signal::new(&runtime, 0);
-let is_even = Memo::new_eq(&runtime, scope, {
-    let count = count.clone();
-    move || count.get() % 2 == 0
-});
+let count = signal(0_i32);
+let is_even = memo(move || count.get() % 2 == 0);
 
-count.set(2); // is_even stays true -> downstream subscribers are NOT re-run
+count.set(2);
+assert!(is_even.get());   // 2 is even
+
+count.update(|n| *n += 1);
+assert!(!is_even.get());  // now 3
 ```
 
-Need to peek at a signal without subscribing? Wrap the read in `untracked(|| sig.get())`.
-
-## 3. Safe Layout & Overflow Defaults
-
-Unlike CSS (which defaults to spilling text out of boxes), Astra UI defaults to:
-
-- **`Overflow::Clip`** on container content boxes (decorations like shadows and borders remain unclipped).
-- **`TextWrap::Word`** inside bounded widths (falling back to character break for unbroken URLs/tokens).
-- **`TextOverflow::Ellipsis`** (`…`) when `max_lines` or fixed height is reached.
-
-Purists and special cases (badges, popovers, code lines) can opt out explicitly:
+Because the handle is `Copy`, the same `count` moves into as many event closures as
+you need:
 
 ```rust
 use astra::prelude::*;
+
+let count = signal(0_i32);
+let controls = row![10.0;
+    button(" - ").on_click(move || count.update(|n| *n -= 1)),
+    button(" + ").style(ButtonStyle::Primary).on_click(move || count.update(|n| *n += 1)),
+];
+# let _ = controls;
+```
+
+Peek without subscribing with `untrack(|| count.get())`, and run side effects with
+`effect(move || { /* re-runs when read signals change */ })`.
+
+## 3. Two-Way Bindings for Form Controls
+
+`switch_bind`, `checkbox_bind`, and `slider_bind` wire a control directly to a
+signal, replacing the read-plus-write pair:
+
+```rust
+use astra::prelude::*;
+
+let notifications = signal(true);
+let volume = signal(0.5_f32);
+
+let settings = col![12.0;
+    switch_bind("Notifications", notifications),
+    slider_bind(volume, 0.0, 1.0),
+];
+# let _ = settings;
+```
+
+## 4. Safe Layout & Overflow Defaults
+
+Unlike CSS (which spills content out of boxes), Astra UI defaults to:
+
+- **`Overflow::Clip`** on container content boxes (shadows and borders stay unclipped).
+- **`TextWrap::Word`** inside bounded widths (falling back to character breaks for long URLs/tokens).
+- **`TextOverflow::Ellipsis`** (`…`) when `max_lines` or a fixed height is reached.
+
+Opt out explicitly for badges, popovers, or code lines:
+
+```rust
+use astra::prelude::*;
+use astra::style_layout::{Overflow, TextOverflow, TextWrap};
 
 let badge = Style::new()
     .overflow(Overflow::Visible)
     .text_wrap(TextWrap::None)
     .text_overflow(TextOverflow::Clip);
+# let _ = badge;
 ```
 
-## 4. Physics Animations (Zero Idle CPU)
+## 5. Physics Animations (Zero Idle CPU)
 
 ```rust
 use astra::prelude::*;
+use astra::animation::{Animatable, SpringSpec};
 
 let mut panel_x = Animatable::new(0.0_f32);
 panel_x.animate_to(240.0, SpringSpec::SMOOTH);
@@ -75,14 +117,52 @@ while panel_x.is_running() {
     panel_x.tick(1.0 / 60.0);
 }
 // Once settled, stop scheduling frames — zero idle CPU wakeups.
+assert!((panel_x.get() - 240.0).abs() < 1.0);
 ```
 
-## 5. Transparency & Liquid Glass (With Full Freedom)
+## 6. Run It in a Window
 
-Declare material **intent** once with `BackdropMaterial`; users and platforms choose the **budget** (`EffectQuality`: `Opaque`, `Lightweight`, `Balanced` / Frosted, `Ultra` / Liquid Glass). Individual surfaces can override via `EffectPolicy::Force(...)` or `EffectPolicy::Cap(...)`.
+Pass a `build` closure to `run_app`. It returns a fresh `View` each frame and reads
+your signals, so the window stays in sync with state:
 
-## 6. Next Steps
+```rust,no_run
+use astra::prelude::*;
+use astra_app::{run_app, AppConfig};
 
-- Run `cargo run -p astra --example settings_panel` to see all of the above in one runnable file.
-- Browse [COOKBOOK.md](COOKBOOK.md) for copy-paste recipes.
-- Read [ARCHITECTURE.md](ARCHITECTURE.md) to understand the 7-stage incremental pipeline.
+fn main() {
+    let count = signal(0_i32);
+
+    let cfg = AppConfig::default()
+        .title("Astra UI — Counter")
+        .size(360.0, 200.0);
+
+    run_app(cfg, move || {
+        col![16.0;
+            txt!("Count: {}", count.get()).font_size(22.0).bold(),
+            row![10.0;
+                button(" - ").on_click(move || count.update(|n| *n -= 1)),
+                button(" + ").style(ButtonStyle::Primary).on_click(move || count.update(|n| *n += 1)),
+            ],
+        ]
+        .pad(24.0)
+    });
+}
+```
+
+Run any of the live examples to see the real pipeline:
+
+```sh
+cargo run -p astra-app --example quick_app
+cargo run -p astra-app --example interactive_showcase
+cargo run -p astra-app --example hello_astra
+```
+
+## 7. Next Steps
+
+- [COOKBOOK.md](COOKBOOK.md) — copy-paste recipes for wrapping, clipping, glass, lists, i18n, and testing.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — the 7-stage incremental pipeline and subsystem boundaries.
+
+> **Advanced:** `signal`/`memo`/`effect` cover almost every app. The lower-level
+> `ReactiveRuntime` + `Signal::new(&runtime, ..)` / `Memo::new_eq(&runtime, scope, ..)`
+> API exists for custom runtimes and library authors; reach for it only when you are
+> managing scopes yourself.
