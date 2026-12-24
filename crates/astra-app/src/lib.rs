@@ -369,3 +369,14 @@ pub fn run_app_with_renderer<V: View>(
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
+
+/// Compiles the workspace guides as doctests so their code blocks cannot rot.
+///
+/// `astra-app` is the only crate that can see the whole public surface the guides
+/// use (`astra::prelude::*` plus `run_app`), so the guides are attached here.
+/// `cargo test --doc -p astra-app` fails if any guide example stops compiling.
+#[doc = include_str!("../../../README.md")]
+#[doc = include_str!("../../../docs/GETTING_STARTED.md")]
+#[doc = include_str!("../../../docs/COOKBOOK.md")]
+#[cfg(doc)]
+mod _guide_doctests {}

@@ -14,12 +14,48 @@ Astra UI is designed so you only need **three concepts** to build an app:
 
 ## Quick Start
 
+Open a real GPU window:
+
 ```sh
-cargo run -p astra --example settings_panel   # Readable 60-second walkthrough
-cargo run -p astra --example counter          # Minimal reactive counter
-cargo run -p astra-ide-demo -- .              # Live Metal IDE demo (Cmd+P, Cmd+G, Cmd+S, Cmd+J)
+cargo run -p astra-app --example quick_app            # 20-line live counter window
+cargo run -p astra-app --example interactive_showcase # Buttons, switches, sliders, progress
+cargo run -p astra-app --example hello_astra          # Same, using col!/row!/txt! and *_bind helpers
+```
+
+A complete app is a `build` closure returning a `View`, passed to `run_app`:
+
+```rust,no_run
+use astra::prelude::*;
+use astra_app::{run_app, AppConfig};
+
+fn main() {
+    let count = signal(0_i32);                      // Copy handle: no &runtime, no .clone()
+    let doubled = memo(move || count.get() * 2);    // derived, recomputed only when count changes
+
+    run_app(AppConfig::default().title("Counter").size(360.0, 200.0), move || {
+        col![16.0;
+            txt!("Count: {} (doubled: {})", count.get(), doubled.get()).font_size(20.0),
+            row![10.0;
+                button(" - ").on_click(move || count.update(|n| *n -= 1)),
+                button(" + ").style(ButtonStyle::Primary).on_click(move || count.update(|n| *n += 1)),
+            ],
+        ]
+        .pad(24.0)
+    });
+}
+```
+
+### Headless and other targets
+
+```sh
+cargo run -p astra --example counter          # Headless frame-stats walkthrough (no window)
+cargo run -p astra --example settings_panel   # Headless: state, springs, Liquid Glass tiers
+cargo run -p astra-ide-demo -- .              # Native IDE demo (Cmd+P, Cmd+G, Cmd+S, Cmd+J)
 cargo run -p astra-render-software --example embedded_clock  # #![no_std] partial SPI refresh demo
 ```
+
+The `astra` crate examples render headlessly and print frame statistics — they are useful for
+understanding the pipeline, not for seeing a UI. Use the `astra-app` examples above for a window.
 
 ## Guides
 

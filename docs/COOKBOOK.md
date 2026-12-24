@@ -2,21 +2,22 @@
 
 Short copy-paste recipes for the most common tasks.
 
-## 1. Stop Downstream State Propagation (`Memo::new_eq`)
+## 1. Stop Downstream State Propagation (`memo`)
+
+`memo` only notifies subscribers when its result actually changes, so clamping or
+rounding a value won't re-run downstream work once it settles:
 
 ```rust
 use astra::prelude::*;
 
-let runtime = ReactiveRuntime::new();
-let scope = runtime.create_scope(None);
-let raw = Signal::new(&runtime, 10);
-let clamped = Memo::new_eq(&runtime, scope, {
-    let raw = raw.clone();
-    move || raw.get().clamp(0, 100)
-});
+let raw = signal(10_i32);
+let clamped = memo(move || raw.get().clamp(0, 100));
 
-raw.set(120); // clamped -> 100 (subscribers notified)
-raw.set(150); // clamped still 100 (subscribers skipped!)
+raw.set(120);
+assert_eq!(clamped.get(), 100); // subscribers notified
+
+raw.set(150);
+assert_eq!(clamped.get(), 100); // unchanged -> subscribers skipped
 ```
 
 ## 2. Wrap Paragraphs & Truncate Single Lines
@@ -72,12 +73,13 @@ if !tree.is_node_visible(100, viewport) {
 
 ```rust
 use astra::prelude::*;
+use astra::animation::{Animatable, CubicBezier, SpringSpec, TweenSpec};
 
 let mut opacity = Animatable::new(0.0_f32);
-opacity.animate_tween(1.0, TweenSpec::new(0.25, CubicBezier::FAST_OUT_SLOW_IN));
+opacity.animate_with_tween(1.0, TweenSpec::new(0.25, CubicBezier::FAST_OUT_SLOW_IN));
 
 let mut offset = Animatable::new(40.0_f32);
-offset.animate_spring(0.0, SpringSpec::SNAPPY);
+offset.animate_to(0.0, SpringSpec::SNAPPY);
 ```
 
 ## 5. Tiered Liquid Glass with Per-Surface Override
@@ -135,7 +137,8 @@ uses heuristic metrics. Native IME, screen-reader and GPU pixel tests remain sep
 With `hot-reload` and a `HotReload` guard installed, call this from the UI wake
 handler **instead of** `HotReload::apply()`. Both calls consume pending edits.
 
-```rust
+```rust,ignore
+// Requires the `hot-reload` feature: `astra = { ..., features = ["hot-reload"] }`.
 use astra::devtools::HotReload;
 
 let report = HotReload::apply_report();
@@ -157,6 +160,7 @@ reverts to compiled defaults. Rejected modules keep their last working values.
 
 ```rust
 use astra::prelude::*;
+use astra::host::DeclarativeHost;
 
 fn fields(ids: &[&str]) -> impl View {
     let mut list = vstack(8.);
@@ -190,6 +194,9 @@ source** edits still require recompilation; this does not add machine-code swapp
 
 ```rust
 use astra::prelude::*;
+use astra::host::DeclarativeHost;
+use astra::platform::{Locale, StringCatalog};
+use astra::resources::{tr, SharedCatalog};
 
 let mut catalog = StringCatalog::new(Locale::parse("en").unwrap());
 catalog.insert(Locale::parse("en").unwrap(), "mail.inbox", "Inbox");
@@ -199,10 +206,11 @@ let mut host = DeclarativeHost::default();
 host.set_catalog(SharedCatalog::new(catalog));
 host.set_locale(Locale::parse("ar").unwrap());
 
+// Add children first, then apply directional modifiers.
 let view = hstack(8.)
-    .pad_start(16.)
     .push(tr("mail.inbox", "Inbox"))
-    .push(text("fn main() {}").ltr());
+    .push(text("fn main() {}").ltr())
+    .pad_start(16.);
 host.reconcile(view, Constraints { max_width: 400., max_height: 60. });
 ```
 
@@ -217,6 +225,8 @@ to reload JSON locale files live while preserving the last valid catalog on erro
 
 ```rust
 use astra::prelude::*;
+use astra::host::DeclarativeHost;
+use astra::widgets::LazyListController;
 
 let keys: Vec<String> = (0..100_000).map(|i| format!("row-{i}")).collect();
 let mut ctrl = LazyListController::new("feed");
