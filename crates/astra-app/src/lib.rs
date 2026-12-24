@@ -49,7 +49,7 @@ pub struct FrameContext<'a> {
     pub text_engine: &'a mut TextEngine,
 }
 
-/// Strategy trait decoupling [`ManagedApp`] from any concrete GPU backend (OCP).
+/// Strategy trait decoupling the internal managed app from any concrete GPU backend (OCP).
 ///
 /// New backends (Metal, Vulkan, DX12, software) implement this trait in their own crate
 /// and plug into [`run_app_with_renderer`] without modifying `astra-app`.

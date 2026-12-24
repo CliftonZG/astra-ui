@@ -63,7 +63,7 @@ impl TimerScheduler {
         id
     }
 
-    /// Stops a timer without removing its definition (can be resumed via [`restart`]).
+    /// Stops a timer without removing its definition (can be resumed via [`Self::restart`]).
     pub fn stop(&mut self, id: TimerId) {
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.running = false;

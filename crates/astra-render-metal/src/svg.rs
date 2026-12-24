@@ -1,8 +1,9 @@
 //! Zero-dependency SVG path (`d="..."`) parser and Bézier flattener for `astra-render-metal`.
 //!
 //! Supports `M`/`m`, `L`/`l`, `H`/`h`, `V`/`v`, `Q`/`q`, `C`/`c`, `Z`/`z` commands with
-//! adaptive curve subdivision into [`PathCmd`] segments ready for [`tessellate_path_fill`]
-//! and [`tessellate_path_stroke`].
+//! adaptive curve subdivision into [`PathCmd`] segments ready for
+//! [`tessellate_path_fill`](crate::vector_path::tessellate_path_fill)
+//! and [`tessellate_path_stroke`](crate::vector_path::tessellate_path_stroke).
 
 use crate::vector_path::PathCmd;
 

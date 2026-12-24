@@ -199,7 +199,9 @@ impl RenderBackend for MetalBackend {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     use astra_render::{ColorRgba, DrawCommand, Rect};
 
     #[cfg(any(target_os = "macos", target_os = "ios"))]
