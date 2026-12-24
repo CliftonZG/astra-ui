@@ -61,6 +61,13 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
             } => {
                 push_metal_quad(&mut out, rect, viewport, color, radius);
             }
+            DrawCommand::StrokeRect { rect, width, color } => {
+                let w = width.max(0.5);
+                push_metal_quad(&mut out, Rect::new(rect.x, rect.y, rect.width, w), viewport, color, 0.0);
+                push_metal_quad(&mut out, Rect::new(rect.x, rect.y + rect.height - w, rect.width, w), viewport, color, 0.0);
+                push_metal_quad(&mut out, Rect::new(rect.x, rect.y, w, rect.height), viewport, color, 0.0);
+                push_metal_quad(&mut out, Rect::new(rect.x + rect.width - w, rect.y, w, rect.height), viewport, color, 0.0);
+            }
             _ => {}
         }
     }
@@ -123,5 +130,18 @@ mod tests {
         assert!((verts[0].pos[0] - (-1.0)).abs() < 1e-5);
         assert!((verts[0].pos[1] - 1.0).abs() < 1e-5);
         assert!((verts[6].radius - 8.0).abs() < 1e-5);
+
+        let mut stroke_dl = DisplayList::new();
+        stroke_dl.push(DrawCommand::StrokeRect {
+            rect: Rect::new(10.0, 10.0, 80.0, 40.0),
+            width: 2.0,
+            color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
+        });
+        assert_eq!(tessellate_quads(&stroke_dl, (200.0, 100.0)).len(), 24);
     }
 }
