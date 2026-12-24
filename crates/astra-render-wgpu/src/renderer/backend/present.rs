@@ -164,6 +164,8 @@ impl WgpuBackend {
         self.blit_composed_to_swapchain(&mut encoder, &swap_view);
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
+        // Non-blocking reclaim of completed Metal staging buffers / command pools.
+        self.gpu.device.poll(wgpu::Maintain::Poll);
 
         let total_px = (self.layers.width as u64) * (self.layers.height as u64);
         self.frames_presented += 1;
@@ -289,6 +291,8 @@ impl WgpuBackend {
         self.blit_composed_to_swapchain(&mut encoder, &swap_view);
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
+        // Non-blocking reclaim of completed Metal staging buffers / command pools.
+        self.gpu.device.poll(wgpu::Maintain::Poll);
 
         let total_px = (self.layers.width as u64) * (self.layers.height as u64);
         self.frames_presented += 1;
