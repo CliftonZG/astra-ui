@@ -4,6 +4,8 @@ pub mod controls;
 pub mod data_viz;
 pub mod form_controls;
 pub mod ide_controls;
+pub mod pro_controls;
 pub mod rich_controls;
 pub mod table;
+pub mod tree_table;
 pub mod value_controls;

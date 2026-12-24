@@ -23,7 +23,9 @@
 
 pub mod animatable;
 pub mod easing;
+pub mod keyframes;
 pub mod motion_scheme;
+pub use keyframes::{AnimationTrack, TimingFunction};
 pub mod spring;
 pub mod transitions;
 
