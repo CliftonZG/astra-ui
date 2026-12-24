@@ -17,6 +17,8 @@ pub struct MetalQuadVertex {
     pub half_size: [f32; 2],
     /// Corner radius in the same units as `half_size`.
     pub radius: f32,
+    /// When `> 0.0`, draws an SDF rounded border ring of this thickness instead of a solid fill.
+    pub border_width: f32,
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -61,6 +63,7 @@ pub mod native {
             set_attr(2, MTLVertexFormat::Float4, 16);
             set_attr(3, MTLVertexFormat::Float2, 32);
             set_attr(4, MTLVertexFormat::Float, 40);
+            set_attr(5, MTLVertexFormat::Float, 44);
 
             let layout = vdesc.layouts().object_at(0).expect("vertex layout 0");
             layout.set_stride(std::mem::size_of::<MetalQuadVertex>() as u64);

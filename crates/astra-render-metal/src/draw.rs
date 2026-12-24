@@ -11,6 +11,18 @@ pub fn push_metal_quad(
     color: ColorRgba,
     radius: f32,
 ) {
+    push_metal_quad_styled(out, rect, viewport, color, radius, 0.0);
+}
+
+/// Appends 6 vertices (2 triangles) for a filled (`border_width == 0.0`) or stroked SDF rounded quad.
+pub fn push_metal_quad_styled(
+    out: &mut Vec<MetalQuadVertex>,
+    rect: Rect,
+    viewport: (f32, f32),
+    color: ColorRgba,
+    radius: f32,
+    border_width: f32,
+) {
     let vw = viewport.0.max(1.0);
     let vh = viewport.1.max(1.0);
     let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
@@ -33,6 +45,7 @@ pub fn push_metal_quad(
         color: rgba,
         half_size,
         radius,
+        border_width,
     };
 
     out.extend_from_slice(&[
@@ -90,7 +103,72 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
     use crate::pipeline::{native::QuadPipeline, MetalQuadVertex};
-    use metal::{Device, MTLPrimitiveType, MTLResourceOptions, RenderCommandEncoderRef};
+    use metal::{Buffer, Device, MTLPrimitiveType, MTLResourceOptions, RenderCommandEncoderRef};
+
+    const RING_SLOTS: usize = 3;
+    const ALIGN: usize = 256;
+
+    /// Triple-buffered shared Metal vertex ring eliminating per-frame `MTLBuffer` allocations.
+    pub struct MetalBufferRing {
+        slots: [Option<Buffer>; RING_SLOTS],
+        capacities: [usize; RING_SLOTS],
+        frame: usize,
+        offset: usize,
+    }
+
+    impl Default for MetalBufferRing {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl MetalBufferRing {
+        /// Creates an empty lazy ring (no GPU allocation until first upload).
+        #[must_use]
+        pub fn new() -> Self {
+            Self {
+                slots: [None, None, None],
+                capacities: [0; RING_SLOTS],
+                frame: 0,
+                offset: 0,
+            }
+        }
+
+        /// Advances to the next ring slot and resets the write cursor to byte 0.
+        pub fn begin_frame(&mut self) {
+            self.frame = (self.frame + 1) % RING_SLOTS;
+            self.offset = 0;
+        }
+
+        /// Copies `data` into the active ring slot and returns `(buffer, byte_offset)`.
+        pub fn upload<T>(&mut self, device: &Device, data: &[T]) -> (&Buffer, u64) {
+            let byte_len = std::mem::size_of_val(data);
+            let aligned_offset = (self.offset + ALIGN - 1) & !(ALIGN - 1);
+            let needed = aligned_offset + byte_len;
+
+            if self.slots[self.frame].is_none() || self.capacities[self.frame] < needed {
+                let new_cap = needed.max(64 * 1024).next_power_of_two();
+                let buf = device.new_buffer(new_cap as u64, MTLResourceOptions::StorageModeShared);
+                self.slots[self.frame] = Some(buf);
+                self.capacities[self.frame] = new_cap;
+                self.offset = byte_len;
+                let buf_ref = self.slots[self.frame].as_ref().expect("slot buffer");
+                unsafe {
+                    let dst = buf_ref.contents().cast::<u8>();
+                    std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(), dst, byte_len);
+                }
+                return (buf_ref, 0);
+            }
+
+            let buf_ref = self.slots[self.frame].as_ref().expect("slot buffer");
+            unsafe {
+                let dst = buf_ref.contents().cast::<u8>().add(aligned_offset);
+                std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(), dst, byte_len);
+            }
+            self.offset = needed;
+            (buf_ref, aligned_offset as u64)
+        }
+    }
 
     /// Uploads `vertices` into a shared Metal buffer and encodes a triangle draw call.
     pub fn encode_quad_draw(
@@ -107,6 +185,23 @@ pub mod native {
         let buffer = device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
         encoder.set_render_pipeline_state(&pipeline.state);
         encoder.set_vertex_buffer(0, Some(&buffer), 0);
+        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+    }
+
+    /// Uploads `vertices` into `ring` and encodes a triangle draw call without allocating a new buffer.
+    pub fn encode_quad_draw_ring(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipeline: &QuadPipeline,
+        ring: &mut MetalBufferRing,
+        vertices: &[MetalQuadVertex],
+    ) {
+        if vertices.is_empty() {
+            return;
+        }
+        let (buffer, offset) = ring.upload(device, vertices);
+        encoder.set_render_pipeline_state(&pipeline.state);
+        encoder.set_vertex_buffer(0, Some(buffer), offset);
         encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
     }
 }

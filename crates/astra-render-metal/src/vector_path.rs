@@ -30,6 +30,7 @@ pub fn tessellate_path_fill(
         color: rgba,
         half_size: [1000.0, 1000.0],
         radius: 0.0,
+        border_width: 0.0,
     };
 
     let mut verts = Vec::new();
@@ -80,6 +81,7 @@ pub fn tessellate_path_stroke(
         color: rgba,
         half_size: [1000.0, 1000.0],
         radius: 0.0,
+        border_width: 0.0,
     };
 
     let mut out = Vec::new();

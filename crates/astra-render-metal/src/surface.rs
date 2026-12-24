@@ -69,6 +69,9 @@ pub mod native {
 
         /// Acquires the next drawable, encodes a clear pass, presents it, and commits.
         ///
+        /// Runs inside an Objective-C `autoreleasepool` so Metal drawables, encoders, and
+        /// command buffers are released promptly instead of accumulating inside `winit`.
+        ///
         /// Returns `false` if no drawable is currently available.
         pub fn present_clear(
             &self,
@@ -76,23 +79,25 @@ pub mod native {
             clear: MTLClearColor,
             draw: impl FnOnce(&metal::RenderCommandEncoderRef),
         ) -> bool {
-            let Some(drawable) = self.layer.next_drawable() else {
-                return false;
-            };
-            let pass = RenderPassDescriptor::new();
-            let attachment = pass.color_attachments().object_at(0).expect("attachment 0");
-            attachment.set_texture(Some(drawable.texture()));
-            attachment.set_load_action(MTLLoadAction::Clear);
-            attachment.set_store_action(MTLStoreAction::Store);
-            attachment.set_clear_color(clear);
+            objc::rc::autoreleasepool(|| {
+                let Some(drawable) = self.layer.next_drawable() else {
+                    return false;
+                };
+                let pass = RenderPassDescriptor::new();
+                let attachment = pass.color_attachments().object_at(0).expect("attachment 0");
+                attachment.set_texture(Some(drawable.texture()));
+                attachment.set_load_action(MTLLoadAction::Clear);
+                attachment.set_store_action(MTLStoreAction::Store);
+                attachment.set_clear_color(clear);
 
-            let cmd = queue.new_command_buffer();
-            let encoder = cmd.new_render_command_encoder(pass);
-            draw(encoder);
-            encoder.end_encoding();
-            cmd.present_drawable(drawable);
-            cmd.commit();
-            true
+                let cmd = queue.new_command_buffer();
+                let encoder = cmd.new_render_command_encoder(pass);
+                draw(encoder);
+                encoder.end_encoding();
+                cmd.present_drawable(drawable);
+                cmd.commit();
+                true
+            })
         }
     }
 

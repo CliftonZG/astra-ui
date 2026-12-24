@@ -7,6 +7,7 @@ struct QuadVertex {
     float4 color [[attribute(2)]];
     float2 half_size [[attribute(3)]];
     float radius [[attribute(4)]];
+    float border_width [[attribute(5)]];
 };
 
 struct Varying {
@@ -15,6 +16,7 @@ struct Varying {
     float4 color;
     float2 half_size;
     float radius;
+    float border_width;
 };
 
 vertex Varying vs_quad(QuadVertex v [[stage_in]]) {
@@ -24,6 +26,7 @@ vertex Varying vs_quad(QuadVertex v [[stage_in]]) {
     out.color = v.color;
     out.half_size = v.half_size;
     out.radius = v.radius;
+    out.border_width = v.border_width;
     return out;
 }
 
@@ -32,6 +35,10 @@ fragment float4 fs_quad(Varying in [[stage_in]]) {
     float r = min(in.radius, min(in.half_size.x, in.half_size.y));
     float2 q = abs(p) - in.half_size + r;
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    float alpha = 1.0 - smoothstep(-0.75, 0.75, dist);
-    return float4(in.color.rgb, in.color.a * alpha);
+    float outer = 1.0 - smoothstep(-0.75, 0.75, dist);
+    if (in.border_width > 0.0) {
+        float inner = 1.0 - smoothstep(-0.75, 0.75, dist + in.border_width);
+        return float4(in.color.rgb, in.color.a * max(outer - inner, 0.0));
+    }
+    return float4(in.color.rgb, in.color.a * outer);
 }

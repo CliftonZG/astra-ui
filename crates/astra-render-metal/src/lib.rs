@@ -13,21 +13,28 @@ pub mod text_draw;
 pub mod text_pipeline;
 pub mod vector_path;
 pub use draw::{push_metal_quad, tessellate_quads};
-pub use frame_encoder::{build_scissored_quad_batches, ScissoredQuadBatch};
+pub use frame_encoder::{
+    build_scissored_quad_batches, color_to_linear, srgb_to_linear, ScissoredQuadBatch,
+};
 pub use gradient_pipeline::MetalGradientVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use gradient_pipeline::native::GradientPipeline;
 pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use frame_encoder::native::encode_display_list_quads;
+pub use frame_encoder::native::{
+    encode_display_list_quads, encode_display_list_quads_ring, QuadFrameParams,
+};
 pub use scissor::{ClipStack, ScissorBounds};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use scissor::apply_scissor;
-pub use text_draw::push_metal_glyph_quad;
+pub use text_draw::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use draw::native::encode_quad_draw;
+pub use draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use text_draw::native::{encode_text_draw, upload_atlas_r8};
+pub use text_draw::native::{
+    encode_display_list_text, encode_display_list_text_ring, encode_text_draw,
+    encode_text_draw_ring, upload_atlas_r8, TextFrameParams,
+};
 pub use pipeline::MetalQuadVertex;
 pub use text_pipeline::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]

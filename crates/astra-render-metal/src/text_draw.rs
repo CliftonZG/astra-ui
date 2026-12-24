@@ -1,7 +1,28 @@
 //! Direct Metal glyph-atlas upload and text draw encoding.
 
+use crate::frame_encoder::color_to_linear;
+use crate::scissor::{ClipStack, ScissorBounds};
 use crate::text_pipeline::MetalTextVertex;
-use astra_render::{ColorRgba, Rect};
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
+use astra_text::{FontStyle, TextEngine, VectorIcon};
+
+/// Batched text/icon vertex slice paired with an active scissor state.
+#[derive(Debug, Clone)]
+pub struct ScissoredTextBatch {
+    pub vertices: Vec<MetalTextVertex>,
+    pub scissor: ScissorBounds,
+}
+
+fn map_text_style(style: TextWeightStyle) -> FontStyle {
+    match style {
+        TextWeightStyle::Sans => FontStyle::Sans,
+        TextWeightStyle::SansMedium => FontStyle::SansMedium,
+        TextWeightStyle::SansBold => FontStyle::SansBold,
+        TextWeightStyle::Mono => FontStyle::Mono,
+        TextWeightStyle::MonoBold => FontStyle::MonoBold,
+        TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
+    }
+}
 
 /// Appends 6 vertices (2 triangles) for a single glyph quad in clip-space NDC.
 pub fn push_metal_glyph_quad(
@@ -38,9 +59,125 @@ pub fn push_metal_glyph_quad(
     ]);
 }
 
+/// Shapes and batches all `TextRun`, `StyledTextRun`, `AlignedTextRun`, and `Icon` commands in `list`.
+pub fn build_scissored_text_batches(
+    list: &DisplayList,
+    text_engine: &mut TextEngine,
+    default_style: FontStyle,
+    viewport: (f32, f32),
+    scale_factor: f32,
+    drawable_size: (u64, u64),
+) -> Vec<ScissoredTextBatch> {
+    let dpi = scale_factor.max(1.0);
+    let mut clips = ClipStack::new();
+    let mut opacity_stack = vec![1.0_f32];
+    let mut batches: Vec<ScissoredTextBatch> = Vec::new();
+    let mut current: Vec<MetalTextVertex> = Vec::new();
+
+    let flush = |clips: &ClipStack, current: &mut Vec<MetalTextVertex>, batches: &mut Vec<ScissoredTextBatch>| {
+        if current.is_empty() {
+            return;
+        }
+        if let Some(scissor) = clips.active_scissor(dpi, drawable_size.0, drawable_size.1) {
+            batches.push(ScissoredTextBatch {
+                vertices: std::mem::take(current),
+                scissor,
+            });
+        } else {
+            current.clear();
+        }
+    };
+
+    for cmd in &list.commands {
+        let opacity = *opacity_stack.last().unwrap_or(&1.0);
+        match cmd {
+            DrawCommand::PushLayer { opacity: layer_op, .. } => {
+                opacity_stack.push((opacity * layer_op).clamp(0.0, 1.0));
+            }
+            DrawCommand::PopLayer => {
+                if opacity_stack.len() > 1 {
+                    opacity_stack.pop();
+                }
+            }
+            DrawCommand::PushClip { rect } => {
+                flush(&clips, &mut current, &mut batches);
+                clips.push(*rect);
+            }
+            DrawCommand::PopClip => {
+                flush(&clips, &mut current, &mut batches);
+                clips.pop();
+            }
+            DrawCommand::TextRun { origin, text, font_size, color } => {
+                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+                    continue;
+                }
+                let c = color_to_linear(*color, opacity);
+                let shaped = text_engine.shape_line_cached(text, default_style, *font_size, dpi);
+                for g in &shaped.glyphs {
+                    let r = &g.region;
+                    let rect = Rect::new(origin.0 + g.x, origin.1 + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
+                    push_metal_glyph_quad(&mut current, rect, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                }
+            }
+            DrawCommand::StyledTextRun { origin, text, font_size, style, color } => {
+                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+                    continue;
+                }
+                let c = color_to_linear(*color, opacity);
+                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                for g in &shaped.glyphs {
+                    let r = &g.region;
+                    let rect = Rect::new(origin.0 + g.x, origin.1 + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
+                    push_metal_glyph_quad(&mut current, rect, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                }
+            }
+            DrawCommand::AlignedTextRun { rect, text, font_size, style, align, color } => {
+                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+                    continue;
+                }
+                let c = color_to_linear(*color, opacity);
+                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let ox = match align {
+                    TextAlign::Start => rect.x,
+                    TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
+                    TextAlign::End => rect.x + rect.width - shaped.width,
+                };
+                let oy = rect.y + (rect.height - shaped.line_height) * 0.5;
+                for g in &shaped.glyphs {
+                    let r = &g.region;
+                    let gr = Rect::new(ox + g.x, oy + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
+                    push_metal_glyph_quad(&mut current, gr, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                }
+            }
+            DrawCommand::Icon { rect, name, color } => {
+                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+                    continue;
+                }
+                if let Some(icon) = VectorIcon::from_name(name) {
+                    let size_px = rect.width.min(rect.height).max(4.0);
+                    let r = text_engine.rasterize_icon(icon, size_px, dpi);
+                    if r.width > 0 && r.height > 0 {
+                        let iw = r.width as f32 / dpi;
+                        let ih = r.height as f32 / dpi;
+                        let ir = Rect::new(rect.x + (rect.width - iw) * 0.5, rect.y + (rect.height - ih) * 0.5, iw, ih);
+                        push_metal_glyph_quad(&mut current, ir, (r.u0, r.v0, r.u1, r.v1), viewport, color_to_linear(*color, opacity));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    flush(&clips, &mut current, &mut batches);
+    batches
+}
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
+    use super::build_scissored_text_batches;
+    use crate::scissor::apply_scissor;
     use crate::text_pipeline::{native::TextPipeline, MetalTextVertex};
+    use astra_render::DisplayList;
+    use astra_text::{FontStyle, TextEngine};
     use metal::{
         Device, MTLOrigin, MTLPrimitiveType, MTLRegion, MTLResourceOptions, MTLSize,
         RenderCommandEncoderRef, Texture,
@@ -81,6 +218,105 @@ pub mod native {
         encoder.set_fragment_texture(0, Some(atlas_tex));
         encoder.set_fragment_sampler_state(0, Some(&pipeline.sampler));
         encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+    }
+
+    /// Per-frame parameters for [`encode_display_list_text`].
+    pub struct TextFrameParams<'a> {
+        pub list: &'a DisplayList,
+        pub text_engine: &'a mut TextEngine,
+        pub default_style: FontStyle,
+        pub viewport: (f32, f32),
+        pub scale_factor: f32,
+        pub drawable_size: (u64, u64),
+    }
+
+    /// Uploads `vertices` into `ring` and encodes a textured glyph draw call with zero buffer allocation.
+    pub fn encode_text_draw_ring(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipeline: &TextPipeline,
+        atlas_tex: &Texture,
+        ring: &mut crate::draw::native::MetalBufferRing,
+        vertices: &[MetalTextVertex],
+    ) {
+        if vertices.is_empty() {
+            return;
+        }
+        let (buffer, offset) = ring.upload(device, vertices);
+        encoder.set_render_pipeline_state(&pipeline.state);
+        encoder.set_vertex_buffer(0, Some(buffer), offset);
+        encoder.set_fragment_texture(0, Some(atlas_tex));
+        encoder.set_fragment_sampler_state(0, Some(&pipeline.sampler));
+        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+    }
+
+    /// Shapes all text/icon commands in `frame.list`, syncs the `R8Unorm` atlas if dirty, and encodes via `ring`.
+    pub fn encode_display_list_text_ring(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipeline: &TextPipeline,
+        atlas_tex: &Texture,
+        ring: &mut crate::draw::native::MetalBufferRing,
+        frame: TextFrameParams<'_>,
+    ) -> usize {
+        let batches = build_scissored_text_batches(
+            frame.list,
+            frame.text_engine,
+            frame.default_style,
+            frame.viewport,
+            frame.scale_factor,
+            frame.drawable_size,
+        );
+        if frame.text_engine.atlas().is_dirty() {
+            let atlas = frame.text_engine.atlas();
+            upload_atlas_r8(
+                atlas_tex,
+                u64::from(atlas.width()),
+                u64::from(atlas.height()),
+                atlas.pixels(),
+            );
+            frame.text_engine.atlas_mut().clear_dirty();
+        }
+        let count = batches.len();
+        for batch in batches {
+            apply_scissor(encoder, batch.scissor);
+            encode_text_draw_ring(device, encoder, pipeline, atlas_tex, ring, &batch.vertices);
+        }
+        count
+    }
+
+    /// Shapes all text/icon commands in `frame.list`, syncs the `R8Unorm` atlas if dirty, and encodes Metal draws.
+    pub fn encode_display_list_text(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipeline: &TextPipeline,
+        atlas_tex: &Texture,
+        frame: TextFrameParams<'_>,
+    ) -> usize {
+        let batches = build_scissored_text_batches(
+            frame.list,
+            frame.text_engine,
+            frame.default_style,
+            frame.viewport,
+            frame.scale_factor,
+            frame.drawable_size,
+        );
+        if frame.text_engine.atlas().is_dirty() {
+            let atlas = frame.text_engine.atlas();
+            upload_atlas_r8(
+                atlas_tex,
+                u64::from(atlas.width()),
+                u64::from(atlas.height()),
+                atlas.pixels(),
+            );
+            frame.text_engine.atlas_mut().clear_dirty();
+        }
+        let count = batches.len();
+        for batch in batches {
+            apply_scissor(encoder, batch.scissor);
+            encode_text_draw(device, encoder, pipeline, atlas_tex, &batch.vertices);
+        }
+        count
     }
 
     #[cfg(test)]

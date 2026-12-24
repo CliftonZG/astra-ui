@@ -22,10 +22,10 @@ pub use protocol::ProtocolRegistry;
 pub use windows::{WindowEntry, WindowManager};
 
 use astra::AstraApp;
-use astra_render::{EffectQuality, Rect, RenderBackend};
+use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_render_wgpu::WgpuBackend;
 use astra_style_layout::{Constraints, StyleSheet, ThemeTokens};
-use astra_text::FontStyle;
+use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{
     clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
 };
@@ -35,6 +35,71 @@ use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
+
+/// Per-frame render payload passed to any [`AppRenderer`] strategy.
+pub struct FrameContext<'a> {
+    pub display_list: &'a DisplayList,
+    pub width: f32,
+    pub height: f32,
+    pub scale_factor: f32,
+    pub default_style: FontStyle,
+    pub text_engine: &'a mut TextEngine,
+}
+
+/// Strategy trait decoupling [`ManagedApp`] from any concrete GPU backend (OCP).
+///
+/// New backends (Metal, Vulkan, DX12, software) implement this trait in their own crate
+/// and plug into [`run_app_with_renderer`] without modifying `astra-app`.
+pub trait AppRenderer {
+    fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64);
+    fn set_effect_quality(&mut self, quality: EffectQuality);
+    fn on_resize(&mut self, width: u32, height: u32);
+    fn render_frame(&mut self, frame: FrameContext<'_>);
+}
+
+/// Factory strategy creating an [`AppRenderer`] once a native [`Window`] is ready.
+pub trait RendererFactory {
+    fn create(&mut self, window: Arc<Window>) -> Result<Box<dyn AppRenderer>, String>;
+}
+
+impl AppRenderer for WgpuBackend {
+    fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) {
+        WgpuBackend::set_clear_color(self, r, g, b, a);
+    }
+
+    fn set_effect_quality(&mut self, quality: EffectQuality) {
+        WgpuBackend::set_effect_quality(self, quality);
+    }
+
+    fn on_resize(&mut self, width: u32, height: u32) {
+        RenderBackend::on_resize(self, width, height);
+    }
+
+    fn render_frame(&mut self, frame: FrameContext<'_>) {
+        self.begin_backdrop();
+        self.begin_overlay();
+        self.swap_text_engine(frame.text_engine);
+        self.submit_backdrop_styled(
+            frame.display_list,
+            frame.width,
+            frame.height,
+            frame.default_style,
+        );
+        self.present_full_backdrop();
+        self.swap_text_engine(frame.text_engine);
+    }
+}
+
+/// Default [`RendererFactory`] producing the cross-platform [`WgpuBackend`].
+pub struct WgpuRendererFactory;
+
+impl RendererFactory for WgpuRendererFactory {
+    fn create(&mut self, window: Arc<Window>) -> Result<Box<dyn AppRenderer>, String> {
+        WgpuBackend::new(window)
+            .map(|b| Box::new(b) as Box<dyn AppRenderer>)
+            .map_err(|e| e.to_string())
+    }
+}
 
 /// Window and theme configuration for [`run_app`].
 #[derive(Debug, Clone)]
@@ -84,7 +149,8 @@ struct ManagedApp<B> {
     build: B,
     astra: AstraApp,
     window: Option<Arc<Window>>,
-    backend: Option<WgpuBackend>,
+    renderer_factory: Option<Box<dyn RendererFactory>>,
+    backend: Option<Box<dyn AppRenderer>>,
     size: (f32, f32),
     scale_factor: f64,
     cursor: (f32, f32),
@@ -123,12 +189,14 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         let _ = self.astra.mount_and_render(view, bounds);
 
         let dl = self.astra.display_list().clone();
-        backend.begin_backdrop();
-        backend.begin_overlay();
-        backend.swap_text_engine(&mut self.astra.text_engine);
-        backend.submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
-        backend.present_full_backdrop();
-        backend.swap_text_engine(&mut self.astra.text_engine);
+        backend.render_frame(FrameContext {
+            display_list: &dl,
+            width: w,
+            height: h,
+            scale_factor: self.scale_factor as f32,
+            default_style: FontStyle::Sans,
+            text_engine: &mut self.astra.text_engine,
+        });
     }
 }
 
@@ -147,7 +215,10 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
             phys.width as f32 / self.scale_factor as f32,
             phys.height as f32 / self.scale_factor as f32,
         );
-        let backend = WgpuBackend::new(Arc::clone(&window)).expect("create wgpu backend");
+        let mut factory = self.renderer_factory.take().expect("renderer factory");
+        let backend = factory
+            .create(Arc::clone(&window))
+            .expect("create app renderer");
         self.window = Some(window);
         self.backend = Some(backend);
         event_loop.set_control_flow(ControlFlow::Wait);
@@ -252,15 +323,25 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
     }
 }
 
-/// Launches a native GPU window running the real [`AstraApp`] pipeline.
+/// Launches a native GPU window running the real [`AstraApp`] pipeline using the default `wgpu` backend.
 pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
-    run_app_with_plugins(config, PluginRegistry::new(), build);
+    run_app_with_renderer(config, PluginRegistry::new(), Box::new(WgpuRendererFactory), build);
 }
 
-/// Launches a native GPU window with registered [`AstraPlugin`] lifecycle hooks.
+/// Launches a native GPU window with registered [`AstraPlugin`] lifecycle hooks using the default `wgpu` backend.
 pub fn run_app_with_plugins<V: View>(
     config: AppConfig,
     plugins: PluginRegistry,
+    build: impl FnMut() -> V + 'static,
+) {
+    run_app_with_renderer(config, plugins, Box::new(WgpuRendererFactory), build);
+}
+
+/// Launches a native GPU window with a caller-supplied [`RendererFactory`] strategy (OCP).
+pub fn run_app_with_renderer<V: View>(
+    config: AppConfig,
+    plugins: PluginRegistry,
+    renderer_factory: Box<dyn RendererFactory>,
     build: impl FnMut() -> V + 'static,
 ) {
     let theme = if config.dark_mode {
@@ -274,6 +355,7 @@ pub fn run_app_with_plugins<V: View>(
         build,
         astra: AstraApp::new(theme, StyleSheet::default()),
         window: None,
+        renderer_factory: Some(renderer_factory),
         backend: None,
         size: (720.0, 480.0),
         scale_factor: 2.0,
