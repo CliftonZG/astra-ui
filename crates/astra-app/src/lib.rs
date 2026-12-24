@@ -5,9 +5,11 @@
 //! real text shaping, real widget painting, real hit-testing, and `on_click(|| ...)` closures.
 
 pub mod capabilities;
+pub mod menu;
 pub mod plugin;
 pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
+pub use menu::{MenuItem, TrayConfig};
 pub use plugin::{AstraPlugin, PluginRegistry};
 pub use windows::{WindowEntry, WindowManager};
 
