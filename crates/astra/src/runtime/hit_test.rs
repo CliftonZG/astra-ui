@@ -242,7 +242,13 @@ fn collect_targets(
         || node.modifiers.cursor.is_some()
         || matches!(
             node.kind.as_str(),
-            "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
+            "Button"
+                | "Switch"
+                | "Checkbox"
+                | "Slider"
+                | "TextField"
+                | "TextEditor"
+                | "SplitDivider"
         );
     if interactive || scrollable {
         if let Some(rect) = rect_for(node.id.0).and_then(|rect| match clip {
@@ -263,7 +269,13 @@ fn collect_targets(
                     cursor: node.modifiers.cursor.clone(),
                     focusable: matches!(
                         node.kind.as_str(),
-                        "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
+                        "Button"
+                            | "Switch"
+                            | "Checkbox"
+                            | "Slider"
+                            | "TextField"
+                            | "TextEditor"
+                            | "SplitDivider"
                     ),
                     scrollable,
                 });

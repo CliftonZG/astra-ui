@@ -399,6 +399,9 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
 /// Resolves the accessibility semantics label for a node against `env`.
 #[must_use]
 pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &ResourceEnv) -> String {
+    if node.kind == "SplitDivider" {
+        return "Split divider".to_owned();
+    }
     let resolved = resolve_node_label(node, env);
     if node.modifiers.resource_key.is_none() {
         return resolved;

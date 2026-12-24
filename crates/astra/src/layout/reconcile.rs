@@ -174,7 +174,7 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
                 .unwrap_or(1);
             LayoutNode::grid(node.id.0, columns, node.spacing)
         }
-        "ZStack" | "Container" | "Box" => LayoutNode::stack(node.id.0),
+        "ZStack" | "Container" | "Box" | "SplitPane" => LayoutNode::stack(node.id.0),
         _ => LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1),
     };
     apply_layout_modifiers(node, layout)
@@ -187,6 +187,25 @@ pub(crate) fn collect_nodes<'a>(node: &'a ViewNode, out: &mut BTreeMap<u64, &'a 
     }
 }
 
+/// Builds dynamic semantics state for a node, reflecting the split ratio on a `"SplitDivider"`.
+pub(crate) fn semantics_state_for(
+    node: &ViewNode,
+    previous: astra_platform::SemanticsState,
+) -> astra_platform::SemanticsState {
+    let mut state = previous;
+    if node.kind == "SplitDivider" {
+        if let Some(ratio) = node
+            .label
+            .as_deref()
+            .and_then(|l| l.split(':').nth(2))
+            .and_then(|r| r.parse::<f32>().ok())
+        {
+            state.value = Some(format!("{ratio:.4}"));
+        }
+    }
+    state
+}
+
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
     match kind {
         "Text" => SemanticsRole::Text,
@@ -196,6 +215,7 @@ pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
         "Switch" => SemanticsRole::Switch,
         "Slider" => SemanticsRole::Slider,
         "LazyColumn" | "LazyRow" => SemanticsRole::List,
+        "SplitDivider" => SemanticsRole::Splitter,
         _ => SemanticsRole::Group,
     }
 }

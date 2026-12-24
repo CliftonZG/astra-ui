@@ -63,6 +63,56 @@ pub struct PaintContext<'a> {
     pub is_rtl: bool,
 }
 
+/// Draws the visible split divider centered inside the (wider) handle `rect`.
+///
+/// The label is `"H"` for a horizontal split (vertical divider line) or `"V"` for a vertical
+/// split (horizontal divider line). A thickness above 1px draws a thin filled strip.
+fn paint_split_divider(rect: Rect, label: &str, color: ColorRgba, dl: &mut DisplayList) {
+    let mut fields = label.split(':');
+    let axis = fields.next().unwrap_or(label);
+    let thickness = fields
+        .next()
+        .and_then(|t| t.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .max(0.0);
+    let horizontal_split = axis != "V";
+    if horizontal_split {
+        let cx = rect.x + rect.width * 0.5;
+        if thickness <= 1.0 {
+            dl.push(DrawCommand::Hairline {
+                x0: cx,
+                y0: rect.y,
+                x1: cx,
+                y1: rect.y + rect.height,
+                color,
+            });
+        } else {
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(cx - thickness * 0.5, rect.y, thickness, rect.height),
+                radius: 0.0,
+                color,
+            });
+        }
+    } else {
+        let cy = rect.y + rect.height * 0.5;
+        if thickness <= 1.0 {
+            dl.push(DrawCommand::Hairline {
+                x0: rect.x,
+                y0: cy,
+                x1: rect.x + rect.width,
+                y1: cy,
+                color,
+            });
+        } else {
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(rect.x, cy - thickness * 0.5, rect.width, thickness),
+                radius: 0.0,
+                color,
+            });
+        }
+    }
+}
+
 /// Lowers a single [`ViewNode`] into real backend-agnostic [`DrawCommand`]s inside `rect`.
 #[must_use]
 pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> DisplayList {
@@ -141,6 +191,7 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 color: text_col,
             });
         }
+        "SplitDivider" => paint_split_divider(rect, label, text_col, &mut dl),
         "Icon" => dl.push(DrawCommand::Icon {
             rect,
             name: label.to_owned(),

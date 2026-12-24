@@ -32,7 +32,7 @@ pub use pseudoclass::{resolve_style_token, PseudoClass, StyleRule};
 pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
 pub use shared_string::SharedString;
 pub use core::identity;
-pub use layout::{chrome, extent_cache, layout_widgets, lazy_controller, list_detail, navigation, virtual_list};
+pub use layout::{chrome, extent_cache, layout_widgets, lazy_controller, list_detail, navigation, split_pane, virtual_list};
 pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
 pub use layout::list_detail::{ListDetail, ListDetailLayout};
 pub use overlay::{overlay_layout, overlays};
@@ -70,7 +70,11 @@ pub use form_controls::{
 pub use ide_controls::{ScrollState, ScrollThumbMetrics, TextInputState, TreeNode, TreeViewState};
 pub use layout_widgets::{
     Accordion, AccordionSection, LazyGridState, LazyListState, NavigationDrawer, NavigationRail,
-    Scaffold, SplitOrientation, SplitPane, TabItem, TabRow,
+    Scaffold, TabItem, TabRow,
+};
+pub use split_pane::{
+    hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView,
+    SplitSpec,
 };
 pub use modifiers::{ModifiedView, ViewExt};
 pub use modifier_types::{

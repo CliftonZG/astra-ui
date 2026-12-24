@@ -34,6 +34,8 @@ impl AstraApp {
             self.hit_targets = crate::HitTestTree::new();
             self.extent_caches.clear();
             self.dragging_text_id = None;
+            self.dragging_split_id = None;
+            self.split_drag_origin = None;
             self.reactive_bindings.clear();
         }
         let root_rtl = self.resource_env.is_rtl();
@@ -93,7 +95,7 @@ impl AstraApp {
             id: node.id.0,
             role: semantics_role_for(&node.kind),
             label: resolve_semantics_label(node, &self.resource_env),
-            state: SemanticsState::default(),
+            state: crate::reconcile::semantics_state_for(node, SemanticsState::default()),
             children: node.children.iter().map(|c| c.id.0).collect(),
         });
 

@@ -251,3 +251,43 @@ call `host.sync_lazy_controller(&mut ctrl)` before the next rebuild; use
 `ctrl.handle_key(...)` for keyboard navigation and
 `host.dispatch_accessibility_action(id, AccessibilityAction::ScrollToIndex(i))`
 for assistive-technology scrolling.
+
+## 12. Resizable Split Pane
+
+```rust
+use astra::prelude::*;
+use astra::testing::TestScene;
+use astra::widgets::{hsplit, DividerStyle};
+
+// Persist the latest ratio however you like; here a signal captures each change.
+let mut scene = TestScene::new(Constraints { max_width: 960., max_height: 600. });
+
+// Children first, configuration chained after.
+let snap = scene.render(
+    hsplit(
+        col![8.0; text("Files"), text("src/main.rs")],
+        col![8.0; text("Editor"), text("fn main() {}")],
+    )
+    .ratio(0.33)
+    .min_extents(160., 240.)
+    .divider(DividerStyle { thickness: 1.0, handle: 8.0 })
+    .on_resize_id("layout.split")
+    .fill_max_size(),
+);
+
+// The two panes always sum to the full width; the divider is an overlay.
+assert_eq!(snap.profile.nodes_repainted > 0, true);
+```
+
+Pass both panes to `hsplit(leading, trailing)` by value. `vsplit(top, bottom)`
+is the vertical form, and `split_pane(orientation, leading, trailing)` chooses
+the axis at runtime. `.ratio(..)` defaults to `0.5` and is clamped by `.min_extents(..)`
+at layout time; the drawn divider stays `thickness` wide while the pointer hit target
+is the larger `handle` width and consumes no layout space.
+
+Drag the divider to resize, use the arrow keys (`Home`/`End` jump to the bounds)
+when it is focused, and press `Escape` mid-drag to restore the pre-drag ratio.
+Horizontal movement mirrors under RTL. When `on_resize_id` is set, the action fires
+live on every drag-move frame whose clamped ratio changes (not only on release), so a
+persistence handler observes each distinct ratio; unchanged or clamp-pinned frames emit
+nothing and do no layout or paint work.

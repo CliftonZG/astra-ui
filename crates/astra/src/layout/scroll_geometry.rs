@@ -27,6 +27,11 @@ pub(crate) fn collect_rects(
         );
     }
 
+    if node.kind == "SplitPane" {
+        collect_split_rects(node, layout, states, offset, out, extents.as_deref_mut());
+        return;
+    }
+
     if matches!(node.kind.as_str(), "LazyColumn" | "LazyRow") {
         let state = states.get(&node.id.0).copied().unwrap_or_default();
         let spec = node.label.as_deref().and_then(ScrollSpec::decode);
@@ -80,5 +85,56 @@ pub(crate) fn collect_rects(
     let child_offset = scroll.map_or(offset, |s| (offset.0 + s.offset_x, offset.1 + s.offset_y));
     for child in &node.children {
         collect_rects(child, layout, states, child_offset, out, extents.as_deref_mut());
+    }
+}
+
+/// Overrides the three `SplitPane` children (leading pane, trailing pane, divider) with rects
+/// derived from the decoded [`SplitSpec`] instead of the default stack placement.
+///
+/// The divider child receives the oversized **handle** rect so hit-testing targets the handle,
+/// while paint still draws the thin divider centered on the same boundary. Panes sum to the full
+/// split extent; the overlay consumes no layout space.
+fn collect_split_rects(
+    node: &ViewNode,
+    layout: &LayoutTree,
+    states: &BTreeMap<u64, ScrollState2D>,
+    offset: (f32, f32),
+    out: &mut BTreeMap<u64, Rect>,
+    mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
+) {
+    let spec = node
+        .label
+        .as_deref()
+        .and_then(astra_widgets::SplitSpec::decode);
+    let parent = layout
+        .rect(node.id.0)
+        .map(|r| Rect::new(r.x - offset.0, r.y - offset.1, r.width, r.height));
+    if let (Some(spec), Some(parent)) = (spec, parent) {
+        let is_rtl = layout.effective_rtl(node.id.0);
+        let rects = crate::split::split_rects(parent, &spec, is_rtl);
+        let assigned = [rects.leading, rects.trailing, rects.handle];
+        for (child, rect) in node.children.iter().zip(assigned) {
+            // Shift the whole child subtree so the child's own rect lands on the computed split
+            // geometry. The layout tree places every stack child at the parent origin, so the
+            // delta between the assigned position and that origin offsets all descendants.
+            let placed = layout.rect(child.id.0);
+            let (dx, dy) = placed.map_or((0.0, 0.0), |p| {
+                ((p.x - offset.0) - rect.x, (p.y - offset.1) - rect.y)
+            });
+            collect_rects(
+                child,
+                layout,
+                states,
+                (offset.0 + dx, offset.1 + dy),
+                out,
+                extents.as_deref_mut(),
+            );
+            out.insert(child.id.0, rect);
+        }
+        return;
+    }
+    // Missing spec/geometry: fall back to default placement.
+    for child in &node.children {
+        collect_rects(child, layout, states, offset, out, extents.as_deref_mut());
     }
 }

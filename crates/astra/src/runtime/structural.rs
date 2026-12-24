@@ -100,6 +100,10 @@ impl AstraApp {
         if self.dragging_text_id == Some(id) {
             self.dragging_text_id = None;
         }
+        if self.dragging_split_id == Some(id) {
+            self.dragging_split_id = None;
+            self.split_drag_origin = None;
+        }
         self.hit_targets.forget(id);
     }
 }
