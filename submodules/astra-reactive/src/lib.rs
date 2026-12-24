@@ -28,6 +28,8 @@ pub mod resource;
 pub mod scheduler;
 pub mod scope;
 pub mod signal;
+pub mod store;
+pub use store::{FieldLens, Store as LensStore};
 
 pub use cx::{
     batch_updates, effect, memo, on_cleanup, provide_context, signal, untrack, use_context,

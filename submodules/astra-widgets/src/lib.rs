@@ -31,13 +31,15 @@ pub use core::{callbacks, keymap, modifier_types, modifiers, shared_string, shor
 pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
 pub use shared_string::SharedString;
 pub use core::identity;
-pub use layout::{extent_cache, layout_widgets, lazy_controller, list_detail, navigation, virtual_list};
+pub use layout::{chrome, extent_cache, layout_widgets, lazy_controller, list_detail, navigation, virtual_list};
+pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
 pub use layout::list_detail::{ListDetail, ListDetailLayout};
 pub use overlay::{overlay_layout, overlays};
 pub use scroll::{scroll_2d, scrollbar_style};
 pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_text};
 pub use rope_buffer::RopeBuffer;
-pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls, table, value_controls};
+pub use widgets::{canvas, controls, data_viz, form_controls, ide_controls, rich_controls, table, value_controls};
+pub use canvas::Canvas;
 pub use table::{TableModel, VirtualTableColumn};
 pub use value_controls::{ColorPicker, DragValue, RangeSlider};
 

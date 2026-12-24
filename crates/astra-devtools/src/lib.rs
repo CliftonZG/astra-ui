@@ -14,7 +14,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod automation;
 pub mod inspector;
+pub use automation::{
+    dispatch_automation_json, AutomationCommand, AutomationHandler, AutomationNode,
+    AutomationResponse,
+};
 #[cfg(feature = "hot-reload")]
 mod live_file;
 #[cfg(feature = "hot-reload")]

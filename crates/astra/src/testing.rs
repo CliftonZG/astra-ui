@@ -145,6 +145,23 @@ impl TestScene {
         Some(outcome)
     }
 
+    /// Deterministically refreshes layout/state until no further redraw is needed (up to `max_passes`).
+    ///
+    /// Inspired by Floem's `settle.rs` to eliminate sleep-based flakiness in headless UI tests.
+    pub fn settle(&mut self, max_passes: usize) -> usize {
+        let mut passes = 0usize;
+        while passes < max_passes {
+            let Some(profile) = self.host.refresh(self.constraints) else {
+                break;
+            };
+            passes += 1;
+            if profile.nodes_repainted == 0 && profile.layouts_recomputed == 0 {
+                break;
+            }
+        }
+        passes
+    }
+
     fn capture(&self, profile: FrameProfile) -> SceneSnapshot {
         SceneSnapshot {
             constraints: self.constraints,
