@@ -1,7 +1,7 @@
-//! Live windowed native macOS demo powered directly by `astra-render-metal` (zero `wgpu`, zero `naga`).
+//! Live interactive macOS demo powered directly by `astra-render-metal` (zero `wgpu`, zero `naga`).
 //!
 //! Attaches `MetalSurface` directly to a `winit` `NSView` and renders Astra `DisplayList` commands
-//! through `QuadPipeline` + `encode_display_list_quads`.
+//! through `QuadPipeline` + `encode_display_list_quads` with real click & slider-drag state.
 //!
 //! Run with:
 //! `cargo run --release -p astra-render-metal --example metal_window`
@@ -17,9 +17,37 @@ fn main() {
     use std::sync::Arc;
     use winit::application::ApplicationHandler;
     use winit::dpi::LogicalSize;
-    use winit::event::WindowEvent;
+    use winit::event::{ElementState, MouseButton, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
     use winit::window::{Window, WindowId};
+
+    fn srgb_to_linear(c: f32) -> f32 {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn rgba(r: f32, g: f32, b: f32, a: f32) -> ColorRgba {
+        ColorRgba {
+            r: srgb_to_linear(r),
+            g: srgb_to_linear(g),
+            b: srgb_to_linear(b),
+            a,
+        }
+    }
+
+    fn hit(rect: Rect, x: f32, y: f32) -> bool {
+        x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
+    }
+
+    const BTN_DEC: Rect = Rect { x: 48.0, y: 118.0, width: 72.0, height: 36.0 };
+    const BTN_INC: Rect = Rect { x: 132.0, y: 118.0, width: 140.0, height: 36.0 };
+    const BTN_RST: Rect = Rect { x: 284.0, y: 118.0, width: 96.0, height: 36.0 };
+    const SWITCH_RECT: Rect = Rect { x: 48.0, y: 180.0, width: 44.0, height: 24.0 };
+    const CHECK_RECT: Rect = Rect { x: 48.0, y: 224.0, width: 20.0, height: 20.0 };
+    const SLIDER_RECT: Rect = Rect { x: 48.0, y: 304.0, width: 300.0, height: 28.0 };
 
     struct MetalWindowApp {
         window: Option<Arc<Window>>,
@@ -28,17 +56,23 @@ fn main() {
         quads: Option<QuadPipeline>,
         logical_size: (f32, f32),
         scale: f64,
+        cursor: (f32, f32),
+        dragging_slider: bool,
+        switch_on: bool,
+        checked: bool,
+        progress: f32,
     }
 
     impl MetalWindowApp {
-        fn build_demo_scene(w: f32, _h: f32) -> DisplayList {
+        fn build_demo_scene(&self, w: f32, _h: f32) -> DisplayList {
             let mut dl = DisplayList::new();
-            let card = ColorRgba { r: 0.11, g: 0.13, b: 0.17, a: 1.0 };
-            let border = ColorRgba { r: 0.22, g: 0.26, b: 0.33, a: 1.0 };
-            let accent = ColorRgba { r: 0.18, g: 0.49, b: 0.96, a: 1.0 };
-            let danger = ColorRgba { r: 0.86, g: 0.24, b: 0.26, a: 1.0 };
-            let track = ColorRgba { r: 0.18, g: 0.21, b: 0.27, a: 1.0 };
-            let white = ColorRgba { r: 0.95, g: 0.97, b: 1.0, a: 1.0 };
+            let card = rgba(0.11, 0.13, 0.17, 1.0);
+            let border = rgba(0.24, 0.28, 0.35, 1.0);
+            let accent = rgba(0.18, 0.49, 0.96, 1.0);
+            let danger = rgba(0.86, 0.24, 0.26, 1.0);
+            let track = rgba(0.20, 0.23, 0.29, 1.0);
+            let off_bg = rgba(0.28, 0.31, 0.38, 1.0);
+            let white = rgba(0.95, 0.97, 1.0, 1.0);
 
             // Card container
             let card_rect = Rect::new(28.0, 28.0, (w - 56.0).max(200.0), 340.0);
@@ -52,22 +86,34 @@ fn main() {
                 color: border,
             });
 
-            // Buttons row
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 118.0, 72.0, 36.0), radius: 8.0, color: track });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(132.0, 118.0, 140.0, 36.0), radius: 8.0, color: accent });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(284.0, 118.0, 96.0, 36.0), radius: 8.0, color: danger });
+            // Buttons row (-10%, +10%, Reset)
+            dl.push(DrawCommand::RoundedRect { rect: BTN_DEC, radius: 8.0, color: track });
+            dl.push(DrawCommand::RoundedRect { rect: BTN_INC, radius: 8.0, color: accent });
+            dl.push(DrawCommand::RoundedRect { rect: BTN_RST, radius: 8.0, color: danger });
 
-            // Switch + Checkbox
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 180.0, 44.0, 24.0), radius: 12.0, color: accent });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(71.0, 183.0, 18.0, 18.0), radius: 9.0, color: white });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 224.0, 20.0, 20.0), radius: 5.0, color: accent });
+            // Switch
+            let sw_bg = if self.switch_on { accent } else { off_bg };
+            let knob_x = if self.switch_on { 71.0 } else { 51.0 };
+            dl.push(DrawCommand::RoundedRect { rect: SWITCH_RECT, radius: 12.0, color: sw_bg });
+            dl.push(DrawCommand::RoundedRect { rect: Rect::new(knob_x, 183.0, 18.0, 18.0), radius: 9.0, color: white });
 
-            // Progress bar & slider
+            // Checkbox
+            let chk_bg = if self.checked { accent } else { track };
+            dl.push(DrawCommand::RoundedRect { rect: CHECK_RECT, radius: 5.0, color: chk_bg });
+            dl.push(DrawCommand::StrokeRect { rect: CHECK_RECT, width: 1.0, color: border });
+
+            // Progress bar & draggable slider
+            let fill_w = (300.0 * self.progress.clamp(0.0, 1.0)).max(0.0);
             dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 274.0, 300.0, 8.0), radius: 4.0, color: track });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 274.0, 180.0, 8.0), radius: 4.0, color: accent });
+            if fill_w > 0.5 {
+                dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 274.0, fill_w, 8.0), radius: 4.0, color: accent });
+            }
             dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 314.0, 300.0, 6.0), radius: 3.0, color: track });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 314.0, 135.0, 6.0), radius: 3.0, color: accent });
-            dl.push(DrawCommand::RoundedRect { rect: Rect::new(174.0, 308.0, 18.0, 18.0), radius: 9.0, color: white });
+            if fill_w > 0.5 {
+                dl.push(DrawCommand::RoundedRect { rect: Rect::new(48.0, 314.0, fill_w, 6.0), radius: 3.0, color: accent });
+            }
+            let thumb_x = (48.0 + fill_w - 9.0).clamp(39.0, 339.0);
+            dl.push(DrawCommand::RoundedRect { rect: Rect::new(thumb_x, 308.0, 18.0, 18.0), radius: 9.0, color: white });
             dl
         }
 
@@ -77,8 +123,13 @@ fn main() {
             else {
                 return;
             };
-            let dl = Self::build_demo_scene(self.logical_size.0, self.logical_size.1);
-            let clear = MTLClearColor::new(0.067, 0.075, 0.094, 1.0);
+            let dl = self.build_demo_scene(self.logical_size.0, self.logical_size.1);
+            let clear = MTLClearColor::new(
+                f64::from(srgb_to_linear(0.067)),
+                f64::from(srgb_to_linear(0.075)),
+                f64::from(srgb_to_linear(0.094)),
+                1.0,
+            );
             let drawable = surface.drawable_size();
             let scale = self.scale as f32;
             let vp = self.logical_size;
@@ -93,6 +144,11 @@ fn main() {
                     (u64::from(drawable.0), u64::from(drawable.1)),
                 );
             });
+        }
+
+        fn update_slider(&mut self, x: f32) {
+            self.progress = ((x - SLIDER_RECT.x) / SLIDER_RECT.width).clamp(0.0, 1.0);
+            self.render();
         }
     }
 
@@ -113,7 +169,6 @@ fn main() {
             let quads = QuadPipeline::new(backend.device(), MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL quad pipeline");
 
-            // Attach CAMetalLayer directly to the winit NSView.
             let handle = window.window_handle().expect("window handle");
             if let RawWindowHandle::AppKit(appkit) = handle.as_raw() {
                 use metal::foreign_types::ForeignType;
@@ -138,6 +193,9 @@ fn main() {
         fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
             match event {
                 WindowEvent::CloseRequested => event_loop.exit(),
+                WindowEvent::Focused(false) => {
+                    self.dragging_slider = false;
+                }
                 WindowEvent::Resized(sz) => {
                     if let Some(ref mut surface) = self.surface {
                         surface.resize(sz.width, sz.height);
@@ -147,6 +205,49 @@ fn main() {
                         sz.height as f32 / self.scale as f32,
                     );
                     self.render();
+                }
+                WindowEvent::CursorMoved { position, .. } => {
+                    let x = position.x as f32 / self.scale as f32;
+                    let y = position.y as f32 / self.scale as f32;
+                    self.cursor = (x, y);
+                    if self.dragging_slider {
+                        self.update_slider(x);
+                    }
+                }
+                WindowEvent::MouseInput {
+                    state: ElementState::Released,
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    self.dragging_slider = false;
+                }
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    let (x, y) = self.cursor;
+                    if hit(SLIDER_RECT, x, y) {
+                        self.dragging_slider = true;
+                        self.update_slider(x);
+                    } else if hit(SWITCH_RECT, x, y) {
+                        self.switch_on = !self.switch_on;
+                        self.render();
+                    } else if hit(CHECK_RECT, x, y) {
+                        self.checked = !self.checked;
+                        self.render();
+                    } else if hit(BTN_DEC, x, y) {
+                        self.progress = (self.progress - 0.1).clamp(0.0, 1.0);
+                        self.render();
+                    } else if hit(BTN_INC, x, y) {
+                        self.progress = (self.progress + 0.1).clamp(0.0, 1.0);
+                        self.render();
+                    } else if hit(BTN_RST, x, y) {
+                        self.progress = 0.45;
+                        self.switch_on = true;
+                        self.checked = true;
+                        self.render();
+                    }
                 }
                 WindowEvent::RedrawRequested => self.render(),
                 _ => {}
@@ -162,6 +263,11 @@ fn main() {
         quads: None,
         logical_size: (620.0, 420.0),
         scale: 2.0,
+        cursor: (0.0, 0.0),
+        dragging_slider: false,
+        switch_on: true,
+        checked: true,
+        progress: 0.45,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
