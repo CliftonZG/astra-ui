@@ -185,8 +185,27 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
                 color: to_rgb(color),
             })
         }
-        DrawCommand::Shadow { .. }
-        | DrawCommand::Ripple { .. }
+        DrawCommand::Shadow { rect, blur, color, .. } => {
+            let pad = blur.max(1.0) * 0.5;
+            let expanded = Rect::new(
+                rect.x - pad,
+                rect.y - pad,
+                rect.width + pad * 2.0,
+                rect.height + pad * 2.0,
+            );
+            // Attenuate shadow color softly for CPU/embedded targets.
+            let soft = ColorRgba {
+                r: color.r * color.a * 0.5,
+                g: color.g * color.a * 0.5,
+                b: color.b * color.a * 0.5,
+                a: 1.0,
+            };
+            Some(EmbeddedOp::FillRect {
+                region: rect_to_display_region(expanded),
+                color: to_rgb(soft),
+            })
+        }
+        DrawCommand::Ripple { .. }
         | DrawCommand::Icon { .. }
         | DrawCommand::ImageBlit { .. }
         | DrawCommand::RoundedImage { .. }

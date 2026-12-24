@@ -23,7 +23,8 @@ pub use bidi_sys::{bidi, bidi_caret};
 pub use icon_sys::icons;
 pub(crate) use icon_sys::icons_extra;
 pub(crate) use shaping::font_loader;
-pub use shaping::{paragraph, shaper};
+pub use shaping::{paragraph, shaper, styled_text};
+pub use styled_text::{SpanStyle, StyledSpan, StyledText};
 
 pub use atlas::{AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
 pub use bidi::{
