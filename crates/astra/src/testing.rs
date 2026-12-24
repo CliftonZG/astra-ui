@@ -17,9 +17,67 @@ use crate::hit_test::HitTarget;
 use crate::host::DeclarativeHost;
 use crate::prelude::{Constraints, EventOutcome, UiEvent, View};
 use crate::reconcile::ReconcileStats;
-use astra_devtools::FrameProfile;
+use crate::text_input::TextInputEvent;
+use astra_devtools::{
+    AutomationCommand, AutomationHandler, AutomationNode, AutomationResponse, FrameProfile,
+};
 use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_render::DisplayList;
+
+/// Lets external tools (see `astra_devtools::DevtoolsServer`) inspect and drive a [`TestScene`].
+///
+/// The scene does not keep its `View`, so actions update retained state but the caller must
+/// re-render to see new frames. `frame_ms` is reported as `0.0` (not measured here).
+impl AutomationHandler for TestScene {
+    fn handle_command(&mut self, cmd: AutomationCommand) -> AutomationResponse {
+        match cmd {
+            AutomationCommand::QueryNodes { filter } => {
+                let focused = self.host.hit_targets.focused_id();
+                let targets = self.host.hit_targets.targets();
+                let nodes = self
+                    .host
+                    .semantics
+                    .iter()
+                    .filter(|(_, n)| filter.as_deref().is_none_or(|f| n.label.contains(f)))
+                    .map(|(id, n)| AutomationNode {
+                        id: *id,
+                        role: format!("{:?}", n.role),
+                        label: n.label.clone(),
+                        bounds: targets
+                            .iter()
+                            .find(|t| t.id == *id)
+                            .map_or([0.0; 4], |t| [t.rect.x, t.rect.y, t.rect.width, t.rect.height]),
+                        focused: focused == Some(*id),
+                    })
+                    .collect();
+                AutomationResponse::Nodes { nodes }
+            }
+            AutomationCommand::ClickLabel { label } => match self.click_label(&label) {
+                Some(_) => AutomationResponse::Ok { message: format!("clicked {label}") },
+                None => AutomationResponse::NotFound { query: label },
+            },
+            AutomationCommand::InputText { text } => {
+                let out = self.dispatch(UiEvent::Text(TextInputEvent::Insert(text)));
+                if out.handled {
+                    AutomationResponse::Ok { message: "text inserted".into() }
+                } else {
+                    AutomationResponse::Error { message: "no focused text field".into() }
+                }
+            }
+            AutomationCommand::Resize { width, height } => {
+                match self.resize(Constraints { max_width: width, max_height: height }) {
+                    Some(_) => AutomationResponse::Ok { message: format!("resized to {width}x{height}") },
+                    None => AutomationResponse::Error { message: "scene is not mounted".into() },
+                }
+            }
+            AutomationCommand::GetMetrics => AutomationResponse::Metrics {
+                node_count: self.host.semantics.iter().count(),
+                frame_ms: 0.0,
+                hit_target_count: self.host.hit_targets.targets().len(),
+            },
+        }
+    }
+}
 
 /// Detached observations from a single rendered frame; later edits cannot mutate them.
 #[derive(Debug, Clone)]

@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 
 pub mod automation;
 pub mod inspector;
+pub mod server;
+pub use server::DevtoolsServer;
 pub use automation::{
     dispatch_automation_json, AutomationCommand, AutomationHandler, AutomationNode,
     AutomationResponse,

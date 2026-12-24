@@ -1,4 +1,5 @@
 pub mod chrome;
+pub mod dock;
 pub mod pane_grid;
 pub mod extent_cache;
 pub mod layout_widgets;
