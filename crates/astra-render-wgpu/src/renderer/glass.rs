@@ -101,7 +101,9 @@ pub struct GlassPipeline {
     glass_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     offsets: [wgpu::Buffer; 7],
-    pyramid: [wgpu::TextureView; 4],
+    pyramid: Option<[wgpu::TextureView; 4]>,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
     glass_vbuf: wgpu::Buffer,
     glass_vbuf_cap: u64,
     blur_dirty: bool,
@@ -182,7 +184,6 @@ impl GlassPipeline {
             })
         };
 
-        let pyramid = create_pyramid_views(device, format, width, height);
         let glass_vbuf_cap = (256 * std::mem::size_of::<GlassVertex>()) as u64;
         let glass_vbuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("astra-glass-vbuf"),
@@ -199,7 +200,9 @@ impl GlassPipeline {
             glass_bgl,
             sampler,
             offsets: std::array::from_fn(|_| make_ubuf("astra-kawase-offset")),
-            pyramid,
+            pyramid: None,
+            format,
+            size: (width, height),
             glass_vbuf,
             glass_vbuf_cap,
             blur_dirty: true,
@@ -211,8 +214,11 @@ impl GlassPipeline {
         self.blur_dirty = true;
     }
 
-    pub fn resize(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) {
-        self.pyramid = create_pyramid_views(device, format, width, height);
+    pub fn resize(&mut self, _device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) {
+        self.format = format;
+        self.size = (width, height);
+        // Drop stale targets immediately and re-allocate only when a glass quad actually draws.
+        self.pyramid = None;
         self.blur_dirty = true;
     }
 
@@ -226,13 +232,19 @@ impl GlassPipeline {
         width: u32,
         height: u32,
     ) {
-        if !self.blur_dirty {
+        if !self.blur_dirty && self.pyramid.is_some() {
             return;
         }
         // Preserve a soft, shallow sample for the lens at half resolution.
         // Reuse the smaller targets for the deep blur instead of widening a
         // sparse kernel, which repeats high-contrast text in the backdrop.
-        let [half, quarter, eighth, sixteenth] = &self.pyramid;
+        if self.pyramid.is_none() || self.size != (width, height) {
+            self.size = (width, height);
+            self.pyramid = Some(create_pyramid_views(device, self.format, width, height));
+        }
+        let Some([half, quarter, eighth, sixteenth]) = self.pyramid.as_ref() else {
+            return;
+        };
         let passes = [
             (backdrop_view, half, 1, &self.down_pipeline),
             (half, quarter, 2, &self.down_pipeline),
@@ -287,14 +299,17 @@ impl GlassPipeline {
         }
         queue.write_buffer(&self.glass_vbuf, 0, bytes);
 
+        let Some(pyramid) = self.pyramid.as_ref() else {
+            return;
+        };
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("astra-glass-bg"),
             layout: &self.glass_bgl,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(backdrop_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.pyramid[1]) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&pyramid[1]) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.pyramid[0]) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&pyramid[0]) },
             ],
         });
 
