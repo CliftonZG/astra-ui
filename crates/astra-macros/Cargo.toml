@@ -5,5 +5,13 @@ edition = "2021"
 description = "Procedural macros (#[component]) for Astra UI declarative components."
 license = "MIT OR Apache-2.0"
 
+[features]
+hot-reload = ["dep:quote", "dep:syn", "astra-devtools/hot-reload"]
+
+[dependencies]
+quote = { version = "1", optional = true }
+syn = { version = "2", features = ["full", "parsing", "extra-traits"], optional = true }
+astra-devtools = { path = "../astra-devtools" }
+
 [lib]
 proc-macro = true

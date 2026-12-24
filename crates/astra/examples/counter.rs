@@ -1,9 +1,10 @@
 use astra::prelude::*;
+use astra_reactive::ReactiveRuntime;
 
 #[component]
 fn counter(count: i32) -> impl View {
     VStack::new(16.0)
-        .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+        .push(Text::new("My Counter").font_size(28.0).bold())
         .push(Text::new(format!("Count: {count}")).font_size(20.0))
         .push(Button::new("Increment").style(ButtonStyle::Primary))
         .padding(24.0)

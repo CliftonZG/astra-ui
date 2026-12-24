@@ -22,20 +22,15 @@
 //! assert_eq!(focus.focus_next(), Some(1));
 //! ```
 
-pub mod accessibility;
-pub mod dynamic_theme;
-pub mod gestures;
-pub mod haptics;
-pub mod i18n;
-pub mod i18n_format;
-pub mod input;
-pub mod platform;
-pub mod responsive;
-pub mod services;
-pub mod storage;
-pub mod system;
-pub mod window;
-pub mod zoom;
+pub mod core;
+pub mod i18n_sys;
+pub mod input_sys;
+pub mod os_services;
+
+pub use core::{dynamic_theme, platform, responsive, services, window};
+pub use i18n_sys::{i18n, i18n_format};
+pub use input_sys::{gestures, haptics, input, zoom};
+pub use os_services::{accessibility, storage, system};
 
 pub use accessibility::{
     AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,

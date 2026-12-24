@@ -68,6 +68,7 @@ impl AppConfig {
 #[derive(Default)]
 pub struct ActionContext {
     handlers: HashMap<String, Box<dyn FnMut()>>,
+    sliders: HashMap<String, Box<dyn FnMut(f32)>>,
 }
 
 impl ActionContext {
@@ -76,8 +77,14 @@ impl ActionContext {
         self.handlers.insert(id.into(), Box::new(handler));
     }
 
+    /// Registers a normalized value (`0.0..=1.0`) drag callback for sliders tagged with `.on_click_id(id)`.
+    pub fn on_slider(&mut self, id: impl Into<String>, handler: impl FnMut(f32) + 'static) {
+        self.sliders.insert(id.into(), Box::new(handler));
+    }
+
     fn clear(&mut self) {
         self.handlers.clear();
+        self.sliders.clear();
     }
 
     fn fire(&mut self, id: &str) -> bool {
@@ -88,11 +95,21 @@ impl ActionContext {
             false
         }
     }
+
+    fn fire_slider(&mut self, id: &str, value: f32) -> bool {
+        if let Some(cb) = self.sliders.get_mut(id) {
+            cb(value.clamp(0.0, 1.0));
+            true
+        } else {
+            false
+        }
+    }
 }
 
 struct HitTarget {
     rect: Rect,
     action_id: String,
+    is_slider: bool,
 }
 
 struct RunnerPalette {
@@ -139,6 +156,7 @@ struct ManagedApp<B> {
     scale_factor: f64,
     cursor: (f32, f32),
     hits: Vec<HitTarget>,
+    dragging_slider: Option<(String, Rect)>,
     occluded: bool,
 }
 
@@ -160,6 +178,7 @@ impl<V: View, B: FnMut(&mut ActionContext) -> V> ManagedApp<B> {
         backend.set_clear_color(pal.bg.r as f64, pal.bg.g as f64, pal.bg.b as f64, 1.0);
         backend.set_effect_quality(self.config.effect_quality);
 
+        astra_widgets::clear_click_handlers();
         self.actions.clear();
         let view = (self.build)(&mut self.actions);
         let mut next_id = 1u64;
@@ -224,10 +243,22 @@ impl<V: View, B: FnMut(&mut ActionContext) -> V> ApplicationHandler for ManagedA
                 self.render_now();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (
-                    position.x as f32 / self.scale_factor as f32,
-                    position.y as f32 / self.scale_factor as f32,
-                );
+                let x = position.x as f32 / self.scale_factor as f32;
+                let y = position.y as f32 / self.scale_factor as f32;
+                self.cursor = (x, y);
+                if let Some((id, rect)) = self.dragging_slider.clone() {
+                    let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                    if self.actions.fire_slider(&id, frac) {
+                        self.render_now();
+                    }
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.dragging_slider = None;
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -245,9 +276,15 @@ impl<V: View, B: FnMut(&mut ActionContext) -> V> ApplicationHandler for ManagedA
                             && y >= t.rect.y
                             && y <= t.rect.y + t.rect.height
                     })
-                    .map(|t| t.action_id.clone());
-                if let Some(id) = clicked {
-                    if self.actions.fire(&id) {
+                    .map(|t| (t.action_id.clone(), t.rect, t.is_slider));
+                if let Some((id, rect, is_slider)) = clicked {
+                    if is_slider {
+                        let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                        self.dragging_slider = Some((id.clone(), rect));
+                        if self.actions.fire_slider(&id, frac) {
+                            self.render_now();
+                        }
+                    } else if self.actions.fire(&id) || astra_widgets::invoke_click_handler(&id) {
                         self.render_now();
                     }
                 }
@@ -290,6 +327,13 @@ fn measure_node(node: &ViewNode) -> (f32, f32) {
             let len = node.label.as_deref().map_or(0, str::len) as f32;
             ((len * 8.2 + 28.0).max(96.0) + pad * 2.0, 36.0 + pad * 2.0)
         }
+        "Switch" | "Checkbox" => {
+            let raw = node.label.as_deref().unwrap_or("");
+            let lbl = raw.rsplit_once(':').map_or(raw, |(l, _)| l);
+            ((lbl.len() as f32 * 8.0 + 58.0).max(140.0) + pad * 2.0, 30.0 + pad * 2.0)
+        }
+        "ProgressBar" => (260.0 + pad * 2.0, 12.0 + pad * 2.0),
+        "Slider" => (260.0 + pad * 2.0, 24.0 + pad * 2.0),
         _ => (180.0 + pad * 2.0, 34.0 + pad * 2.0),
     }
 }
@@ -335,14 +379,19 @@ fn layout_and_paint(
         }
         "Button" => {
             let rect = Rect::new(x, y, w, mh);
-            let primary = matches!(
-                node.modifiers.button_style,
-                Some(astra_widgets::ButtonStyle::Primary)
-            );
-            let bg = if primary { pal.accent } else { pal.surface };
-            let fg = if primary { rgba(1.0, 1.0, 1.0, 1.0) } else { pal.fg };
-            dl.push(DrawCommand::RoundedRect { rect, radius, color: bg });
-            dl.push(DrawCommand::RoundedBorder { rect, radius, width: 1.0, color: if primary { pal.accent } else { pal.border } });
+            let style = node.modifiers.button_style.unwrap_or(astra_widgets::ButtonStyle::Secondary);
+            let (bg, border, fg) = match style {
+                astra_widgets::ButtonStyle::Primary => (pal.accent, pal.accent, rgba(1.0, 1.0, 1.0, 1.0)),
+                astra_widgets::ButtonStyle::Destructive => (rgba(0.86, 0.24, 0.26, 1.0), rgba(0.92, 0.34, 0.36, 1.0), rgba(1.0, 1.0, 1.0, 1.0)),
+                astra_widgets::ButtonStyle::Ghost => (rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0), pal.fg),
+                astra_widgets::ButtonStyle::Secondary => (pal.surface, pal.border, pal.fg),
+            };
+            if bg.a > 0.0 {
+                dl.push(DrawCommand::RoundedRect { rect, radius, color: bg });
+            }
+            if border.a > 0.0 {
+                dl.push(DrawCommand::RoundedBorder { rect, radius, width: 1.0, color: border });
+            }
             dl.push(DrawCommand::TextRun {
                 origin: (x + 14.0, y + 9.0),
                 text: node.label.as_deref().unwrap_or("").to_string(),
@@ -350,7 +399,108 @@ fn layout_and_paint(
                 color: fg,
             });
             if let Some(ref action_id) = node.modifiers.on_click {
-                hits.push(HitTarget { rect, action_id: action_id.clone() });
+                hits.push(HitTarget { rect, action_id: action_id.clone(), is_slider: false });
+            }
+        }
+        "Switch" => {
+            let raw = node.label.as_deref().unwrap_or("");
+            let (lbl, on) = raw.rsplit_once(':').map_or((raw, false), |(l, v)| (l, v == "true"));
+            let track = Rect::new(x, y + 4.0, 42.0, 22.0);
+            dl.push(DrawCommand::RoundedRect {
+                rect: track,
+                radius: 11.0,
+                color: if on { pal.accent } else { pal.surface },
+            });
+            if !on {
+                dl.push(DrawCommand::RoundedBorder { rect: track, radius: 11.0, width: 1.0, color: pal.border });
+            }
+            let thumb_x = if on { track.x + 22.0 } else { track.x + 3.0 };
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(thumb_x, track.y + 3.0, 16.0, 16.0),
+                radius: 8.0,
+                color: rgba(1.0, 1.0, 1.0, 1.0),
+            });
+            dl.push(DrawCommand::TextRun {
+                origin: (track.x + 52.0, y + 6.0),
+                text: lbl.to_string(),
+                font_size: 13.5,
+                color: pal.fg,
+            });
+            if let Some(ref action_id) = node.modifiers.on_click {
+                hits.push(HitTarget { rect: Rect::new(x, y, w, mh), action_id: action_id.clone(), is_slider: false });
+            }
+        }
+        "Checkbox" => {
+            let raw = node.label.as_deref().unwrap_or("");
+            let (lbl, checked) = raw.rsplit_once(':').map_or((raw, false), |(l, v)| (l, v == "true"));
+            let bx = Rect::new(x, y + 6.0, 18.0, 18.0);
+            dl.push(DrawCommand::RoundedRect {
+                rect: bx,
+                radius: 4.0,
+                color: if checked { pal.accent } else { pal.surface },
+            });
+            dl.push(DrawCommand::RoundedBorder {
+                rect: bx,
+                radius: 4.0,
+                width: 1.0,
+                color: if checked { pal.accent } else { pal.border },
+            });
+            if checked {
+                dl.push(DrawCommand::TextRun {
+                    origin: (bx.x + 4.0, bx.y + 1.0),
+                    text: "✓".into(),
+                    font_size: 12.5,
+                    color: rgba(1.0, 1.0, 1.0, 1.0),
+                });
+            }
+            dl.push(DrawCommand::TextRun {
+                origin: (bx.x + 28.0, y + 6.0),
+                text: lbl.to_string(),
+                font_size: 13.5,
+                color: pal.fg,
+            });
+            if let Some(ref action_id) = node.modifiers.on_click {
+                hits.push(HitTarget { rect: Rect::new(x, y, w, mh), action_id: action_id.clone(), is_slider: false });
+            }
+        }
+        "ProgressBar" => {
+            let frac = node.label.as_deref().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+            let track = Rect::new(x, y + 2.0, w, 8.0);
+            dl.push(DrawCommand::RoundedRect { rect: track, radius: 4.0, color: pal.surface });
+            if frac > 0.0 {
+                dl.push(DrawCommand::RoundedRect {
+                    rect: Rect::new(track.x, track.y, (track.width * frac).max(8.0), 8.0),
+                    radius: 4.0,
+                    color: pal.accent,
+                });
+            }
+        }
+        "Slider" => {
+            let frac = node.label.as_deref().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+            let track = Rect::new(x, y + 9.0, w, 6.0);
+            dl.push(DrawCommand::RoundedRect { rect: track, radius: 3.0, color: pal.surface });
+            let fill_w = (track.width * frac).max(0.0);
+            if fill_w > 0.0 {
+                dl.push(DrawCommand::RoundedRect {
+                    rect: Rect::new(track.x, track.y, fill_w.max(6.0), 6.0),
+                    radius: 3.0,
+                    color: pal.accent,
+                });
+            }
+            let knob_x = track.x + fill_w - 8.0;
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(knob_x.clamp(track.x, track.x + track.width - 16.0), y + 4.0, 16.0, 16.0),
+                radius: 8.0,
+                color: rgba(1.0, 1.0, 1.0, 1.0),
+            });
+            dl.push(DrawCommand::RoundedBorder {
+                rect: Rect::new(knob_x.clamp(track.x, track.x + track.width - 16.0), y + 4.0, 16.0, 16.0),
+                radius: 8.0,
+                width: 1.5,
+                color: pal.accent,
+            });
+            if let Some(ref action_id) = node.modifiers.on_click {
+                hits.push(HitTarget { rect: Rect::new(x, y, w, mh), action_id: action_id.clone(), is_slider: true });
             }
         }
         _ => {
@@ -364,7 +514,7 @@ fn layout_and_paint(
                 color: pal.fg,
             });
             if let Some(ref action_id) = node.modifiers.on_click {
-                hits.push(HitTarget { rect, action_id: action_id.clone() });
+                hits.push(HitTarget { rect, action_id: action_id.clone(), is_slider: false });
             }
         }
     }
@@ -384,6 +534,7 @@ pub fn run_app<V: View>(config: AppConfig, build: impl FnMut(&mut ActionContext)
         scale_factor: 2.0,
         cursor: (0.0, 0.0),
         hits: Vec::new(),
+        dragging_slider: None,
         occluded: false,
     };
     event_loop.run_app(&mut app).expect("run event loop");

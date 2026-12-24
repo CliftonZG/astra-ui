@@ -6,6 +6,7 @@
 mod common;
 
 use astra::prelude::*;
+use astra::text_input::TextInputEvent;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle};
 use astra_render_wgpu::WgpuBackend;
 use astra_text::FontStyle;
@@ -86,7 +87,7 @@ impl DemoHost {
         let mode_label = if self.state.dark { "Switch to Light" } else { "Switch to Dark" };
         let pct = (self.state.slider_value * 100.0).round() as u32;
         col![16.0;
-            text("Astra UI — Core Spine Demo").font_size(26.0).font_weight("Bold"),
+            text("Astra UI — Core Spine Demo").font_size(26.0).bold(),
             text(format!("Count: {}  ·  Value: {pct}%  ·  {}", self.state.count, self.state.status)).font_size(15.0),
             row![12.0;
                 button("-1").style(ButtonStyle::Secondary).on_click_id("dec"),

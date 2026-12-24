@@ -10,3 +10,9 @@ members = [
     "crates/astra-render-software",
     "crates/astra-ide-demo",
 ]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"

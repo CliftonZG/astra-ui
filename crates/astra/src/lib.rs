@@ -18,19 +18,23 @@
 //! assert!(frame.layouts_recomputed > 0);
 //! ```
 
-pub mod events;
-pub mod hit_test;
-pub mod measure;
-pub mod mount;
-pub mod overlays;
-pub mod painter;
-pub mod reactive_bind;
-pub mod reconcile;
-pub mod rich_widgets;
-pub mod scroll;
-pub mod text_input;
-pub mod text_layout;
-pub mod ui;
+#[cfg(feature = "hot-reload")]
+extern crate self as astra;
+
+pub mod layout;
+pub mod paint;
+pub mod runtime;
+pub mod text;
+pub mod ui_widgets;
+
+pub use layout::{lazy, measure, mount, reconcile, scroll};
+pub(crate) use layout::{scroll_geometry, scroll_runtime};
+pub use paint::{overlays, painter};
+pub(crate) use paint::shadow;
+pub use runtime::{events, hit_test, host, reactive_bind, resources};
+pub mod testing;
+pub use text::{text_input, text_layout};
+pub use ui_widgets::{rich_widgets, ui};
 
 pub use astra_animation as animation;
 pub use astra_devtools as devtools;
@@ -45,82 +49,20 @@ use astra_devtools::{DevToolsInspector, FrameProfile};
 use astra_platform::{SemanticsNode, SemanticsState, SemanticsTree};
 use astra_reactive::{ReactiveRuntime, ScopeId};
 use astra_render::{DisplayList, HeadlessBackend, Rect, RenderBackend, RenderTree, ResourcePool};
-use astra_style_layout::{Constraints, LayoutTree, SelectorState, StyleSheet, StyleTree, ThemeTokens};
-use astra_text::{FontStyle, TextEngine};
+use astra_style_layout::{Constraints, LayoutTree, StyleSheet, StyleTree, ThemeTokens};
+use astra_text::TextEngine;
 use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
-use measure::measure_view_node_with_engine;
+use measure::measure_view_node_with_env;
 use overlays::OverlayStack;
 use painter::{paint_view_node, PaintContext, PaintFlags};
 use reactive_bind::ReactiveBindings;
-use reconcile::{
-    build_style, collect_nodes, diff_same_topology, semantics_role_for, ReconcileStats,
-};
+use reconcile::{semantics_role_for, ReconcileStats};
+use resources::ResourceEnv;
 use std::collections::BTreeMap;
-use text_input::{apply_text_event, byte_index_at_x, TextInputEvent};
+use text_input::{apply_text_event, field_cursor_at_x, TextInputEvent};
 
-/// Convenience re-exports for building Astra UI applications.
-pub mod prelude {
-    pub use crate::events::{EventOutcome, KeyMods, MemoryClipboard, UiEvent};
-    pub use crate::hit_test::{HitTarget, HitTestTree};
-    pub use crate::overlays::{OverlayEntry, OverlayStack};
-    pub use crate::reactive_bind::ReactiveBindings;
-    pub use crate::reconcile::{NodePatch, ReconcileStats};
-    pub use crate::rich_widgets::{
-        grid, image_view, text_editor, Grid, ImageFit, ImageView, TextEditor,
-    };
-    pub use crate::scroll::{
-        lazy_column, lazy_row, scroll_view, LazyColumn, LazyRow, ScrollSpec, ScrollView,
-    };
-    pub use crate::text_input::TextInputEvent;
-    pub use crate::text_layout::WrapOptions;
-    pub use crate::ui::{
-        box_view, button, checkbox, container, divider, dot, hstack, icon, progress_bar, slider,
-        spacer, switch, text, vertical_divider, vstack, zstack, Container, Divider, Dot, Icon,
-        Spacer,
-    };
-    pub use crate::{col, component, row, AstraApp};
-    pub use astra_animation::{
-        Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, CubicBezier, Keyframe,
-        KeyframeTrack, Lerp, MotionScheme, ReducedMotionPolicy, SpringSpec, SpringState,
-        StaggerConfig, TweenSpec,
-    };
-    pub use astra_platform::{
-        format_currency, format_date, format_number, format_percent, plural_category,
-        AccessibilityAnnouncement, AccessibilityBridgePort, AdaptiveTokens, DateStyle,
-        DesignLanguage, DisplayId, DisplayInfo, DynamicColorRoles, DynamicColorSource,
-        FileDialogFilter, FileDialogOptions, FileDialogPort, GesturePhase, HapticCapabilities,
-        HapticEffect, HapticPolicy, HapticPort, HapticStep, HapticStyle, KeyValueStoragePort,
-        LayoutDirection, Locale, MemoryKeyValueStorage, MultiWindowRegistry,
-        NoopAccessibilityBridge, NoopFileDialogPort, NumberFormatOptions, PlatformKind,
-        PluralCategory, PluralForms, ResourceKey, ResponsiveBreakpoint, SafeAreaInsets,
-        SoftKeyboardPort, StringCatalog, SystemThemePort, SystemThemeSnapshot, ThemeSource,
-        ZoomAnchor, ZoomState,
-    };
-    pub use astra_reactive::{
-        batch, batch_updates, effect, memo, on_cleanup, provide_context, signal, transaction,
-        untrack, untracked, use_context, with_reactive_scope, CxMemo, CxSignal, Effect, Memo,
-        ReactiveRuntime, Resource, Signal, State, Store,
-    };
-    pub use astra_render::{
-        hairline_width, BackdropMaterial, EffectPolicy, EffectQuality, FramePlan, LayerId,
-        TextAlign, Transform2D,
-    };
-    pub use astra_style_layout::{
-        mirror_rect_x, Alignment, Color, Constraints, FontWeight, GridTemplate, Length,
-        LogicalEdges, Material3ColorScheme, MediaQuery, Overflow, ShapeMorph, ShapeScale,
-        StateLayerRole, Style, StyleSheet, TextOverflow, TextWrap, ThemeTokens, TonalPalette,
-        ViewportEnv,
-    };
-    pub use astra_widgets::{
-        Badge, BarChartModel, BarDatum, Button, ButtonStyle, Checkbox, Chip, CodeEditorMetrics,
-        DataPoint, Dialog, DropdownSelect, EditableTextState, FormFieldState, HStack, OverlayRect,
-        PieArc, PieChartModel, PieSlice, ProgressBar, RadioGroup, Scaffold, ScrollAxis,
-        ScrollPhase, ScrollState2D, ScrollThumbMetrics, ScrollbarStyle, ScrollbarVisibility,
-        SegmentedControl, Shortcut, ShortcutRegistry, Slider, SnackbarHost, SparklineModel, Switch, TabRow, Text,
-        TooltipState, VStack, ValidationState, View, ViewExt, VirtualListModel, ZStack,
-    };
-}
+pub mod prelude;
 
 /// Top-level coordinator driving Astra's incremental 7-stage frame pipeline.
 pub struct AstraApp {
@@ -128,6 +70,12 @@ pub struct AstraApp {
     pub root_scope: ScopeId,
     pub theme: ThemeTokens,
     pub stylesheet: StyleSheet,
+    /// Per-host locale chain, layout direction, and reactive string catalog.
+    pub resource_env: ResourceEnv,
+    pub(crate) last_resource_key: (u64, u64),
+    pub(crate) last_root_rtl: bool,
+    #[cfg(feature = "hot-reload")]
+    pub(crate) catalog_watchers: Vec<resources::CatalogWatcher>,
     pub widgets: WidgetTree,
     pub styles: StyleTree,
     pub layout: LayoutTree,
@@ -139,7 +87,11 @@ pub struct AstraApp {
     pub hit_targets: HitTestTree,
     pub text_engine: TextEngine,
     pub text_states: BTreeMap<u64, EditableTextState>,
+    named_fields: BTreeMap<String, u64>,
     pub scroll_states: BTreeMap<u64, ScrollState2D>,
+    pub(crate) extent_caches: BTreeMap<u64, astra_widgets::ExtentCache>,
+    retained_scrolls: BTreeMap<String, (f32, f32)>,
+    scroll_gesture: bool,
     pub shortcuts: astra_widgets::ShortcutRegistry<String>,
     pub clipboard: Box<dyn astra_platform::ClipboardPort>,
     pub overlays: OverlayStack,
@@ -159,11 +111,18 @@ impl AstraApp {
     pub fn new(theme: ThemeTokens, stylesheet: StyleSheet) -> Self {
         let runtime = ReactiveRuntime::new();
         let root_scope = runtime.create_scope(None);
+        let resource_env = ResourceEnv::default();
+        let last_root_rtl = resource_env.is_rtl();
         Self {
             runtime,
             root_scope,
             theme,
             stylesheet,
+            last_resource_key: resource_env.cache_key(),
+            last_root_rtl,
+            resource_env,
+            #[cfg(feature = "hot-reload")]
+            catalog_watchers: Vec::new(),
             widgets: WidgetTree::new(),
             styles: StyleTree::new(),
             layout: LayoutTree::new(),
@@ -175,7 +134,11 @@ impl AstraApp {
             hit_targets: HitTestTree::new(),
             text_engine: TextEngine::new(),
             text_states: BTreeMap::new(),
+            named_fields: BTreeMap::new(),
             scroll_states: BTreeMap::new(),
+            extent_caches: BTreeMap::new(),
+            retained_scrolls: BTreeMap::new(),
+            scroll_gesture: false,
             shortcuts: astra_widgets::ShortcutRegistry::new(),
             clipboard: Box::new(events::MemoryClipboard::default()),
             overlays: OverlayStack::new(),
@@ -190,81 +153,60 @@ impl AstraApp {
         }
     }
 
-    /// Mounts a declarative root [`View`], lowers it into style/layout/render/semantics trees,
-    /// and executes one frame.
-    pub fn mount_and_render(&mut self, view: impl View, constraints: Constraints) -> FrameProfile {
-        let root_id = self.widgets.mount(view);
+    /// Discard the mounted view and all transient UI state while keeping the
+    /// loaded fonts, shaping cache, and glyph atlas warm. Use this for repeated
+    /// standalone renders that do not need retained editing or scroll state.
+    pub fn reset(&mut self, theme: ThemeTokens, stylesheet: StyleSheet) {
+        let runtime = ReactiveRuntime::new();
+        self.root_scope = runtime.create_scope(None);
+        self.runtime = runtime;
+        self.theme = theme;
+        self.stylesheet = stylesheet;
+        self.widgets = WidgetTree::new();
+        self.styles = StyleTree::new();
+        self.layout = LayoutTree::new();
+        let root_rtl = self.resource_env.is_rtl();
+        self.layout.set_rtl(root_rtl);
+        self.last_root_rtl = root_rtl;
+        self.last_resource_key = self.resource_env.cache_key();
+        self.render = RenderTree::new();
+        self.resources = ResourcePool::new();
+        self.semantics = SemanticsTree::new();
+        self.devtools = DevToolsInspector::new();
+        self.backend = HeadlessBackend::default();
+        self.hit_targets = HitTestTree::new();
+        self.text_states.clear();
+        self.named_fields.clear();
+        self.scroll_states.clear();
+        self.retained_scrolls.clear();
+        self.scroll_gesture = false;
+        self.shortcuts = astra_widgets::ShortcutRegistry::new();
+        self.overlays = OverlayStack::new();
+        self.reactive_bindings = ReactiveBindings::new();
+        self.dragging_text_id = None;
         self.nodes.clear();
         self.last_rects.clear();
-        if let Some(root) = self.widgets.root().cloned() {
-            self.lower_view_node(&root, None);
-        }
-        self.last_reconcile = ReconcileStats {
-            unchanged: 0,
-            patched: 0,
-            remounted: true,
-        };
-        self.render_frame(root_id.0, constraints)
+        self.last_display_list = DisplayList::new();
+        self.last_reconcile = ReconcileStats::default();
+        self.last_damage_rect = None;
+        self.frame_index = 0;
     }
 
-    /// Reconciles `view` against the retained tree in place, patching ONLY changed nodes.
-    /// Falls back to [`Self::mount_and_render`] automatically when the tree topology changes.
-    pub fn reconcile_and_render(
-        &mut self,
-        view: impl View,
-        constraints: Constraints,
-    ) -> FrameProfile {
+    /// Mounts a declarative root [`View`], lowers it into style/layout/render/semantics trees,
+    /// and executes one frame. Fields with a unique `field_id` retain their editing
+    /// state and focus when moved. Removing a field drops its state.
+    ///
+    /// # Panics
+    /// Panics if two mounted text inputs share a `field_id`.
+    pub fn mount_and_render(&mut self, view: impl View, constraints: Constraints) -> FrameProfile {
         let mut next_id = 1;
-        let incoming = view.into_node(&mut next_id);
-        if self.nodes.is_empty() {
-            return self.mount_view_node(incoming, constraints);
-        }
+        self.mount_view_node(view.into_node(&mut next_id), constraints)
+    }
 
-        let mut patches = Vec::new();
-        let Some(unchanged) = diff_same_topology(&incoming, &self.nodes, &mut patches) else {
-            return self.mount_view_node(incoming, constraints);
-        };
-
-        let root_id = incoming.id.0;
-        let mut incoming_map = BTreeMap::new();
-        collect_nodes(&incoming, &mut incoming_map);
-
-        for patch in &patches {
-            let Some(node) = incoming_map.get(&patch.id) else {
-                continue;
-            };
-            if patch.style_changed {
-                let style = build_style(node);
-                let classes = node.modifiers.style_class.iter().cloned().collect::<Vec<_>>();
-                self.styles.upsert(node.id.0, classes, SelectorState::Normal, style);
-            }
-            if patch.layout_changed {
-                let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
-                self.layout.set_intrinsic_size(node.id.0, iw, ih);
-            }
-            if patch.semantics_changed {
-                self.semantics.upsert(SemanticsNode {
-                    id: node.id.0,
-                    role: semantics_role_for(&node.kind),
-                    label: node.label.clone().unwrap_or_default(),
-                    state: SemanticsState::default(),
-                    children: node.children.iter().map(|c| c.id.0).collect(),
-                });
-            }
-            if patch.paint_changed {
-                self.render.set_clip_children(node.id.0, node.modifiers.clip);
-                self.render.set_opacity(node.id.0, node.modifiers.opacity.unwrap_or(1.0));
-                self.render.mark_paint_dirty(node.id.0);
-            }
-            self.nodes.insert(node.id.0, (*node).clone());
-        }
-
-        self.last_reconcile = ReconcileStats {
-            unchanged,
-            patched: patches.len(),
-            remounted: false,
-        };
-        self.render_frame(root_id, constraints)
+    /// Render pending edits to the mounted view. Returns `None` before the first mount.
+    pub fn refresh(&mut self, constraints: Constraints) -> Option<FrameProfile> {
+        let root_id = self.widgets.root()?.id.0;
+        Some(self.render_frame(root_id, constraints))
     }
 
     /// Returns reconciliation statistics from the most recent mount/reconcile pass.
@@ -292,7 +234,13 @@ impl AstraApp {
                 continue;
             }
             node.label = Some(new_label.clone());
-            let (iw, ih) = measure_view_node_with_engine(node, &mut self.text_engine);
+            let is_rtl = self.layout.effective_rtl(id);
+            let (iw, ih) = measure_view_node_with_env(
+                node,
+                &mut self.text_engine,
+                &self.resource_env,
+                is_rtl,
+            );
             self.layout.set_intrinsic_size(id, iw, ih);
             self.semantics.upsert(SemanticsNode {
                 id,
@@ -319,33 +267,19 @@ impl AstraApp {
     /// Executes the incremental Style -> Layout -> SyncBounds -> Paint -> Composite -> Present pass.
     pub fn render_frame(&mut self, root_id: u64, constraints: Constraints) -> FrameProfile {
         self.frame_index += 1;
+        self.sync_resource_env();
         let style_stats = self.styles.recalculate_dirty(&self.theme, &self.stylesheet);
         let layout_stats = self.layout.compute_layout(root_id, constraints);
 
-        if layout_stats.recomputed > 0 {
-            let mut bounds_changed = false;
-            for &id in self.nodes.keys() {
-                if let Some(lr) = self.layout.rect(id) {
-                    let next_rect = Rect::new(lr.x, lr.y, lr.width, lr.height);
-                    if self.last_rects.get(&id) != Some(&next_rect) {
-                        self.last_rects.insert(id, next_rect);
-                        self.render.update_bounds(id, next_rect);
-                        bounds_changed = true;
-                    }
-                }
-            }
-            if bounds_changed {
-                if let Some(root) = self.widgets.root() {
-                    self.hit_targets.rebuild_from_layout(root, &self.layout);
-                }
-            }
-        }
+        self.sync_scroll_geometry();
 
         let hovered = self.hit_targets.hovered_id();
         let focused = self.hit_targets.focused_id();
         let nodes = &self.nodes;
         let styles = &self.styles;
+        let layout = &self.layout;
         let theme = &self.theme;
+        let resource_env = &self.resource_env;
         let text_states = &self.text_states;
         let scroll_states = &self.scroll_states;
         let text_engine = &mut self.text_engine;
@@ -357,10 +291,15 @@ impl AstraApp {
                     PaintContext {
                         style: styles.computed(id),
                         theme,
-                        flags: PaintFlags { hovered: hovered == Some(id), focused: focused == Some(id) },
+                        flags: PaintFlags {
+                            hovered: hovered == Some(id),
+                            focused: focused == Some(id),
+                        },
                         text_state: text_states.get(&id),
                         scroll_state: scroll_states.get(&id),
                         text_engine: Some(text_engine),
+                        resource_env: Some(resource_env),
+                        is_rtl: layout.effective_rtl(id),
                     },
                 )
             } else {
@@ -390,26 +329,17 @@ impl AstraApp {
     /// Dispatches a pointer scroll/trackpad gesture to the topmost scrollable container at `(x, y)`
     /// using [`ScrollState2D::scroll_axis_locked`]. Returns `true` only when the offset changed.
     pub fn handle_scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, phase: ScrollPhase) -> bool {
-        let Some(id) = self.hit_targets.scroll_target_at(x, y) else {
-            return false;
-        };
-        let Some(spec) = self.nodes.get(&id).and_then(|n| n.label.as_deref()).and_then(scroll::ScrollSpec::decode) else {
-            return false;
-        };
-        let state = self.scroll_states.entry(id).or_default();
         if phase == ScrollPhase::Started {
-            state.begin_gesture();
+            self.scroll_gesture = true;
+            for state in self.scroll_states.values_mut() {
+                state.begin_gesture();
+            }
         }
-        let applied = state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
-        if matches!(phase, ScrollPhase::Ended | ScrollPhase::Cancelled) {
-            state.end_gesture();
+        let changed = self.scroll_at_point(x, y, dx, dy);
+        if !self.scroll_gesture || matches!(phase, ScrollPhase::Ended | ScrollPhase::Cancelled) {
+            self.end_scroll_gesture();
         }
-        if applied.abs() > f32::EPSILON {
-            self.render.mark_paint_dirty(id);
-            true
-        } else {
-            false
-        }
+        changed
     }
 
     /// Updates pointer hover state and marks ONLY changed nodes paint-dirty.
@@ -439,10 +369,10 @@ impl AstraApp {
         if let Some(fid) = self.hit_targets.focused_id() {
             if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
                 if node.kind == "TextField" {
-                    let fs = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
+                    let host_rtl = self.layout.effective_rtl(fid);
                     let state = self.text_states.entry(fid).or_default();
-                    let local_x = x - (lr.x + 10.0);
-                    state.cursor = byte_index_at_x(&state.text, local_x, fs, FontStyle::Sans, &mut self.text_engine);
+                    state.cursor =
+                        field_cursor_at_x(state, node, lr, x, host_rtl, &mut self.text_engine);
                     state.clear_selection();
                     self.render.mark_paint_dirty(fid);
                 }

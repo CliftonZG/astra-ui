@@ -10,7 +10,7 @@ use astra::render::ColorRgba;
 #[component]
 fn settings_view(quality_label: &str, blur_radius: f32) -> impl View {
     col![16.0;
-        text("Appearance Settings").font_size(24.0).font_weight("Bold"),
+        text("Appearance Settings").font_size(24.0).bold(),
         text(format!("Active effect tier: {quality_label}")),
         row![12.0;
             switch("Liquid Glass", true),

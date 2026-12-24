@@ -108,3 +108,136 @@ cargo run -p astra-render-software --example embedded_clock
 ```
 
 The software/embedded backend automatically resolves every `BackdropSurface` to `EffectQuality::Opaque` (zero blur passes) and only transfers changed horizontal strips over SPI/RGB buses.
+
+## 7. Test a Retained Component Without a Window
+
+```rust
+use astra::prelude::*;
+use astra::testing::TestScene;
+
+let mut scene = TestScene::new(Constraints { max_width: 320., max_height: 80. });
+scene.render(button("Save").on_click_id("save"));
+let repeat = scene.render(button("Save").on_click_id("save"));
+assert_eq!(repeat.profile.layouts_recomputed, 0);
+assert_eq!(repeat.profile.nodes_repainted, 0);
+assert_eq!(scene.click_action("save").unwrap().action.as_deref(), Some("save"));
+```
+
+Snapshots contain display commands, hit targets, semantics, focus and frame
+counters from the same render. Use `scene.dispatch(UiEvent::...)` for keyboard,
+scroll and text input. `scene.resize(...)` refreshes the retained view without
+rebuilding it. Domain actions are returned, not executed by the harness.
+Load pinned fonts through `scene.host.text_engine` for shaping tests; the default
+uses heuristic metrics. Native IME, screen-reader and GPU pixel tests remain separate.
+
+## 8. Display Actionable Reload Results
+
+With `hot-reload` and a `HotReload` guard installed, call this from the UI wake
+handler **instead of** `HotReload::apply()`. Both calls consume pending edits.
+
+```rust
+use astra::devtools::HotReload;
+
+let report = HotReload::apply_report();
+for rejection in &report.rejected {
+    eprintln!("{}: {}", rejection.path.display(), rejection.issue);
+}
+for update in &report.updated {
+    println!("{}: {}", update.path.display(), update.components.join(", "));
+}
+// Rebuild affected views when report.changed() is true.
+```
+
+The typed `ReloadIssue` distinguishes invalid source, rebuild-required edits and
+unavailable files. Reports include changed component names even when a save
+reverts to compiled defaults. Rejected modules keep their last working values.
+`apply_duration` measures UI-thread application only—not parsing or presentation.
+
+## 9. Preserve Control Identity When Rows Move
+
+```rust
+use astra::prelude::*;
+
+fn fields(ids: &[&str]) -> impl View {
+    let mut list = vstack(8.);
+    for id in ids {
+        list = list.push(text_field(*id).key(*id));
+    }
+    list
+}
+
+let mut host = DeclarativeHost::default();
+let bounds = Constraints { max_width: 320., max_height: 200. };
+host.reconcile(fields(&["email", "name"]), bounds);
+host.reconcile(fields(&["name", "phone", "email"]), bounds);
+```
+
+`email` and `name` keep their control IDs, drafts, selection, undo history and
+pending IME text. `phone` starts a new lifetime. Removing a control releases its
+state and bindings and cancels its focus/drag. Scroll containers can also use keys.
+
+Keys are unique **among siblings**, not globally. Use domain IDs, never translated
+labels, row indices or hot-reload slots. Changing the parent, key, control kind,
+`field_id` or `scroll_id` starts a new lifetime. Unkeyed siblings keep positional
+identity; key any conditional sibling that must survive insertion before it.
+`.field_id(...)` remains a host-wide lookup name, not a replacement for domain keys.
+Use `reconcile`; explicit `mount` rebuilds and only restores compatible named state.
+
+Keyed runtime data changes no longer require full remounts. Structural **Rust
+source** edits still require recompilation; this does not add machine-code swapping.
+
+## 10. Localize a Host and Support RTL Layout
+
+```rust
+use astra::prelude::*;
+
+let mut catalog = StringCatalog::new(Locale::parse("en").unwrap());
+catalog.insert(Locale::parse("en").unwrap(), "mail.inbox", "Inbox");
+catalog.insert(Locale::parse("ar").unwrap(), "mail.inbox", "البريد الوارد");
+
+let mut host = DeclarativeHost::default();
+host.set_catalog(SharedCatalog::new(catalog));
+host.set_locale(Locale::parse("ar").unwrap());
+
+let view = hstack(8.)
+    .pad_start(16.)
+    .push(tr("mail.inbox", "Inbox"))
+    .push(text("fn main() {}").ltr());
+host.reconcile(view, Constraints { max_width: 400., max_height: 60. });
+```
+
+`tr(...)` and `.resource_key(...)` resolve against each host's `ResourceEnv`
+and update painting and accessibility semantics together. Use `.pad_start(...)` /
+`.pad_end(...)` for directional spacing and `.ltr()` to keep code panes
+left-to-right inside an RTL host. With `hot-reload`, call
+`host.watch_json_locale(locale, path, wake)` and `host.poll_catalog_watchers()`
+to reload JSON locale files live while preserving the last valid catalog on errors.
+
+## 11. Virtualize Large Lists with Keyed Lazy Builders
+
+```rust
+use astra::prelude::*;
+
+let keys: Vec<String> = (0..100_000).map(|i| format!("row-{i}")).collect();
+let mut ctrl = LazyListController::new("feed");
+ctrl.set_offset(50_000. * 32.);
+
+let mut host = DeclarativeHost::default();
+let list = lazy_column(320., 160., keys.len(), 32.)
+    .overscan(2)
+    .items_keyed(
+        &mut ctrl,
+        |i| keys[i].clone(),
+        |k| k.strip_prefix("row-")?.parse().ok(),
+        |i| text(format!("Row {i}")).size(300., 32.),
+    );
+host.reconcile(list, Constraints { max_width: 320., max_height: 160. });
+```
+
+Only visible rows, overscan, `ctrl.pinned_keys`, and `ctrl.focused_index` are
+built and retained. Prepending or removing items above the viewport preserves
+the anchored top key and intra-row offset. After wheel or trackpad scrolls,
+call `host.sync_lazy_controller(&mut ctrl)` before the next rebuild; use
+`ctrl.handle_key(...)` for keyboard navigation and
+`host.dispatch_accessibility_action(id, AccessibilityAction::ScrollToIndex(i))`
+for assistive-technology scrolling.

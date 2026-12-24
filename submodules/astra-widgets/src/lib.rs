@@ -7,7 +7,7 @@
 //!
 //! let mut tree = WidgetTree::new();
 //! let root = VStack::new(16.0)
-//!     .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+//!     .push(Text::new("My Counter").font_size(28.0).bold())
 //!     .push(Button::new("Increment").style(ButtonStyle::Primary))
 //!     .padding(24.0)
 //!     .width_fill();
@@ -20,32 +20,21 @@
 //! assert!(range.end - range.start < 35);
 //! ```
 
-pub mod caret_blink;
-pub mod callbacks;
-pub mod code_metrics;
-pub mod controls;
-pub mod data_viz;
-pub mod editable_text;
-pub mod extent_cache;
-pub mod form_controls;
-pub mod ide_controls;
-mod identity;
-pub mod layout_widgets;
-mod lazy_controller;
-mod list_detail;
-pub use list_detail::{ListDetail, ListDetailLayout};
-pub mod modifiers;
-pub mod modifier_types;
-pub mod navigation;
-pub mod overlay_layout;
-pub mod overlays;
-pub mod rich_controls;
-pub mod scroll_2d;
-mod scrollbar_style;
-pub mod shortcuts;
-mod unicode_text;
-pub mod view;
-pub mod virtual_list;
+pub mod core;
+pub mod layout;
+pub mod overlay;
+pub mod scroll;
+pub mod text;
+pub mod widgets;
+
+pub use core::{callbacks, modifier_types, modifiers, shortcuts, view};
+pub use core::identity;
+pub use layout::{extent_cache, layout_widgets, lazy_controller, list_detail, navigation, virtual_list};
+pub use layout::list_detail::{ListDetail, ListDetailLayout};
+pub use overlay::{overlay_layout, overlays};
+pub use scroll::{scroll_2d, scrollbar_style};
+pub use text::{caret_blink, code_metrics, editable_text, unicode_text};
+pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls};
 
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{clear_click_handlers, invoke_click_handler, register_click_handler};

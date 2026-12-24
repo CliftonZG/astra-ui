@@ -5,6 +5,13 @@ edition = "2021"
 description = "Live rendering, reactivity, layout, and paint invalidation profiler for Astra UI."
 license = "MIT OR Apache-2.0"
 
+[features]
+hot-reload = ["dep:notify", "dep:quote", "dep:syn", "syn/extra-traits", "proc-macro2/span-locations"]
+
 [dependencies]
+notify = { version = "6.1.1", optional = true }
+proc-macro2 = { version = "1", optional = true }
+quote = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+syn = { version = "2", features = ["full", "parsing", "extra-traits", "visit-mut"], optional = true }

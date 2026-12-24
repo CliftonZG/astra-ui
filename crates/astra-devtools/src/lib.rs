@@ -15,6 +15,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod inspector;
+#[cfg(feature = "hot-reload")]
+mod live_file;
+#[cfg(feature = "hot-reload")]
+pub use live_file::LiveFile;
+#[cfg(feature = "hot-reload")]
+mod hot_reload;
+#[cfg(feature = "hot-reload")]
+pub use hot_reload::{
+    HotReload, ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate,
+    ReloadSurface, RenderScope, SurfaceId,
+};
+mod live_values;
+#[cfg(feature = "hot-reload")]
+#[doc(hidden)]
+pub use live_values::source::instrument_component;
+pub use live_values::LiveValues;
 pub mod overlays;
 pub mod profiler;
 
@@ -66,10 +82,13 @@ impl DevToolsInspector {
     }
 
     pub fn record_invalidation(&mut self, widget_id: u64, reason: InvalidationReason) {
-        let entry = self.widgets.entry(widget_id).or_insert_with(|| WidgetMetrics {
-            widget_id,
-            ..WidgetMetrics::default()
-        });
+        let entry = self
+            .widgets
+            .entry(widget_id)
+            .or_insert_with(|| WidgetMetrics {
+                widget_id,
+                ..WidgetMetrics::default()
+            });
         entry.update_count += 1;
         entry.caused_layout = matches!(reason, InvalidationReason::LayoutConstraintsChanged);
         entry.last_reason = Some(reason);

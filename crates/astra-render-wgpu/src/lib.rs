@@ -4,23 +4,18 @@
 //! Swash/Rustybuzz `R8` glyph-atlas text, and hardware scissor-clipped viewports over
 //! Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 
-pub mod accessibility_bridge;
 pub mod app_runner;
-pub mod backend;
-pub mod clipboard;
-pub mod dynamic_color;
-pub mod file_dialog;
-pub mod glass;
-pub mod glyphs;
-pub mod gpu_cache;
-pub mod gpu_context;
-pub mod haptics;
-pub mod image_bridge;
-pub mod image_pipeline;
-mod node_cache;
-pub mod tessellator;
-mod tessellator_geom;
-pub mod window_chrome;
+pub mod platform;
+pub mod renderer;
+
+pub use platform::{
+    accessibility_bridge, clipboard, dynamic_color, file_dialog, haptics, linux_theme,
+    window_chrome,
+};
+pub use renderer::{
+    backend, glass, glyphs, gpu_cache, gpu_context, image_bridge, image_pipeline, tessellator,
+};
+pub(crate) use renderer::{node_cache, tessellator_geom};
 
 pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};

@@ -1,0 +1,283 @@
+//! Retained multi-layer `wgpu` backend with offscreen backdrop caching, partial-damage
+//! scissor passes, grow-only GPU vertex buffers, Swash R8 glyph atlas, and SDF shapes.
+
+mod init;
+mod present;
+
+use astra_render::{DisplayList, EffectQuality, RenderBackend};
+use astra_text::{FontStyle, TextEngine};
+use std::sync::Arc;
+use winit::window::Window;
+
+use crate::glass::{GlassBatch, GlassPipeline};
+use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+use crate::gpu_context::GpuContext;
+use crate::image_pipeline::{ImageDrawBatch, ImagePipeline};
+use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache, NodeUpdateCtx};
+use crate::tessellator::{srgb_to_linear, tessellate_display_list_with_effects, DrawBatch};
+
+/// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
+pub struct WgpuBackend {
+    surface: wgpu::Surface<'static>,
+    gpu: Arc<GpuContext>,
+    config: wgpu::SurfaceConfiguration,
+    pipeline: wgpu::RenderPipeline,
+    blit_pipeline: wgpu::RenderPipeline,
+    atlas_texture: wgpu::Texture,
+    atlas_bind_group: wgpu::BindGroup,
+    layer_bgl: wgpu::BindGroupLayout,
+    layer_sampler: wgpu::Sampler,
+    layers: LayerSurfaceCache,
+    glass: GlassPipeline,
+    image_pipeline: ImagePipeline,
+    effect_quality: EffectQuality,
+    backdrop_vbuf: ReusableVertexBuffer,
+    overlay_pre_vbuf: ReusableVertexBuffer,
+    overlay_vbuf: ReusableVertexBuffer,
+    blit_vbuf: wgpu::Buffer,
+    text_engine: TextEngine,
+    scale_factor: f32,
+    clear_color: wgpu::Color,
+    backdrop_batches: Vec<DrawBatch>,
+    backdrop_cache: BackdropNodeCache,
+    overlay_pre_batches: Vec<DrawBatch>,
+    overlay_batches: Vec<DrawBatch>,
+    overlay_glass_batches: Vec<GlassBatch>,
+    overlay_image_batches: Vec<ImageDrawBatch>,
+    pub stats: GpuFrameStats,
+    pub last_quad_count: usize,
+    pub frames_presented: u64,
+}
+
+impl WgpuBackend {
+    /// Initializes a `wgpu` surface, device, retained offscreen layers, and SDF pipeline.
+    pub fn new(window: Arc<Window>) -> Result<Self, String> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let surface = instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|e| format!("create_surface failed: {e}"))?;
+        let gpu = GpuContext::new_for_surface(instance, &surface)?;
+        Self::new_with_surface(window, surface, gpu)
+    }
+
+    /// Initializes a `WgpuBackend` reusing an existing shared [`GpuContext`].
+    pub fn new_with_context(window: Arc<Window>, gpu: Arc<GpuContext>) -> Result<Self, String> {
+        let surface = gpu
+            .instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|e| format!("create_surface failed: {e}"))?;
+        Self::new_with_surface(window, surface, gpu)
+    }
+
+    /// Returns a cloned handle to the shared [`GpuContext`].
+    #[must_use]
+    pub fn gpu_context(&self) -> Arc<GpuContext> {
+        Arc::clone(&self.gpu)
+    }
+
+    /// Sets the clear color from sRGB `[0.0, 1.0]` components, converting RGB to linear
+    /// so `*Srgb` swapchains match exact dark and light hex values without washout.
+    pub fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) {
+        self.clear_color = wgpu::Color {
+            r: f64::from(srgb_to_linear(r as f32)),
+            g: f64::from(srgb_to_linear(g as f32)),
+            b: f64::from(srgb_to_linear(b as f32)),
+            a,
+        };
+    }
+
+    /// Uploads or replaces a cached RGBA8 sRGB image texture on the GPU.
+    pub fn upload_image(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) {
+        self.image_pipeline
+            .upload_rgba(&self.gpu.device, &self.gpu.queue, id, width, height, rgba);
+    }
+
+    /// Recycles `old_id`'s GPU texture/bind-group slot for `new_id` when dimensions match
+    /// (zero allocation churn during LRU scrolling).
+    pub fn recycle_image(&mut self, old_id: u64, new_id: u64, width: u32, height: u32, rgba: &[u8]) {
+        self.image_pipeline
+            .recycle_rgba(&self.gpu, old_id, new_id, width, height, rgba);
+    }
+
+    /// Removes a cached GPU image texture by `id`.
+    pub fn remove_image(&mut self, id: u64) -> bool {
+        self.image_pipeline.remove(id)
+    }
+
+    pub fn set_scale_factor(&mut self, scale_factor: f64) {
+        self.scale_factor = astra_render::PixelScale::new(scale_factor as f32, 1.).factor();
+    }
+
+    #[must_use]
+    pub fn atlas_glyph_count(&self) -> usize {
+        self.text_engine.atlas().glyph_count()
+    }
+
+    #[must_use]
+    pub fn atlas_epoch(&self) -> u64 {
+        self.text_engine.atlas_epoch()
+    }
+
+    /// Mutably borrows the internal [`TextEngine`] for shaped paragraph layout and measurements.
+    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
+        &mut self.text_engine
+    }
+
+    /// Updates the global backdrop effect quality tier (Opaque / Lightweight / Balanced / Ultra).
+    pub fn set_effect_quality(&mut self, quality: EffectQuality) {
+        self.effect_quality = quality;
+    }
+
+    #[must_use]
+    pub fn effect_quality(&self) -> EffectQuality {
+        self.effect_quality
+    }
+
+    pub fn begin_backdrop(&mut self) {
+        self.backdrop_batches.clear();
+    }
+
+    /// Re-tessellates and caches vertex batches for a single backdrop node ID.
+    pub fn update_backdrop_node(
+        &mut self,
+        node_id: u64,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        self.backdrop_cache.update_node(
+            node_id,
+            list,
+            NodeUpdateCtx {
+                logical_w,
+                logical_h,
+                scale_factor: self.scale_factor,
+                style,
+                effect_quality: self.effect_quality,
+            },
+            &mut self.text_engine,
+        );
+    }
+
+    /// Evicts a culled backdrop node from the cache so it stops drawing on subsequent frames.
+    pub fn remove_backdrop_node(&mut self, node_id: u64) -> bool {
+        self.backdrop_cache.remove_node(node_id)
+    }
+
+    /// Flattens all cached per-node backdrop batches into the next frame, automatically
+    /// re-tessellating any clean nodes whose glyph UVs were invalidated by an atlas recycle.
+    pub fn submit_cached_backdrop(&mut self) {
+        self.backdrop_batches = self.backdrop_cache.collect_fresh_batches(
+            self.scale_factor,
+            &mut self.text_engine,
+            self.effect_quality,
+        );
+    }
+
+    pub fn begin_overlay(&mut self) {
+        self.overlay_pre_batches.clear();
+        self.overlay_batches.clear();
+        self.overlay_glass_batches.clear();
+        self.overlay_image_batches.clear();
+    }
+
+    pub fn submit_backdrop_styled(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        let (batches, _) = tessellate_epoch_safe(
+            list,
+            logical_w,
+            logical_h,
+            self.scale_factor,
+            &mut self.text_engine,
+            style,
+            self.effect_quality,
+        );
+        self.backdrop_batches.extend(batches);
+    }
+
+    pub fn submit_overlay_styled(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+        style: FontStyle,
+    ) {
+        let before = self.text_engine.atlas_epoch();
+        let mut layer = tessellate_display_list_with_effects(
+            list,
+            logical_w,
+            logical_h,
+            self.scale_factor,
+            &mut self.text_engine,
+            style,
+            self.effect_quality,
+        );
+        if self.text_engine.atlas_epoch() != before {
+            layer = tessellate_display_list_with_effects(
+                list,
+                logical_w,
+                logical_h,
+                self.scale_factor,
+                &mut self.text_engine,
+                style,
+                self.effect_quality,
+            );
+        }
+        self.overlay_pre_batches.extend(layer.pre_glass);
+        self.overlay_glass_batches.extend(layer.glass);
+        self.overlay_image_batches.extend(layer.images);
+        self.overlay_batches.extend(layer.post_glass);
+    }
+
+    /// Backwards-compatible helper submitting directly into the backdrop layer.
+    pub fn submit_display_list_logical(&mut self, list: &DisplayList, logical_w: f32, logical_h: f32) {
+        self.submit_backdrop_styled(list, logical_w, logical_h, FontStyle::Sans);
+    }
+}
+
+impl RenderBackend for WgpuBackend {
+    fn begin_frame(&mut self) {
+        self.begin_backdrop();
+        self.begin_overlay();
+    }
+
+    fn submit_display_list(&mut self, list: &DisplayList) {
+        let lw = self.config.width as f32 / self.scale_factor;
+        let lh = self.config.height as f32 / self.scale_factor;
+        self.submit_backdrop_styled(list, lw, lh, FontStyle::Sans);
+    }
+
+    fn present(&mut self) {
+        self.present_full_backdrop();
+    }
+
+    fn on_resize(&mut self, width: u32, height: u32) {
+        if (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
+        if width > 0 && height > 0 {
+            self.config.width = width;
+            self.config.height = height;
+            self.surface.configure(&self.gpu.device, &self.config);
+            self.layers = LayerSurfaceCache::new(
+                &self.gpu.device,
+                &self.layer_bgl,
+                &self.layer_sampler,
+                width,
+                height,
+                self.config.format,
+            );
+            self.glass.resize(&self.gpu.device, self.config.format, width, height);
+        }
+    }
+
+    fn on_device_loss(&mut self) {
+        self.surface.configure(&self.gpu.device, &self.config);
+    }
+}

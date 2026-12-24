@@ -1,0 +1,287 @@
+//! Unified paint-order hit-testing, hover tracking, focus state, and click dispatch.
+
+use astra_render::Rect;
+use astra_style_layout::LayoutTree;
+use astra_widgets::ViewNode;
+
+/// Interactive hit-test entry generated from the laid-out widget tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitTarget {
+    pub id: u64,
+    pub rect: Rect,
+    pub action: Option<String>,
+    pub on_hover: Option<String>,
+    pub on_right_click: Option<String>,
+    pub on_double_click: Option<String>,
+    pub cursor: Option<String>,
+    pub focusable: bool,
+    pub scrollable: bool,
+}
+
+impl HitTarget {
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.rect.x
+            && x <= self.rect.x + self.rect.width
+            && y >= self.rect.y
+            && y <= self.rect.y + self.rect.height
+    }
+}
+
+/// Result of dispatching a primary click against [`HitTestTree`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClickOutcome {
+    pub action: Option<String>,
+    pub focus_change: Option<(Option<u64>, Option<u64>)>,
+}
+
+/// Retained hit-test list rebuilt from layout geometry in paint order.
+#[derive(Debug, Clone, Default)]
+pub struct HitTestTree {
+    targets: Vec<HitTarget>,
+    scroll_parents: std::collections::BTreeMap<u64, u64>,
+    hovered_id: Option<u64>,
+    focused_id: Option<u64>,
+}
+
+impl HitTestTree {
+    pub(crate) fn forget(&mut self, id: u64) {
+        if self.focused_id == Some(id) {
+            self.focused_id = None;
+        }
+        if self.hovered_id == Some(id) {
+            self.hovered_id = None;
+        }
+    }
+
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Rebuilds hit targets from `root` and computed rects inside `layout`.
+    pub fn rebuild_from_layout(&mut self, root: &ViewNode, layout: &LayoutTree) {
+        self.targets.clear();
+        self.scroll_parents.clear();
+        collect_targets(
+            root,
+            &|id| {
+                layout
+                    .rect(id)
+                    .map(|r| Rect::new(r.x, r.y, r.width, r.height))
+            },
+            None,
+            None,
+            self,
+        );
+    }
+
+    pub(crate) fn rebuild_from_rects(
+        &mut self,
+        root: &ViewNode,
+        rects: &std::collections::BTreeMap<u64, Rect>,
+    ) {
+        self.targets.clear();
+        self.scroll_parents.clear();
+        collect_targets(root, &|id| rects.get(&id).copied(), None, None, self);
+    }
+
+    pub(crate) fn scroll_parent(&self, id: u64) -> Option<u64> {
+        self.scroll_parents.get(&id).copied()
+    }
+
+    /// All laid-out targets in paint order, including repeated actions.
+    /// Iterate in reverse for front-to-back pointer dispatch.
+    #[must_use]
+    pub fn targets(&self) -> &[HitTarget] {
+        &self.targets
+    }
+
+    /// Returns the topmost interactive (non-scroll-only) target containing `(x, y)`.
+    #[must_use]
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<&HitTarget> {
+        self.targets.iter().rev().find(|t| {
+            (!t.scrollable
+                || t.action.is_some()
+                || t.focusable
+                || t.on_hover.is_some()
+                || t.on_right_click.is_some()
+                || t.on_double_click.is_some()
+                || t.cursor.is_some())
+                && t.contains(x, y)
+        })
+    }
+
+    /// Returns the topmost scrollable container target containing `(x, y)`.
+    #[must_use]
+    pub fn scroll_target_at(&self, x: f32, y: f32) -> Option<u64> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|t| t.scrollable && t.contains(x, y))
+            .map(|t| t.id)
+    }
+
+    /// Returns the hit target matching `action` (`on_click_id`).
+    #[must_use]
+    pub fn target_by_action(&self, action: &str) -> Option<&HitTarget> {
+        self.targets
+            .iter()
+            .find(|t| t.action.as_deref() == Some(action))
+    }
+
+    /// Returns the hit target matching `id`.
+    #[must_use]
+    pub fn target_by_id(&self, id: u64) -> Option<&HitTarget> {
+        self.targets.iter().find(|t| t.id == id)
+    }
+
+    /// Sets focus explicitly and returns `(prev, next)` when it changed.
+    pub fn set_focus(&mut self, id: Option<u64>) -> Option<(Option<u64>, Option<u64>)> {
+        if id == self.focused_id {
+            return None;
+        }
+        let prev = self.focused_id;
+        self.focused_id = id;
+        Some((prev, id))
+    }
+
+    /// Moves keyboard focus forward to the next focusable target (wrapping around).
+    pub fn focus_next(&mut self) -> Option<(Option<u64>, Option<u64>)> {
+        self.cycle_focus(true)
+    }
+
+    /// Moves keyboard focus backward to the previous focusable target (wrapping around).
+    pub fn focus_prev(&mut self) -> Option<(Option<u64>, Option<u64>)> {
+        self.cycle_focus(false)
+    }
+
+    fn cycle_focus(&mut self, forward: bool) -> Option<(Option<u64>, Option<u64>)> {
+        let focusable: Vec<u64> = self
+            .targets
+            .iter()
+            .filter(|t| t.focusable)
+            .map(|t| t.id)
+            .collect();
+        if focusable.is_empty() {
+            return None;
+        }
+        let next = match self
+            .focused_id
+            .and_then(|cur| focusable.iter().position(|&id| id == cur))
+        {
+            Some(idx) if forward => focusable[(idx + 1) % focusable.len()],
+            Some(idx) => focusable[(idx + focusable.len() - 1) % focusable.len()],
+            None if forward => focusable[0],
+            None => focusable[focusable.len() - 1],
+        };
+        self.set_focus(Some(next))
+    }
+
+    /// Updates hover state for `(x, y)` and returns `(previous_hovered, next_hovered)` when changed.
+    pub fn update_hover(&mut self, x: f32, y: f32) -> Option<(Option<u64>, Option<u64>)> {
+        let next = self.hit_test(x, y).map(|t| t.id);
+        if next == self.hovered_id {
+            return None;
+        }
+        let prev = self.hovered_id;
+        self.hovered_id = next;
+        Some((prev, next))
+    }
+
+    /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
+    pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
+        let target = self.hit_test(x, y).cloned();
+        let next_focus = target.as_ref().filter(|t| t.focusable).map(|t| t.id);
+        let focus_change = if next_focus != self.focused_id {
+            let prev = self.focused_id;
+            self.focused_id = next_focus;
+            Some((prev, next_focus))
+        } else {
+            None
+        };
+        ClickOutcome {
+            action: target.and_then(|t| t.action),
+            focus_change,
+        }
+    }
+
+    #[must_use]
+    pub fn hovered_id(&self) -> Option<u64> {
+        self.hovered_id
+    }
+
+    #[must_use]
+    pub fn focused_id(&self) -> Option<u64> {
+        self.focused_id
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.targets.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.targets.is_empty()
+    }
+}
+
+fn collect_targets(
+    node: &ViewNode,
+    rect_for: &impl Fn(u64) -> Option<Rect>,
+    clip: Option<Rect>,
+    scroll_parent: Option<u64>,
+    tree: &mut HitTestTree,
+) {
+    let scrollable = crate::scroll::is_scroll_kind(&node.kind);
+    let interactive = node.modifiers.on_click.is_some()
+        || node.modifiers.on_hover.is_some()
+        || node.modifiers.on_right_click.is_some()
+        || node.modifiers.on_double_click.is_some()
+        || node.modifiers.cursor.is_some()
+        || matches!(
+            node.kind.as_str(),
+            "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
+        );
+    if interactive || scrollable {
+        if let Some(rect) = rect_for(node.id.0).and_then(|rect| match clip {
+            Some(clip) => rect.intersect(clip),
+            None => Some(rect),
+        }) {
+            if rect.width > 0.0 && rect.height > 0.0 {
+                if let (true, Some(parent)) = (scrollable, scroll_parent) {
+                    tree.scroll_parents.insert(node.id.0, parent);
+                }
+                tree.targets.push(HitTarget {
+                    id: node.id.0,
+                    rect,
+                    action: node.modifiers.on_click.clone(),
+                    on_hover: node.modifiers.on_hover.clone(),
+                    on_right_click: node.modifiers.on_right_click.clone(),
+                    on_double_click: node.modifiers.on_double_click.clone(),
+                    cursor: node.modifiers.cursor.clone(),
+                    focusable: matches!(
+                        node.kind.as_str(),
+                        "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
+                    ),
+                    scrollable,
+                });
+            }
+        }
+    }
+    let child_clip = if node.modifiers.clip || scrollable {
+        rect_for(node.id.0)
+            .map(|rect| clip.map_or(rect, |clip| rect.intersect(clip).unwrap_or_default()))
+    } else {
+        clip
+    };
+    let parent = if scrollable {
+        Some(node.id.0)
+    } else {
+        scroll_parent
+    };
+    for child in &node.children {
+        collect_targets(child, rect_for, child_clip, parent, tree);
+    }
+}

@@ -1,0 +1,115 @@
+//! Headless scenes for component tests and developer previews.
+//!
+//! Uses the real retained layout, paint and input paths without a window. Fonts
+//! are explicit: load pinned fonts through `scene.host.text_engine` when testing
+//! shaping. Display commands are not a substitute for GPU pixel or native IME tests.
+//!
+//! ```
+//! use astra::prelude::*;
+//! use astra::testing::TestScene;
+//!
+//! let mut scene = TestScene::new(Constraints { max_width: 320., max_height: 80. });
+//! let frame = scene.render(button("Save").on_click_id("save"));
+//! assert_eq!(frame.hit_targets.len(), 1);
+//! assert_eq!(scene.click_action("save").unwrap().action.as_deref(), Some("save"));
+//! ```
+use crate::hit_test::HitTarget;
+use crate::host::DeclarativeHost;
+use crate::prelude::{Constraints, EventOutcome, UiEvent, View};
+use crate::reconcile::ReconcileStats;
+use astra_devtools::FrameProfile;
+use astra_platform::SemanticsNode;
+use astra_render::DisplayList;
+
+/// Detached observations from a single rendered frame; later edits cannot mutate them.
+#[derive(Debug, Clone)]
+pub struct SceneSnapshot {
+    pub constraints: Constraints,
+    pub display_list: DisplayList,
+    pub hit_targets: Vec<HitTarget>,
+    pub semantics: Vec<SemanticsNode>,
+    pub focused: Option<u64>,
+    pub profile: FrameProfile,
+    pub reconcile: ReconcileStats,
+}
+
+/// An explicitly sized, retained component scene with no platform event loop.
+pub struct TestScene {
+    pub host: DeclarativeHost,
+    constraints: Constraints,
+}
+
+impl TestScene {
+    /// Starts with the default dark theme, heuristic text metrics and memory clipboard.
+    #[must_use]
+    pub fn new(constraints: Constraints) -> Self {
+        Self {
+            host: DeclarativeHost::default(),
+            constraints,
+        }
+    }
+
+    /// First call mounts; later calls reconcile. No background pumping or sleeps.
+    pub fn render(&mut self, view: impl View) -> SceneSnapshot {
+        let profile = self.host.reconcile(view, self.constraints);
+        self.capture(profile)
+    }
+
+    /// Build inside the host's reload scope, then return the same frame observations.
+    pub fn render_with<V: View>(&mut self, build: impl FnOnce() -> V) -> SceneSnapshot {
+        let profile = self.host.render(self.constraints, build);
+        self.capture(profile)
+    }
+
+    /// Refresh a mounted scene at new logical dimensions without rebuilding its view.
+    pub fn resize(&mut self, constraints: Constraints) -> Option<SceneSnapshot> {
+        self.constraints = constraints;
+        let profile = self.host.refresh(constraints)?;
+        Some(self.capture(profile))
+    }
+
+    /// Route actual normalized input and refresh if it dirties retained state.
+    /// Domain actions are returned to the test; the harness never simulates a handler.
+    pub fn dispatch(&mut self, event: UiEvent) -> EventOutcome {
+        let outcome = self.host.dispatch_event(event);
+        if outcome.needs_redraw {
+            self.host.refresh(self.constraints);
+        }
+        outcome
+    }
+
+    /// Click the center of the first laid-out target for this action.
+    /// Returns `None` if it has no hit target in the current frame.
+    pub fn click_action(&mut self, action: &str) -> Option<EventOutcome> {
+        let rect = self
+            .host
+            .hit_targets
+            .targets()
+            .iter()
+            .find(|target| target.action.as_deref() == Some(action))?
+            .rect;
+        let outcome = self.dispatch(UiEvent::PointerDown {
+            x: rect.x + rect.width / 2.,
+            y: rect.y + rect.height / 2.,
+        });
+        self.dispatch(UiEvent::PointerUp);
+        Some(outcome)
+    }
+
+    fn capture(&self, profile: FrameProfile) -> SceneSnapshot {
+        SceneSnapshot {
+            constraints: self.constraints,
+            display_list: self.host.display_list().clone(),
+            hit_targets: self.host.hit_targets.targets().to_vec(),
+            semantics: self
+                .host
+                .semantics
+                .iter()
+                .map(|(_, node)| node.clone())
+                .collect(),
+            focused: self.host.hit_targets.focused_id(),
+            profile,
+            reconcile: self.host.last_reconcile_stats(),
+        }
+    }
+}
