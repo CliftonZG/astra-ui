@@ -20,6 +20,9 @@ pub enum TextInputEvent {
     MoveDocStart { extend: bool },
     MoveDocEnd { extend: bool },
     DeleteWordBackward,
+    DeleteWordForward,
+    PageUp { lines: usize, extend: bool },
+    PageDown { lines: usize, extend: bool },
     SelectAll,
     Undo,
     Redo,
@@ -27,22 +30,94 @@ pub enum TextInputEvent {
     ImeCommit(String),
 }
 
-/// Applies `event` to `state`. Returns `true` if the visual state may have changed.
+/// Configurable policy controlling which text-editing actions are enabled or overridden.
+///
+/// Use [`TextInputPolicy::default`] for cross-platform defaults, [`TextInputPolicy::windows_defaults`]
+/// for Windows word-skip semantics, or [`TextInputPolicy::disabled`] to suppress all built-in handling
+/// and supply custom keybindings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextInputPolicy {
+    pub enable_text_edit: bool,
+    pub enable_word_navigation: bool,
+    pub enable_delete_word: bool,
+    pub enable_page_navigation: bool,
+    pub windows_word_right_skip_spaces: bool,
+    pub enable_undo_redo: bool,
+    pub enable_ime: bool,
+}
+
+impl Default for TextInputPolicy {
+    fn default() -> Self {
+        Self {
+            enable_text_edit: true,
+            enable_word_navigation: true,
+            enable_delete_word: true,
+            enable_page_navigation: true,
+            windows_word_right_skip_spaces: false,
+            enable_undo_redo: true,
+            enable_ime: true,
+        }
+    }
+}
+
+impl TextInputPolicy {
+    /// Enables Windows-style `Ctrl+Right` trailing-space skipping on top of defaults.
+    #[must_use]
+    pub fn windows_defaults() -> Self {
+        Self {
+            windows_word_right_skip_spaces: true,
+            ..Self::default()
+        }
+    }
+
+    /// Disables every built-in text editing action (useful when a host overrides all bindings).
+    #[must_use]
+    pub fn disabled() -> Self {
+        Self {
+            enable_text_edit: false,
+            enable_word_navigation: false,
+            enable_delete_word: false,
+            enable_page_navigation: false,
+            windows_word_right_skip_spaces: false,
+            enable_undo_redo: false,
+            enable_ime: false,
+        }
+    }
+}
+
+/// Applies `event` to `state` using [`TextInputPolicy::default`].
+/// Returns `true` if the visual state may have changed.
 pub fn apply_text_event(state: &mut EditableTextState, event: TextInputEvent) -> bool {
+    apply_text_event_with_policy(state, event, &TextInputPolicy::default())
+}
+
+/// Applies `event` to `state` respecting `policy` overrides and feature disables.
+/// Returns `true` if the visual state may have changed.
+pub fn apply_text_event_with_policy(
+    state: &mut EditableTextState,
+    event: TextInputEvent,
+    policy: &TextInputPolicy,
+) -> bool {
     match event {
         TextInputEvent::Insert(s) => {
-            if s.is_empty() && state.selected_range().is_none() {
+            if !policy.enable_text_edit || (s.is_empty() && state.selected_range().is_none()) {
                 return false;
             }
             state.insert_text(&s);
             true
         }
         TextInputEvent::Backspace => {
+            if !policy.enable_text_edit {
+                return false;
+            }
             let before = (state.text.len(), state.cursor, state.selected_range());
             state.backspace();
             before != (state.text.len(), state.cursor, state.selected_range())
         }
         TextInputEvent::DeleteForward => {
+            if !policy.enable_text_edit {
+                return false;
+            }
             let before = (state.text.len(), state.cursor, state.selected_range());
             state.delete_forward();
             before != (state.text.len(), state.cursor, state.selected_range())
@@ -58,13 +133,23 @@ pub fn apply_text_event(state: &mut EditableTextState, event: TextInputEvent) ->
             before != (state.cursor, state.selection_anchor)
         }
         TextInputEvent::MoveWordLeft { extend } => {
+            if !policy.enable_word_navigation {
+                return false;
+            }
             let before = (state.cursor, state.selection_anchor);
             state.move_word_left(extend);
             before != (state.cursor, state.selection_anchor)
         }
         TextInputEvent::MoveWordRight { extend } => {
+            if !policy.enable_word_navigation {
+                return false;
+            }
             let before = (state.cursor, state.selection_anchor);
-            state.move_word_right(extend);
+            if policy.windows_word_right_skip_spaces {
+                state.move_word_right_windows(extend);
+            } else {
+                state.move_word_right(extend);
+            }
             before != (state.cursor, state.selection_anchor)
         }
         TextInputEvent::MoveLineStart { extend } => {
@@ -98,23 +183,56 @@ pub fn apply_text_event(state: &mut EditableTextState, event: TextInputEvent) ->
             before != (state.cursor, state.selection_anchor)
         }
         TextInputEvent::DeleteWordBackward => {
+            if !policy.enable_text_edit || !policy.enable_delete_word {
+                return false;
+            }
             let before = (state.text.len(), state.cursor, state.selected_range());
             state.delete_word_backward();
             before != (state.text.len(), state.cursor, state.selected_range())
+        }
+        TextInputEvent::DeleteWordForward => {
+            if !policy.enable_text_edit || !policy.enable_delete_word {
+                return false;
+            }
+            let before = (state.text.len(), state.cursor, state.selected_range());
+            state.delete_word_forward();
+            before != (state.text.len(), state.cursor, state.selected_range())
+        }
+        TextInputEvent::PageUp { lines, extend } => {
+            if !policy.enable_page_navigation {
+                return false;
+            }
+            let before = (state.cursor, state.selection_anchor);
+            state.page_up(lines, extend);
+            before != (state.cursor, state.selection_anchor)
+        }
+        TextInputEvent::PageDown { lines, extend } => {
+            if !policy.enable_page_navigation {
+                return false;
+            }
+            let before = (state.cursor, state.selection_anchor);
+            state.page_down(lines, extend);
+            before != (state.cursor, state.selection_anchor)
         }
         TextInputEvent::SelectAll => {
             let before = (state.cursor, state.selection_anchor);
             state.select_all();
             before != (state.cursor, state.selection_anchor)
         }
-        TextInputEvent::Undo => state.undo(),
-        TextInputEvent::Redo => state.redo(),
+        TextInputEvent::Undo => policy.enable_undo_redo && state.undo(),
+        TextInputEvent::Redo => policy.enable_undo_redo && state.redo(),
         TextInputEvent::ImePreedit(preedit) => {
+            if !policy.enable_ime {
+                return false;
+            }
             let before = state.ime_preedit.clone();
             state.set_preedit(preedit);
             before != state.ime_preedit
         }
         TextInputEvent::ImeCommit(text) => {
+            if !policy.enable_ime {
+                return false;
+            }
             state.commit_ime(&text);
             true
         }
@@ -214,4 +332,72 @@ pub fn byte_index_at_x(
         prev_idx = next_idx;
     }
     text.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn policy_can_disable_or_override_editing_actions() {
+        let mut state = EditableTextState::new("alpha beta");
+        state.cursor = 0;
+
+        let disabled = TextInputPolicy::disabled();
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteWordForward,
+            &disabled,
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::MoveWordRight { extend: false },
+            &disabled,
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Insert("x".into()),
+            &disabled,
+        ));
+        assert_eq!(state.text, "alpha beta");
+        assert_eq!(state.cursor, 0);
+
+        let win = TextInputPolicy::windows_defaults();
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::MoveWordRight { extend: false },
+            &win,
+        ));
+        assert_eq!(&state.text[state.cursor..], "beta");
+
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteWordForward,
+            &win,
+        ));
+        assert_eq!(state.text, "alpha ");
+    }
+
+    #[test]
+    fn policy_page_nav_respects_toggle() {
+        let mut state = EditableTextState::new("1\n2\n3\n4\n5");
+        state.move_doc_start(false);
+
+        let no_page = TextInputPolicy {
+            enable_page_navigation: false,
+            ..TextInputPolicy::default()
+        };
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::PageDown { lines: 3, extend: false },
+            &no_page,
+        ));
+        assert_eq!(state.line_col().0, 1);
+
+        assert!(apply_text_event(
+            &mut state,
+            TextInputEvent::PageDown { lines: 3, extend: false },
+        ));
+        assert_eq!(state.line_col().0, 4);
+    }
 }
