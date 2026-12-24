@@ -97,3 +97,45 @@ fn shift_right_extends_selection_across_mixed_direction_lines() {
     }
     assert_eq!(state.selected_text(), Some("ab\nשלום\ncd"));
 }
+
+#[test]
+fn delete_word_forward_removes_full_word_and_supports_undo() {
+    let mut state = EditableTextState::new("שלום hello");
+    let h_idx = state.text.find('h').expect("latin h");
+    state.cursor = h_idx;
+    state.delete_word_forward();
+    assert_eq!(state.text, "שלום ");
+    assert!(state.undo());
+    assert_eq!(state.text, "שלום hello");
+}
+
+#[test]
+fn page_up_and_page_down_move_by_page_and_clamp_bounds() {
+    let content = (1..=10)
+        .map(|i| format!("line{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut state = EditableTextState::new(content);
+    state.move_doc_start(false);
+    state.page_down(4, false);
+    assert_eq!(state.line_col().0, 5);
+    state.page_down(20, false);
+    assert_eq!(state.line_col().0, 10);
+    state.page_up(3, false);
+    assert_eq!(state.line_col().0, 7);
+    state.page_up(20, false);
+    assert_eq!(state.line_col().0, 1);
+}
+
+#[test]
+fn windows_ctrl_right_skips_trailing_space_and_double_click_includes_it() {
+    let mut state = EditableTextState::new("alpha beta\ngamma");
+    state.move_doc_start(false);
+    state.move_word_right_windows(false);
+    assert_eq!(&state.text[state.cursor..], "beta\ngamma");
+
+    state.move_doc_start(false);
+    state.move_right(false);
+    state.select_word_double_click_windows();
+    assert_eq!(state.selected_text(), Some("alpha "));
+}

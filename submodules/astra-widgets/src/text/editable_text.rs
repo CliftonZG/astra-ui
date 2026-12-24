@@ -235,7 +235,7 @@ impl EditableTextState {
         Some(cut)
     }
 
-    fn move_vertical(&mut self, delta: isize, extend: bool) {
+    pub(super) fn move_vertical(&mut self, delta: isize, extend: bool) {
         if extend && self.selection_anchor.is_none() {
             self.selection_anchor = Some(self.cursor);
         }
@@ -369,7 +369,7 @@ impl EditableTextState {
         self.ime_preedit = None;
     }
 
-    fn push_undo(&mut self) {
+    pub(super) fn push_undo(&mut self) {
         if self.undo_stack.len() >= MAX_UNDO_STEPS {
             self.undo_stack.pop_front();
         }
@@ -378,7 +378,7 @@ impl EditableTextState {
         self.redo_stack.clear();
     }
 
-    fn delete_selection_inner(&mut self) {
+    pub(super) fn delete_selection_inner(&mut self) {
         if let Some((start, end)) = self.selected_range() {
             self.text.replace_range(start..end, "");
             self.cursor = start;
@@ -409,7 +409,7 @@ impl EditableTextState {
         p
     }
 
-    fn next_char_boundary(&self, pos: usize) -> usize {
+    pub(super) fn next_char_boundary(&self, pos: usize) -> usize {
         let len = self.text.len();
         let mut p = pos.min(len);
         if p >= len {
@@ -435,7 +435,7 @@ impl EditableTextState {
         p
     }
 
-    fn word_boundary_left(&self, pos: usize) -> usize {
+    pub(super) fn word_boundary_left(&self, pos: usize) -> usize {
         let mut p = pos.min(self.text.len());
         while p > 0 {
             let prev = self.prev_char_boundary(p);
@@ -456,7 +456,7 @@ impl EditableTextState {
         p
     }
 
-    fn word_boundary_right(&self, pos: usize) -> usize {
+    pub(super) fn word_boundary_right(&self, pos: usize) -> usize {
         let mut p = pos.min(self.text.len());
         while p < self.text.len() {
             let ch = self.text[p..].chars().next().unwrap();
