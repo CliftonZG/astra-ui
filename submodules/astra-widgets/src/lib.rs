@@ -1,0 +1,149 @@
+//! Declarative `View` trait, SwiftUI/Compose-style widgets, navigation, and O(1) virtual lists.
+//!
+//! # Example
+//!
+//! ```rust
+//! use astra_widgets::{Button, ButtonStyle, Text, VStack, VirtualListModel, WidgetTree};
+//!
+//! let mut tree = WidgetTree::new();
+//! let root = VStack::new(16.0)
+//!     .push(Text::new("My Counter").font_size(28.0).font_weight("Bold"))
+//!     .push(Button::new("Increment").style(ButtonStyle::Primary))
+//!     .padding(24.0)
+//!     .width_fill();
+//!
+//! tree.mount(root);
+//! assert_eq!(tree.node_count(), 3);
+//!
+//! let list = VirtualListModel::new(100_000, 32, 3);
+//! let range = list.visible_range(3200, 640);
+//! assert!(range.end - range.start < 35);
+//! ```
+
+pub mod caret_blink;
+pub mod callbacks;
+pub mod code_metrics;
+pub mod controls;
+pub mod data_viz;
+pub mod editable_text;
+pub mod extent_cache;
+pub mod form_controls;
+pub mod ide_controls;
+mod identity;
+pub mod layout_widgets;
+mod lazy_controller;
+mod list_detail;
+pub use list_detail::{ListDetail, ListDetailLayout};
+pub mod modifiers;
+pub mod modifier_types;
+pub mod navigation;
+pub mod overlay_layout;
+pub mod overlays;
+pub mod rich_controls;
+pub mod scroll_2d;
+mod scrollbar_style;
+pub mod shortcuts;
+mod unicode_text;
+pub mod view;
+pub mod virtual_list;
+
+pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
+pub use callbacks::{clear_click_handlers, invoke_click_handler, register_click_handler};
+pub use code_metrics::CodeEditorMetrics;
+pub use controls::{Button, HStack, Text, TextField, VStack, ZStack};
+pub use data_viz::{BarChartModel, BarDatum, DataPoint, PieArc, PieChartModel, PieSlice, SparklineModel};
+pub use editable_text::EditableTextState;
+pub use form_controls::{
+    Badge, Checkbox, Chip, ChipKind, CircularProgress, DropdownSelect, ProgressBar, RadioGroup,
+    SegmentedControl, Slider, Switch,
+};
+pub use ide_controls::{ScrollState, ScrollThumbMetrics, TextInputState, TreeNode, TreeViewState};
+pub use layout_widgets::{
+    Accordion, AccordionSection, LazyGridState, LazyListState, NavigationDrawer, NavigationRail,
+    Scaffold, SplitOrientation, SplitPane, TabItem, TabRow,
+};
+pub use modifiers::{ModifiedView, ViewExt};
+pub use modifier_types::{
+    CrossAlign, FlowDirection, FontWeightMode, MainJustify, TextAlignMode,
+};
+pub use navigation::{NavRoute, NavigationStack, TabBar};
+pub use overlay_layout::{OverlayRect, TooltipState};
+pub use overlays::{
+    AlertDialog, ContextMenu, Dialog, MenuItem, ModalBottomSheet, OverlayPlacement, Popover,
+    SheetDetent, SnackbarHost, ToastMessage, ToastQueue, ToastSeverity, Tooltip,
+};
+pub use rich_controls::{
+    CalendarDate, ColorPickerState, DatePickerState, DragDropState, SortColumn, SortDirection,
+    TableColumn, TableState,
+};
+pub use scroll_2d::{ScrollAxis, ScrollPhase, ScrollState2D, ScrollbarStyle, ScrollbarVisibility};
+pub use shortcuts::{FormFieldState, Shortcut, ShortcutRegistry, ValidationState};
+pub use view::{ButtonStyle, DropShadow, View, ViewId, ViewModifier, ViewNode, WidgetTree};
+pub use extent_cache::ExtentCache;
+pub use lazy_controller::{LazyListController, LazyViewportPlan, ScrollAnchor};
+pub use virtual_list::{DataGridModel, LazyMetrics, VirtualListModel, VirtualRange};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_stack_preserves_root() {
+        let mut nav = NavigationStack::new(NavRoute {
+            path: "/".into(),
+            title: "Home".into(),
+        });
+        assert!(nav.pop().is_none());
+        nav.push(NavRoute {
+            path: "/settings".into(),
+            title: "Settings".into(),
+        });
+        assert_eq!(nav.depth(), 2);
+        assert_eq!(nav.pop().unwrap().path, "/settings");
+        assert_eq!(nav.current().unwrap().path, "/");
+    }
+
+    #[test]
+    fn virtual_list_caps_mounted_items_for_huge_collections() {
+        let model = VirtualListModel::new(1_000_000, 28, 2);
+        let range = model.visible_range(28_000, 560);
+        assert_eq!(range.start, 998);
+        assert_eq!(range.end, 1023);
+    }
+
+    #[test]
+    fn text_input_and_tree_view_behave_cleanly() {
+        let mut input = TextInputState::new("fn main()");
+        input.move_left();
+        input.insert_char('x');
+        assert_eq!(input.text, "fn main(x)");
+        input.backspace();
+        assert_eq!(input.text, "fn main()");
+        assert_eq!(input.line_col(), (1, 9));
+
+        let mut tree = TreeViewState::new(vec![
+            TreeNode { id: "src".into(), label: "src".into(), is_dir: true, depth: 0, expanded: false },
+            TreeNode { id: "lib".into(), label: "lib.rs".into(), is_dir: false, depth: 1, expanded: false },
+        ]);
+        assert_eq!(tree.visible_nodes().len(), 1);
+        tree.toggle_expand("src");
+        assert_eq!(tree.visible_nodes().len(), 2);
+    }
+
+    #[test]
+    fn view_ext_applies_uniform_modifiers_to_any_widget() {
+        let mut tree = WidgetTree::new();
+        let sw = Switch::new(true)
+            .label("Glass")
+            .pad(12.0)
+            .rounded(8.0)
+            .fill_width()
+            .on_click_id("toggle_glass");
+        tree.mount(sw);
+        let root = tree.root().unwrap();
+        assert_eq!(root.modifiers.padding, Some(12.0));
+        assert_eq!(root.modifiers.corner_radius, Some(8.0));
+        assert!(root.modifiers.width_fill);
+        assert_eq!(root.modifiers.on_click.as_deref(), Some("toggle_glass"));
+    }
+}

@@ -1,0 +1,499 @@
+//! System font discovery (`fontdb`), shaping (`rustybuzz`), and rasterization (`swash`).
+
+use crate::atlas::{AtlasRegion, GlyphAtlas, GlyphKey};
+use crate::cache::ShapeCache;
+use crate::font_loader::{self, LoadedFont, PRIMARY_FONT_COUNT};
+use rustybuzz::{Face as HbFace, UnicodeBuffer};
+use std::sync::Arc;
+use swash::scale::{Render, ScaleContext, Source as SwashSource};
+use swash::zeno::Format;
+use swash::FontRef;
+
+/// Logical font family slot exposed to UI components.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FontStyle {
+    Sans,
+    SansMedium,
+    SansBold,
+    Mono,
+    MonoBold,
+    MonoItalic,
+}
+
+impl FontStyle {
+    fn slot(self) -> u8 {
+        match self {
+            Self::Sans => 0,
+            Self::SansBold => 1,
+            Self::Mono => 2,
+            Self::SansMedium => 3,
+            Self::MonoBold => 4,
+            Self::MonoItalic => 5,
+        }
+    }
+}
+
+/// Shaped, rasterized glyph positioned in logical pixels relative to line origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PositionedGlyph {
+    pub region: AtlasRegion,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Result of shaping a single line of text.
+#[derive(Debug, Clone, Default)]
+pub struct ShapedLine {
+    pub glyphs: Vec<PositionedGlyph>,
+    pub width: f32,
+    pub line_height: f32,
+}
+
+/// Unified text shaping and glyph rasterization engine backed by a GPU-ready [`GlyphAtlas`].
+pub struct TextEngine {
+    fonts: [Option<LoadedFont>; PRIMARY_FONT_COUNT],
+    fallbacks: Vec<(u8, LoadedFont)>,
+    scale_ctx: ScaleContext,
+    pub(crate) atlas: GlyphAtlas,
+    atlas_epoch: u64,
+    cache: ShapeCache,
+}
+
+impl Default for TextEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextEngine {
+    /// Discovers system Sans, Medium/Bold Sans, Monospace (Regular/Bold/Italic), and fallback fonts.
+    #[must_use]
+    pub fn new() -> Self {
+        let (fonts, fallbacks) = font_loader::load_system_fonts();
+        Self {
+            fonts,
+            fallbacks,
+            scale_ctx: ScaleContext::new(),
+            atlas: GlyphAtlas::default(),
+            atlas_epoch: 0,
+            cache: ShapeCache::default(),
+        }
+    }
+
+    /// Borrows the internal [`GlyphAtlas`] for GPU upload checks.
+    #[must_use]
+    pub fn atlas(&self) -> &GlyphAtlas {
+        &self.atlas
+    }
+
+    /// Mutably borrows the internal [`GlyphAtlas`] (e.g., to call `clear_dirty`).
+    pub fn atlas_mut(&mut self) -> &mut GlyphAtlas {
+        &mut self.atlas
+    }
+
+    /// Monotonically increasing counter incremented each time the glyph atlas is recycled.
+    #[must_use]
+    pub fn atlas_epoch(&self) -> u64 {
+        self.atlas_epoch
+    }
+
+    /// Returns `true` if at least one usable system font was discovered.
+    #[must_use]
+    pub fn has_fonts(&self) -> bool {
+        self.fonts.iter().any(Option::is_some) || !self.fallbacks.is_empty()
+    }
+
+    /// Returns the number of discovered fallback fonts in the multi-font chain.
+    #[must_use]
+    pub fn fallback_count(&self) -> usize {
+        self.fallbacks.len()
+    }
+
+    /// Returns a cloned `Arc` to the raw bytes currently bound to `style`, if loaded.
+    #[must_use]
+    pub fn primary_font_bytes(&self, style: FontStyle) -> Option<Arc<[u8]>> {
+        self.fonts[style.slot() as usize]
+            .as_ref()
+            .map(|f| Arc::clone(&f.data))
+    }
+
+    /// Replaces the font bytes for `style` after validating with `rustybuzz` and `swash`.
+    /// Clears cached lines and the glyph atlas and bumps [`Self::atlas_epoch`] on success.
+    pub fn register_font_bytes(&mut self, style: FontStyle, bytes: Vec<u8>) -> bool {
+        if HbFace::from_slice(&bytes, 0).is_none() || FontRef::from_index(&bytes, 0).is_none() {
+            return false;
+        }
+        self.fonts[style.slot() as usize] = Some(LoadedFont {
+            data: Arc::from(bytes),
+            index: 0,
+        });
+        self.invalidate_font_caches();
+        true
+    }
+
+    /// Appends a custom fallback font after validating with `rustybuzz` and `swash`.
+    /// Returns `false` if the bytes are invalid or fallback slots are exhausted.
+    pub fn add_fallback_font_bytes(&mut self, bytes: Vec<u8>) -> bool {
+        if HbFace::from_slice(&bytes, 0).is_none() || FontRef::from_index(&bytes, 0).is_none() {
+            return false;
+        }
+        let slot = font_loader::FALLBACK_SLOT_BASE.saturating_add(self.fallbacks.len() as u8);
+        if slot >= crate::icons::ICON_FONT_SLOT.saturating_sub(1) {
+            return false;
+        }
+        self.fallbacks.push((
+            slot,
+            LoadedFont {
+                data: Arc::from(bytes),
+                index: 0,
+            },
+        ));
+        self.invalidate_font_caches();
+        true
+    }
+
+    fn invalidate_font_caches(&mut self) {
+        self.cache.clear_lines();
+        self.atlas.clear();
+        self.atlas_epoch = self.atlas_epoch.wrapping_add(1);
+    }
+
+    /// Returns total [`Self::shape_line`] / [`Self::shape_line_cached`] cache hits.
+    #[must_use]
+    pub fn shape_cache_hits(&self) -> u64 {
+        self.cache.hits
+    }
+
+    /// Returns total [`Self::shape_line`] / [`Self::shape_line_cached`] cache misses.
+    #[must_use]
+    pub fn shape_cache_misses(&self) -> u64 {
+        self.cache.misses
+    }
+
+    /// Shapes a single line of text at `font_size_px` logical pixels and `scale_factor` DPI,
+    /// returning a zero-clone `Arc<ShapedLine>` from the bounded O(1) cache on hits.
+    pub fn shape_line_cached(
+        &mut self,
+        text: &str,
+        style: FontStyle,
+        font_size_px: f32,
+        scale_factor: f32,
+    ) -> Arc<ShapedLine> {
+        let dpi = crate::raster_scale(scale_factor);
+        let size_key = (font_size_px * 10.0).round() as u16;
+        let dpi_key = (dpi * 1000.0).round() as u16;
+        if let Some(hit) = self.cache.get_line(style, size_key, dpi_key, text) {
+            return hit;
+        }
+        let epoch = self.atlas_epoch;
+        let mut line = self.shape_line_uncached(text, style, font_size_px, dpi);
+        if self.atlas_epoch != epoch {
+            // The prefix still points into the erased atlas. Rebuild before caching.
+            let retry_epoch = self.atlas_epoch;
+            line = self.shape_line_uncached(text, style, font_size_px, dpi);
+            if self.atlas_epoch != retry_epoch {
+                // An oversized run cannot fit. Preserve metrics without publishing stale UVs.
+                line.glyphs.clear();
+                return Arc::new(line);
+            }
+        }
+        let shaped = Arc::new(line);
+        self.cache.insert_line(style, size_key, dpi_key, text, Arc::clone(&shaped));
+        shaped
+    }
+
+    /// Shapes a single line of text at `font_size_px` logical pixels and `scale_factor` DPI.
+    pub fn shape_line(
+        &mut self,
+        text: &str,
+        style: FontStyle,
+        font_size_px: f32,
+        scale_factor: f32,
+    ) -> ShapedLine {
+        (*self.shape_line_cached(text, style, font_size_px, scale_factor)).clone()
+    }
+
+    fn shape_line_uncached(
+        &mut self,
+        text: &str,
+        style: FontStyle,
+        font_size_px: f32,
+        dpi: f32,
+    ) -> ShapedLine {
+        let line_height = font_size_px * 1.32;
+        if text.is_empty() {
+            return ShapedLine { glyphs: Vec::new(), width: 0.0, line_height };
+        }
+
+        let Some((primary_slot, primary_data, primary_index)) = self.select_primary_font(style) else {
+            return ShapedLine {
+                glyphs: Vec::new(),
+                width: text.chars().count() as f32 * font_size_px * 0.55,
+                line_height,
+            };
+        };
+
+        let Some(hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
+            return ShapedLine { glyphs: Vec::new(), width: 0.0, line_height };
+        };
+
+        let upem = hb_face.units_per_em().max(1) as f32;
+        let px_scale = font_size_px / upem;
+        let raster_px = (font_size_px * dpi).max(6.0);
+        let size_tenths = quantize_size_tenths(raster_px);
+        let baseline_logical = font_size_px * 0.88;
+
+        let mut buffer = UnicodeBuffer::new();
+        buffer.push_str(text);
+        let shaped = rustybuzz::shape(&hb_face, &[], buffer);
+        let infos = shaped.glyph_infos();
+        let positions = shaped.glyph_positions();
+
+        let primary_swash = FontRef::from_index(&primary_data, primary_index as usize);
+        let mut cursor_x = 0.0_f32;
+        let mut glyphs = Vec::with_capacity(infos.len());
+
+        let mut i = 0;
+        while i < infos.len() {
+            let info = &infos[i];
+            let pos = &positions[i];
+            if info.glyph_id == 0 {
+                let cluster_start = (info.cluster as usize).min(text.len());
+                let mut cluster_end = text.len();
+                for next in &infos[i + 1..] {
+                    let c = next.cluster as usize;
+                    if c > cluster_start && c <= text.len() {
+                        cluster_end = c;
+                        break;
+                    }
+                }
+                while i + 1 < infos.len() && infos[i + 1].cluster == info.cluster && infos[i + 1].glyph_id == 0 {
+                    i += 1;
+                }
+                let cluster_text = text.get(cluster_start..cluster_end).unwrap_or("");
+                if !cluster_text.is_empty()
+                    && self.shape_fallback_cluster(
+                        cluster_text,
+                        FallbackShapeParams {
+                            skip_slot: primary_slot,
+                            font_size_px,
+                            raster_px,
+                            dpi,
+                            size_tenths,
+                            baseline_logical,
+                        },
+                        &mut cursor_x,
+                        &mut glyphs,
+                    )
+                {
+                    i += 1;
+                    continue;
+                }
+            }
+
+            let gid = info.glyph_id as u16;
+            if let Some(region) = self.rasterize_glyph(primary_slot, primary_swash, gid, raster_px, size_tenths) {
+                let gx = cursor_x + pos.x_offset as f32 * px_scale + region.left as f32 / dpi;
+                let gy = baseline_logical - pos.y_offset as f32 * px_scale - region.top as f32 / dpi;
+                if region.width > 0 && region.height > 0 {
+                    glyphs.push(PositionedGlyph { region, x: gx, y: gy });
+                }
+            }
+            cursor_x += pos.x_advance as f32 * px_scale;
+            i += 1;
+        }
+
+        ShapedLine { glyphs, width: cursor_x, line_height }
+    }
+
+    /// Measures the shaped advance width of `text` in logical pixels WITHOUT rasterizing
+    /// glyphs or dirtying the GPU [`GlyphAtlas`].
+    pub fn measure_width(&mut self, text: &str, style: FontStyle, font_size_px: f32) -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let size_key = (font_size_px * 10.0).round() as u16;
+        if let Some(w) = self.cache.get_width(style, size_key, text) {
+            return w;
+        }
+        let width = self.measure_width_no_raster(text, style, font_size_px);
+        self.cache.insert_width(style, size_key, text, width);
+        width
+    }
+
+    fn measure_width_no_raster(&self, text: &str, style: FontStyle, font_size_px: f32) -> f32 {
+        let Some((_, primary_data, primary_index)) = self.select_primary_font(style) else {
+            return text.chars().count() as f32 * font_size_px * 0.55;
+        };
+        let Some(hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
+            return text.chars().count() as f32 * font_size_px * 0.55;
+        };
+        let upem = hb_face.units_per_em().max(1) as f32;
+        let px_scale = font_size_px / upem;
+        let mut buffer = UnicodeBuffer::new();
+        buffer.push_str(text);
+        let shaped = rustybuzz::shape(&hb_face, &[], buffer);
+        shaped.glyph_positions().iter().map(|p| p.x_advance as f32 * px_scale).sum()
+    }
+
+    fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
+        let preferred = style.slot() as usize;
+        let fallback_order = [preferred, 0, 2, 1, 3, 4, 5];
+        for idx in fallback_order {
+            if let Some(font) = &self.fonts[idx] {
+                return Some((idx as u8, Arc::clone(&font.data), font.index));
+            }
+        }
+        self.fallbacks
+            .first()
+            .map(|(slot, font)| (*slot, Arc::clone(&font.data), font.index))
+    }
+
+    fn shape_fallback_cluster(
+        &mut self,
+        cluster_text: &str,
+        params: FallbackShapeParams,
+        cursor_x: &mut f32,
+        glyphs: &mut Vec<PositionedGlyph>,
+    ) -> bool {
+        let FallbackShapeParams {
+            skip_slot,
+            font_size_px,
+            raster_px,
+            dpi,
+            size_tenths,
+            baseline_logical,
+        } = params;
+        let Some(first_ch) = cluster_text.chars().next() else {
+            return false;
+        };
+
+        let mut candidates: Vec<(u8, Arc<[u8]>, u32)> = Vec::new();
+        for (slot, font) in &self.fallbacks {
+            if *slot != skip_slot {
+                candidates.push((*slot, Arc::clone(&font.data), font.index));
+            }
+        }
+        for (idx, opt) in self.fonts.iter().enumerate() {
+            let slot = idx as u8;
+            if slot != skip_slot {
+                if let Some(font) = opt {
+                    candidates.push((slot, Arc::clone(&font.data), font.index));
+                }
+            }
+        }
+
+        for (slot, data, index) in candidates {
+            let Some(fb_face) = HbFace::from_slice(&data, index) else {
+                continue;
+            };
+            if fb_face.glyph_index(first_ch).is_none() {
+                continue;
+            }
+            let mut buffer = UnicodeBuffer::new();
+            buffer.push_str(cluster_text);
+            let shaped = rustybuzz::shape(&fb_face, &[], buffer);
+            let infos = shaped.glyph_infos();
+            let positions = shaped.glyph_positions();
+            if infos.is_empty() || infos.iter().any(|g| g.glyph_id == 0) {
+                continue;
+            }
+
+            let fb_upem = fb_face.units_per_em().max(1) as f32;
+            let fb_px_scale = font_size_px / fb_upem;
+            let fb_swash = FontRef::from_index(&data, index as usize);
+
+            for (info, pos) in infos.iter().zip(positions.iter()) {
+                let gid = info.glyph_id as u16;
+                if let Some(region) = self.rasterize_glyph(slot, fb_swash, gid, raster_px, size_tenths) {
+                    let gx = *cursor_x + pos.x_offset as f32 * fb_px_scale + region.left as f32 / dpi;
+                    let gy = baseline_logical - pos.y_offset as f32 * fb_px_scale - region.top as f32 / dpi;
+                    if region.width > 0 && region.height > 0 {
+                        glyphs.push(PositionedGlyph { region, x: gx, y: gy });
+                    }
+                }
+                *cursor_x += pos.x_advance as f32 * fb_px_scale;
+            }
+            return true;
+        }
+        false
+    }
+
+    fn rasterize_glyph(
+        &mut self,
+        font_slot: u8,
+        swash_font: Option<FontRef<'_>>,
+        glyph_id: u16,
+        raster_px: f32,
+        size_tenths: u16,
+    ) -> Option<AtlasRegion> {
+        let key = GlyphKey { font_slot, glyph_id, size_tenths };
+        if let Some(cached) = self.atlas.get(&key) {
+            return Some(cached);
+        }
+        let sf = swash_font?;
+        let mut scaler = self.scale_ctx.builder(sf).size(raster_px).hint(true).build();
+        let region = if let Some(img) = Render::new(&[SwashSource::Outline])
+            .format(Format::Alpha)
+            .render(&mut scaler, glyph_id)
+        {
+            self.insert_glyph_with_recycle(
+                key,
+                img.placement.width,
+                img.placement.height,
+                img.placement.left,
+                img.placement.top,
+                &img.data,
+            )
+        } else {
+            EMPTY_REGION
+        };
+        Some(region)
+    }
+
+    pub(crate) fn insert_glyph_with_recycle(
+        &mut self,
+        key: GlyphKey,
+        gw: u32,
+        gh: u32,
+        left: i32,
+        top: i32,
+        mask: &[u8],
+    ) -> AtlasRegion {
+        if let Some(region) = self.atlas.insert(key, gw, gh, left, top, mask) {
+            return region;
+        }
+        self.atlas.clear();
+        self.cache.clear_lines();
+        self.atlas_epoch = self.atlas_epoch.saturating_add(1);
+        self.atlas
+            .insert(key, gw, gh, left, top, mask)
+            .unwrap_or(EMPTY_REGION)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FallbackShapeParams {
+    skip_slot: u8,
+    font_size_px: f32,
+    raster_px: f32,
+    dpi: f32,
+    size_tenths: u16,
+    baseline_logical: f32,
+}
+
+/// Quantizes raster pixel size into 5-tenth (`0.5px`) buckets to curb atlas churn during pinch zoom.
+fn quantize_size_tenths(raster_px: f32) -> u16 {
+    ((raster_px * 2.0).round() as u16).saturating_mul(5)
+}
+
+const EMPTY_REGION: AtlasRegion = AtlasRegion {
+    u0: 0.0,
+    v0: 0.0,
+    u1: 0.0,
+    v1: 0.0,
+    width: 0,
+    height: 0,
+    left: 0,
+    top: 0,
+};

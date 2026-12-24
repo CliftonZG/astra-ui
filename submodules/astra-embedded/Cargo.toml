@@ -1,0 +1,10 @@
+[package]
+name = "astra-embedded"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency no_std embedded display driver, input abstraction, static memory budget, and partial-strip software renderer for Astra UI."
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["std"]
+std = []

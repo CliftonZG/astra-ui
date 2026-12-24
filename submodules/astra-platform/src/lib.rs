@@ -1,0 +1,90 @@
+//! Multiplatform windowing, input, focus management, and accessibility semantics.
+//!
+//! # Example
+//!
+//! ```rust
+//! use astra_platform::{FocusManager, SemanticsNode, SemanticsRole, SemanticsState, SemanticsTree};
+//!
+//! let mut tree = SemanticsTree::new();
+//! tree.upsert(SemanticsNode {
+//!     id: 1,
+//!     role: SemanticsRole::Button,
+//!     label: "Increment".into(),
+//!     state: SemanticsState::default(),
+//!     children: vec![],
+//! });
+//! assert_eq!(tree.len(), 1);
+//!
+//! let mut focus = FocusManager::new();
+//! focus.set_order(vec![1, 2]);
+//! assert_eq!(focus.focus_next(), Some(1));
+//! assert_eq!(focus.focus_next(), Some(2));
+//! assert_eq!(focus.focus_next(), Some(1));
+//! ```
+
+pub mod accessibility;
+pub mod dynamic_theme;
+pub mod gestures;
+pub mod haptics;
+pub mod i18n;
+pub mod i18n_format;
+pub mod input;
+pub mod platform;
+pub mod responsive;
+pub mod services;
+pub mod storage;
+pub mod system;
+pub mod window;
+pub mod zoom;
+
+pub use accessibility::{
+    AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,
+    NoopAccessibilityBridge, SemanticsNode, SemanticsRole, SemanticsState, SemanticsTree,
+};
+pub use dynamic_theme::{
+    DynamicColorRoles, DynamicColorSource, NoopSystemThemePort, SystemThemePort,
+    SystemThemeSnapshot, ThemeSource,
+};
+pub use gestures::{GestureConfig, GestureEvent, GestureRecognizer, SwipeDirection};
+pub use haptics::{
+    HapticCapabilities, HapticEffect, HapticPolicy, HapticPort, HapticStep, HapticStyle,
+    NoopHapticPort,
+};
+pub use i18n::{
+    placeholder_names, LayoutDirection, Locale, PlaceholderMismatch, ResourceKey, StringCatalog,
+};
+pub use i18n_format::{
+    format_currency, format_date, format_number, format_percent, plural_category, DateStyle,
+    NumberFormatOptions, PluralCategory, PluralForms,
+};
+pub use input::{
+    ClipboardPort, EncoderEvent, FileDialogFilter, FileDialogOptions, FileDialogPort,
+    GesturePhase, HardwareButtonEvent, ImeEvent, InputEvent, KeyEvent, Modifiers,
+    NoopFileDialogPort, NoopSoftKeyboardPort, PointerButton, PointerEvent, SoftKeyboardPort,
+};
+pub use platform::{PlatformAdapter, PlatformCapabilities, PlatformTarget};
+pub use responsive::{PlatformKind, ResponsiveBreakpoint};
+pub use services::{AdaptiveTokens, DesignLanguage};
+pub use storage::{KeyValueStoragePort, MemoryKeyValueStorage};
+pub use system::{
+    DragDropPayload, NotificationPort, NotificationRequest, SystemPreferences, WindowChrome,
+};
+pub use window::{
+    DisplayId, DisplayInfo, MultiWindowRegistry, PlatformWindow, SafeAreaInsets, SurfaceMetrics,
+    WindowConfig, WindowEvent, WindowId, WindowRecord,
+};
+pub use zoom::{ZoomAnchor, ZoomState};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_traversal_wraps_forward_and_backward() {
+        let mut focus = FocusManager::new();
+        focus.set_order(vec![10, 20, 30]);
+        assert_eq!(focus.focus_next(), Some(10));
+        assert_eq!(focus.focus_prev(), Some(30));
+        assert_eq!(focus.focus_next(), Some(10));
+    }
+}

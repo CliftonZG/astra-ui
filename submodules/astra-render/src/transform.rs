@@ -1,0 +1,439 @@
+//! 2D transforms and display-list translation / opacity helpers.
+
+use crate::display_list::{DisplayList, DrawCommand};
+use crate::effects::BackdropMaterial;
+use serde::{Deserialize, Serialize};
+
+/// 2D affine translation and scale transform applied to a [`crate::PaintNode`] subtree.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Transform2D {
+    /// Translation offset `(dx, dy)` in logical screen pixels.
+    pub translate: (f32, f32),
+    /// Scale factors `(sx, sy)` around the local origin.
+    pub scale: (f32, f32),
+}
+
+impl Default for Transform2D {
+    fn default() -> Self {
+        Self {
+            translate: (0.0, 0.0),
+            scale: (1.0, 1.0),
+        }
+    }
+}
+
+impl Transform2D {
+    /// Identity transform with zero translation and unit scale.
+    #[must_use]
+    pub const fn identity() -> Self {
+        Self {
+            translate: (0.0, 0.0),
+            scale: (1.0, 1.0),
+        }
+    }
+
+    /// Creates a pure translation transform.
+    #[must_use]
+    pub const fn from_translation(dx: f32, dy: f32) -> Self {
+        Self {
+            translate: (dx, dy),
+            scale: (1.0, 1.0),
+        }
+    }
+}
+
+impl DrawCommand {
+    /// Returns a copy of this command translated by `(dx, dy)` logical pixels.
+    #[must_use]
+    pub fn translate(&self, dx: f32, dy: f32) -> Self {
+        if dx == 0.0 && dy == 0.0 {
+            return self.clone();
+        }
+        match self {
+            Self::FillRect { rect, color } => Self::FillRect {
+                rect: rect.translate(dx, dy),
+                color: *color,
+            },
+            Self::RoundedRect {
+                rect,
+                radius,
+                color,
+            } => Self::RoundedRect {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                color: *color,
+            },
+            Self::LinearGradient {
+                rect,
+                radius,
+                angle_deg,
+                start_color,
+                end_color,
+            } => Self::LinearGradient {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                angle_deg: *angle_deg,
+                start_color: *start_color,
+                end_color: *end_color,
+            },
+            Self::RoundedBorder {
+                rect,
+                radius,
+                width,
+                color,
+            } => Self::RoundedBorder {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                width: *width,
+                color: *color,
+            },
+            Self::BackdropSurface {
+                rect,
+                radius,
+                material,
+                policy,
+            } => Self::BackdropSurface {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                material: *material,
+                policy: *policy,
+            },
+            Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color,
+            } => Self::Shadow {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                blur: *blur,
+                color: *color,
+            },
+            Self::Ripple {
+                rect,
+                radius,
+                center: (cx, cy),
+                ripple_radius,
+                color,
+            } => Self::Ripple {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                center: (*cx + dx, *cy + dy),
+                ripple_radius: *ripple_radius,
+                color: *color,
+            },
+            Self::StrokeRect { rect, width, color } => Self::StrokeRect {
+                rect: rect.translate(dx, dy),
+                width: *width,
+                color: *color,
+            },
+            Self::Hairline {
+                x0,
+                y0,
+                x1,
+                y1,
+                color,
+            } => Self::Hairline {
+                x0: *x0 + dx,
+                y0: *y0 + dy,
+                x1: *x1 + dx,
+                y1: *y1 + dy,
+                color: *color,
+            },
+            Self::TextRun {
+                origin: (ox, oy),
+                text,
+                font_size,
+                color,
+            } => Self::TextRun {
+                origin: (*ox + dx, *oy + dy),
+                text: text.clone(),
+                font_size: *font_size,
+                color: *color,
+            },
+            Self::StyledTextRun {
+                origin: (ox, oy),
+                text,
+                font_size,
+                style,
+                color,
+            } => Self::StyledTextRun {
+                origin: (*ox + dx, *oy + dy),
+                text: text.clone(),
+                font_size: *font_size,
+                style: *style,
+                color: *color,
+            },
+            Self::AlignedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+            } => Self::AlignedTextRun {
+                rect: rect.translate(dx, dy),
+                text: text.clone(),
+                font_size: *font_size,
+                style: *style,
+                align: *align,
+                color: *color,
+            },
+            Self::Icon { rect, name, color } => Self::Icon {
+                rect: rect.translate(dx, dy),
+                name: name.clone(),
+                color: *color,
+            },
+            Self::ImageBlit { rect, texture_id } => Self::ImageBlit {
+                rect: rect.translate(dx, dy),
+                texture_id: *texture_id,
+            },
+            Self::RoundedImage {
+                rect,
+                radius,
+                texture_id,
+                tint,
+            } => Self::RoundedImage {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                texture_id: *texture_id,
+                tint: *tint,
+            },
+            Self::PushClip { rect } => Self::PushClip {
+                rect: rect.translate(dx, dy),
+            },
+            Self::PopClip | Self::PushLayer { .. } | Self::PopLayer => self.clone(),
+        }
+    }
+
+    /// Returns a copy of this command with its color alpha multiplied by `opacity` (`0.0..=1.0`).
+    #[must_use]
+    pub fn scale_opacity(&self, opacity: f32) -> Self {
+        let factor = opacity.clamp(0.0, 1.0);
+        if (factor - 1.0).abs() < f32::EPSILON {
+            return self.clone();
+        }
+        match self {
+            Self::FillRect { rect, color } => Self::FillRect {
+                rect: *rect,
+                color: color.scale_alpha(factor),
+            },
+            Self::RoundedRect {
+                rect,
+                radius,
+                color,
+            } => Self::RoundedRect {
+                rect: *rect,
+                radius: *radius,
+                color: color.scale_alpha(factor),
+            },
+            Self::LinearGradient {
+                rect,
+                radius,
+                angle_deg,
+                start_color,
+                end_color,
+            } => Self::LinearGradient {
+                rect: *rect,
+                radius: *radius,
+                angle_deg: *angle_deg,
+                start_color: start_color.scale_alpha(factor),
+                end_color: end_color.scale_alpha(factor),
+            },
+            Self::RoundedBorder {
+                rect,
+                radius,
+                width,
+                color,
+            } => Self::RoundedBorder {
+                rect: *rect,
+                radius: *radius,
+                width: *width,
+                color: color.scale_alpha(factor),
+            },
+            Self::BackdropSurface {
+                rect,
+                radius,
+                material,
+                policy,
+            } => Self::BackdropSurface {
+                rect: *rect,
+                radius: *radius,
+                material: scale_backdrop_material(*material, factor),
+                policy: *policy,
+            },
+            Self::Shadow {
+                rect,
+                radius,
+                blur,
+                color,
+            } => Self::Shadow {
+                rect: *rect,
+                radius: *radius,
+                blur: *blur,
+                color: color.scale_alpha(factor),
+            },
+            Self::Ripple {
+                rect,
+                radius,
+                center,
+                ripple_radius,
+                color,
+            } => Self::Ripple {
+                rect: *rect,
+                radius: *radius,
+                center: *center,
+                ripple_radius: *ripple_radius,
+                color: color.scale_alpha(factor),
+            },
+            Self::StrokeRect { rect, width, color } => Self::StrokeRect {
+                rect: *rect,
+                width: *width,
+                color: color.scale_alpha(factor),
+            },
+            Self::Hairline {
+                x0,
+                y0,
+                x1,
+                y1,
+                color,
+            } => Self::Hairline {
+                x0: *x0,
+                y0: *y0,
+                x1: *x1,
+                y1: *y1,
+                color: color.scale_alpha(factor),
+            },
+            Self::TextRun {
+                origin,
+                text,
+                font_size,
+                color,
+            } => Self::TextRun {
+                origin: *origin,
+                text: text.clone(),
+                font_size: *font_size,
+                color: color.scale_alpha(factor),
+            },
+            Self::StyledTextRun {
+                origin,
+                text,
+                font_size,
+                style,
+                color,
+            } => Self::StyledTextRun {
+                origin: *origin,
+                text: text.clone(),
+                font_size: *font_size,
+                style: *style,
+                color: color.scale_alpha(factor),
+            },
+            Self::AlignedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+            } => Self::AlignedTextRun {
+                rect: *rect,
+                text: text.clone(),
+                font_size: *font_size,
+                style: *style,
+                align: *align,
+                color: color.scale_alpha(factor),
+            },
+            Self::Icon { rect, name, color } => Self::Icon {
+                rect: *rect,
+                name: name.clone(),
+                color: color.scale_alpha(factor),
+            },
+            Self::RoundedImage {
+                rect,
+                radius,
+                texture_id,
+                tint,
+            } => Self::RoundedImage {
+                rect: *rect,
+                radius: *radius,
+                texture_id: *texture_id,
+                tint: tint.scale_alpha(factor),
+            },
+            Self::PushLayer { layer_id, opacity } => Self::PushLayer {
+                layer_id: *layer_id,
+                opacity: (*opacity * factor).clamp(0.0, 1.0),
+            },
+            Self::ImageBlit { .. } | Self::PushClip { .. } | Self::PopClip | Self::PopLayer => {
+                self.clone()
+            }
+        }
+    }
+}
+
+impl DisplayList {
+    /// Returns a new [`DisplayList`] with all command geometries translated by `(dx, dy)`.
+    #[must_use]
+    pub fn translate(&self, dx: f32, dy: f32) -> Self {
+        if dx == 0.0 && dy == 0.0 {
+            return self.clone();
+        }
+        Self {
+            commands: self
+                .commands
+                .iter()
+                .map(|cmd| cmd.translate(dx, dy))
+                .collect(),
+        }
+    }
+}
+
+fn scale_backdrop_material(material: BackdropMaterial, factor: f32) -> BackdropMaterial {
+    match material {
+        BackdropMaterial::Solid { color } => BackdropMaterial::Solid {
+            color: color.scale_alpha(factor),
+        },
+        BackdropMaterial::Tinted { tint, opacity } => BackdropMaterial::Tinted {
+            tint,
+            opacity: (opacity * factor).clamp(0.0, 1.0),
+        },
+        BackdropMaterial::Frosted {
+            tint,
+            blur_radius,
+            saturation,
+            rim_light,
+        } => BackdropMaterial::Frosted {
+            tint: tint.scale_alpha(factor),
+            blur_radius,
+            saturation,
+            rim_light,
+        },
+        BackdropMaterial::LiquidGlass {
+            tint,
+            blur_radius,
+            refraction,
+            dispersion,
+            rim_light,
+            thickness,
+            saturation,
+        } => BackdropMaterial::LiquidGlass {
+            tint: tint.scale_alpha(factor),
+            blur_radius,
+            refraction,
+            dispersion,
+            rim_light,
+            thickness,
+            saturation,
+        },
+        BackdropMaterial::CustomShader {
+            shader_id,
+            tint,
+            sample_radius,
+            params,
+        } => BackdropMaterial::CustomShader {
+            shader_id,
+            tint: tint.scale_alpha(factor),
+            sample_radius,
+            params,
+        },
+    }
+}

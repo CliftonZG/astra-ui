@@ -1,0 +1,11 @@
+[package]
+name = "astra-text"
+version = "0.9.0"
+edition = "2021"
+description = "Text shaping, rasterization, and shelf-packed GPU glyph atlas built on fontdb, rustybuzz, and swash."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+fontdb = "0.21"
+rustybuzz = "0.18"
+swash = "0.2"

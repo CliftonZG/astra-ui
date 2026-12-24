@@ -1,0 +1,10 @@
+[package]
+name = "astra-platform"
+version = "0.12.0"
+edition = "2021"
+description = "Multiplatform windowing, input, focus management, accessibility semantics, and platform adapter traits."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
