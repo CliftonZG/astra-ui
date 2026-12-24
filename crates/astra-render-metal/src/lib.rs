@@ -3,6 +3,11 @@
 //! Bypasses `wgpu` + `naga` translation and internal residency pools to talk directly to
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
+pub mod pipeline;
+pub use pipeline::MetalQuadVertex;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use pipeline::native::QuadPipeline;
+
 use astra_render::{DisplayList, RenderBackend};
 
 /// Clear color in linear RGBA.
