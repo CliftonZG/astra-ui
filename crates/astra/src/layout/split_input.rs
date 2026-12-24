@@ -187,6 +187,9 @@ impl AstraApp {
         let Some(split_id) = self.dragging_split_id else {
             return (false, None);
         };
+        if self.is_dock_divider(split_id) {
+            return self.drag_dock_divider(x, y);
+        }
         let Some((start_x, start_y, start_ratio)) = self.split_drag_origin else {
             return (false, None);
         };
@@ -275,6 +278,15 @@ impl AstraApp {
         else {
             return false;
         };
+        // A dock divider is captured by its own id (its owner is a `"Dock"`, not a `"SplitPane"`).
+        if self.is_dock_divider(fid) {
+            if let Some(ratio) = self.dock_divider_ratio(fid) {
+                self.dragging_split_id = Some(fid);
+                self.split_drag_origin = Some((x, y, ratio));
+                return true;
+            }
+            return false;
+        }
         let Some((split_id, spec)) = self.split_for_divider(fid) else {
             return false;
         };
@@ -283,9 +295,22 @@ impl AstraApp {
         true
     }
 
+    /// Current ratio encoded on a dock divider's P0-format label.
+    fn dock_divider_ratio(&self, divider_id: u64) -> Option<f32> {
+        self.nodes
+            .get(&divider_id)
+            .and_then(|n| n.label.as_deref())
+            .and_then(|l| l.split(':').nth(2))
+            .and_then(|r| r.parse().ok())
+    }
+
     /// Cancels an in-progress divider drag, restoring the pre-drag ratio. Returns an outcome when
     /// a drag was active so the caller can short-circuit `Escape` handling.
     pub(crate) fn cancel_split_drag(&mut self) -> Option<EventOutcome> {
+        let split_id = self.dragging_split_id?;
+        if self.is_dock_divider(split_id) {
+            return self.cancel_dock_divider_drag();
+        }
         let (split_id, (_, _, origin_ratio)) = (self.dragging_split_id?, self.split_drag_origin?);
         let changed = self.set_split_ratio(split_id, origin_ratio);
         self.dragging_split_id = None;
@@ -304,6 +329,9 @@ impl AstraApp {
         divider_id: u64,
         key: &str,
     ) -> Option<EventOutcome> {
+        if self.is_dock_divider(divider_id) {
+            return self.handle_dock_divider_key(divider_id, key);
+        }
         let (split_id, spec) = self.split_for_divider(divider_id)?;
         let step = spec.keyboard_step;
         let is_rtl = self.layout.effective_rtl(split_id);

@@ -36,6 +36,7 @@ impl AstraApp {
             self.dragging_text_id = None;
             self.dragging_split_id = None;
             self.split_drag_origin = None;
+            self.dragging_tab = None;
             self.reactive_bindings.clear();
         }
         let root_rtl = self.resource_env.is_rtl();

@@ -3,19 +3,21 @@
 //! Supports split, close (sibling absorbs space), swap, ratio resize, and maximize/restore,
 //! with a pure `layout()` that resolves every pane to a logical rectangle.
 
+use serde::{Deserialize, Serialize};
+
 /// Stable identifier of a pane inside a [`PaneGrid`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct PaneId(pub u64);
 
 /// Split direction: `Horizontal` places panes side by side, `Vertical` stacks them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SplitAxis {
     Horizontal,
     Vertical,
 }
 
 /// Plain logical rectangle (kept local so the model has zero cross-crate coupling).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PaneRect {
     pub x: f32,
     pub y: f32,
@@ -23,7 +25,7 @@ pub struct PaneRect {
     pub height: f32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Node {
     Pane(PaneId),
     Split {
@@ -132,7 +134,7 @@ fn layout_node(node: &Node, r: PaneRect, out: &mut Vec<(PaneId, PaneRect)>) {
 }
 
 /// Tiling pane grid state model.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaneGrid {
     root: Node,
     next_id: u64,

@@ -28,7 +28,7 @@ pub mod text;
 pub mod ui_widgets;
 
 pub use layout::{lazy, measure, mount, reconcile, scroll};
-pub(crate) use layout::{scroll_geometry, scroll_runtime, split};
+pub(crate) use layout::{dock_geometry, scroll_geometry, scroll_runtime, split};
 pub use paint::{overlays, painter};
 pub(crate) use paint::shadow;
 pub use runtime::{events, hit_test, host, reactive_bind, resources};
@@ -102,6 +102,8 @@ pub struct AstraApp {
     pub(crate) dragging_split_id: Option<u64>,
     /// Pointer start `(x, y)` and pre-drag ratio captured when a divider drag begins.
     pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
+    /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
+    pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
     pub(crate) nodes: BTreeMap<u64, ViewNode>,
     pub(crate) last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
@@ -151,6 +153,7 @@ impl AstraApp {
             dragging_text_id: None,
             dragging_split_id: None,
             split_drag_origin: None,
+            dragging_tab: None,
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
@@ -193,6 +196,7 @@ impl AstraApp {
         self.dragging_text_id = None;
         self.dragging_split_id = None;
         self.split_drag_origin = None;
+        self.dragging_tab = None;
         self.nodes.clear();
         self.last_rects.clear();
         self.last_display_list = DisplayList::new();
@@ -430,6 +434,12 @@ impl AstraApp {
     #[must_use]
     pub fn is_dragging_split(&self) -> bool {
         self.dragging_split_id.is_some() || self.split_drag_origin.is_some()
+    }
+
+    /// Whether a tab pointer drag is currently captured. Exposed for drag-capture lifecycle tests.
+    #[must_use]
+    pub fn is_dragging_tab(&self) -> bool {
+        self.dragging_tab.is_some()
     }
 }
 

@@ -89,6 +89,14 @@ impl AstraApp {
                         handled: true,
                     };
                 }
+                if self.dragging_tab.is_some() {
+                    let changed = self.drag_tab(x, y);
+                    return EventOutcome {
+                        action: None,
+                        needs_redraw: changed,
+                        handled: true,
+                    };
+                }
                 if let Some(drag_id) = self.dragging_text_id {
                     let changed = self.drag_select_text(drag_id, x);
                     return EventOutcome {
@@ -118,7 +126,13 @@ impl AstraApp {
                 let action = self.pointer_click(x, y);
                 // Capture a divider drag before any text-field selection drag.
                 self.begin_split_drag(x, y);
-                self.dragging_text_id = if self.dragging_split_id.is_some() {
+                // Then a tab drag (a sub-threshold press still resolves the click action above).
+                if self.dragging_split_id.is_none() {
+                    self.begin_tab_drag(x, y);
+                }
+                self.dragging_text_id = if self.dragging_split_id.is_some()
+                    || self.dragging_tab.is_some()
+                {
                     None
                 } else {
                     self.hit_targets
@@ -129,7 +143,8 @@ impl AstraApp {
                 let handled = action.is_some()
                     || focus_changed
                     || self.dragging_text_id.is_some()
-                    || self.dragging_split_id.is_some();
+                    || self.dragging_split_id.is_some()
+                    || self.dragging_tab.is_some();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
@@ -164,13 +179,15 @@ impl AstraApp {
                 }
             }
             UiEvent::PointerUp => {
+                let tab_action = self.commit_tab_drag();
+                let was_tab_drag = tab_action.is_some();
                 let was_text_drag = self.dragging_text_id.take().is_some();
                 let was_split_drag = self.dragging_split_id.take().is_some();
                 self.split_drag_origin = None;
                 EventOutcome {
-                    action: None,
-                    needs_redraw: false,
-                    handled: was_text_drag || was_split_drag,
+                    action: tab_action,
+                    needs_redraw: was_tab_drag,
+                    handled: was_text_drag || was_split_drag || was_tab_drag,
                 }
             }
             UiEvent::Scroll {
@@ -237,6 +254,9 @@ impl AstraApp {
             if let Some(outcome) = self.cancel_split_drag() {
                 return outcome;
             }
+            if let Some(outcome) = self.cancel_tab_drag() {
+                return outcome;
+            }
             if self.overlays.handle_escape() {
                 return EventOutcome {
                     action: None,
@@ -258,6 +278,11 @@ impl AstraApp {
         if let Some(fid) = self.hit_targets.focused_id() {
             if self.is_split_divider_node(fid) {
                 if let Some(outcome) = self.handle_split_divider_key(fid, key) {
+                    return outcome;
+                }
+            }
+            if mods.primary && self.is_dock_tab(fid) {
+                if let Some(outcome) = self.handle_dock_tab_key(fid, key, mods.shift) {
                     return outcome;
                 }
             }

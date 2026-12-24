@@ -492,3 +492,48 @@ let canvas = astra_render_wgpu::readback_rgba(&gpu, 256, 128, |encoder, view| {
     // record a render pass that writes `view`
 });
 ```
+
+## 15. Serializable Dock Layout
+
+A `DockLayout<T>` is a tiling pane grid whose panes each hold tabs. It is a plain serializable
+value: encode it to JSON, store it, and restore it later with an identical tree, ratios, active
+tabs, and `next_id`. The `dock(&layout, content)` builder renders a borrowed layout into a tab bar
+per pane over the active tab's body; `dock_titled` is the `T: Display` shorthand.
+
+```rust
+use astra::prelude::*;
+use astra::testing::TestScene;
+
+// 1. Build a model: one pane with two tabs, then split one tab into its own pane.
+let (mut layout, _root) =
+    DockLayout::new(vec!["readme.md".to_string(), "main.rs".to_string()]);
+layout.split_with_tab(&"main.rs".to_string(), SplitAxis::Horizontal);
+
+// 2. Render it. `content(&tab)` builds the active tab's body; `.titles(..)` names each tab.
+let mut scene = TestScene::new(Constraints { max_width: 800., max_height: 480. });
+let snap = scene.render(
+    dock(&layout, |tab: &String| text(tab.clone()))
+        .titles(|t| t.clone())
+        .size(800., 480.),
+);
+assert_eq!(snap.profile.nodes_repainted > 0, true);
+
+// 3. Serialize and restore: the decoded layout equals the original.
+let json = serde_json::to_string(&layout).expect("encode");
+let restored: DockLayout<String> = serde_json::from_str(&json).expect("decode");
+assert_eq!(restored, layout);
+```
+
+The dock never mutates its own model. Tab click/close, divider resize, and tab drag each return a
+caller action built from `command_prefix` (default `"dock"`):
+
+- `dock:activate:{pane}:{key}` and `dock:close:{pane}:{key}` flow through the unified command path
+  (pointer, `Enter`/`Space`, and `AccessibilityAction::Press` all resolve the same id).
+- `dock:resize:{boundary}` fires live while a divider is dragged (reusing the split-pane drag,
+  keyboard, and a11y machinery); map it to `layout.resize(pane, ratio)`.
+- `dock:movetab:{src}:{key}->{dst}#{index}` (reorder/move) and
+  `dock:splittab:{src}:{key}@{pane}:{h|v}` (edge-dock) come from a tab drag; map them to
+  `layout.move_tab(..)` / `layout.split_with_tab(..)`.
+
+Your update function applies these to the owned `DockLayout` and re-renders, keeping product policy
+in the app. An unchanged dock re-renders with zero layout and zero paint work.
