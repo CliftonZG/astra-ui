@@ -5,13 +5,19 @@
 
 pub mod draw;
 pub mod frame_encoder;
+pub mod gradient_pipeline;
 pub mod pipeline;
 pub mod scissor;
 pub mod surface;
 pub mod text_draw;
 pub mod text_pipeline;
+pub mod vector_path;
 pub use draw::{push_metal_quad, tessellate_quads};
 pub use frame_encoder::{build_scissored_quad_batches, ScissoredQuadBatch};
+pub use gradient_pipeline::MetalGradientVertex;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use gradient_pipeline::native::GradientPipeline;
+pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use frame_encoder::native::encode_display_list_quads;
 pub use scissor::{ClipStack, ScissorBounds};

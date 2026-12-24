@@ -35,13 +35,15 @@ pub use layout::{extent_cache, layout_widgets, lazy_controller, list_detail, nav
 pub use layout::list_detail::{ListDetail, ListDetailLayout};
 pub use overlay::{overlay_layout, overlays};
 pub use scroll::{scroll_2d, scrollbar_style};
-pub use text::{caret_blink, code_metrics, editable_text, unicode_text};
+pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_text};
+pub use rope_buffer::RopeBuffer;
 pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls};
 
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{
-    clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action,
-    register_click_handler, register_slider_handler,
+    clear_click_handlers, clear_window_click_handlers, invoke_click_handler,
+    invoke_slider_handler, is_slider_action, register_click_handler, register_slider_handler,
+    set_active_callback_window,
 };
 pub use code_metrics::CodeEditorMetrics;
 pub use controls::{Button, HStack, Text, TextField, VStack, ZStack};

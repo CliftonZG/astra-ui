@@ -19,13 +19,13 @@ type ClickHandler = Box<dyn FnMut() + 'static>;
 type SliderHandler = Box<dyn FnMut(f32) + 'static>;
 type HandlerKey = (u64, u32);
 
-struct Registry {
+struct WindowCallbacks {
     callsite_counts: HashMap<u64, u32>,
     handlers: HashMap<HandlerKey, ClickHandler>,
     sliders: HashMap<HandlerKey, SliderHandler>,
 }
 
-impl Registry {
+impl WindowCallbacks {
     fn new() -> Self {
         Self {
             callsite_counts: HashMap::new(),
@@ -45,6 +45,48 @@ impl Registry {
         *entry = entry.wrapping_add(1);
         (callsite, occ)
     }
+
+    fn clear(&mut self) {
+        self.handlers.clear();
+        self.sliders.clear();
+        self.callsite_counts.clear();
+    }
+}
+
+struct Registry {
+    active_window: String,
+    windows: HashMap<String, WindowCallbacks>,
+}
+
+impl Registry {
+    fn new() -> Self {
+        Self {
+            active_window: "default".to_string(),
+            windows: HashMap::new(),
+        }
+    }
+
+    fn current_mut(&mut self) -> &mut WindowCallbacks {
+        self.windows
+            .entry(self.active_window.clone())
+            .or_insert_with(WindowCallbacks::new)
+    }
+}
+
+/// Switches the active window scope for subsequent callback registration, invocation, and clears.
+pub fn set_active_callback_window(label: &str) {
+    CLICK_REGISTRY.with(|cell| {
+        cell.borrow_mut().active_window = label.to_string();
+    });
+}
+
+/// Clears callbacks registered only for `label`, leaving other open windows untouched.
+pub fn clear_window_click_handlers(label: &str) {
+    CLICK_REGISTRY.with(|cell| {
+        if let Some(win) = cell.borrow_mut().windows.get_mut(label) {
+            win.clear();
+        }
+    });
 }
 
 fn format_key(prefix: &str, (callsite, occ): HandlerKey) -> String {
@@ -67,8 +109,9 @@ pub fn register_click_handler(handler: impl FnMut() + 'static) -> String {
     let loc = Location::caller();
     CLICK_REGISTRY.with(|cell| {
         let mut reg = cell.borrow_mut();
-        let key = reg.next_key(loc);
-        reg.handlers.insert(key, Box::new(handler));
+        let cur = reg.current_mut();
+        let key = cur.next_key(loc);
+        cur.handlers.insert(key, Box::new(handler));
         format_key(CB_PREFIX, key)
     })
 }
@@ -79,8 +122,9 @@ pub fn register_slider_handler(handler: impl FnMut(f32) + 'static) -> String {
     let loc = Location::caller();
     CLICK_REGISTRY.with(|cell| {
         let mut reg = cell.borrow_mut();
-        let key = reg.next_key(loc);
-        reg.sliders.insert(key, Box::new(handler));
+        let cur = reg.current_mut();
+        let key = cur.next_key(loc);
+        cur.sliders.insert(key, Box::new(handler));
         format_key(SLIDER_PREFIX, key)
     })
 }
@@ -90,11 +134,11 @@ pub fn invoke_slider_handler(action_id: &str, value: f32) -> bool {
     let Some(key) = parse_key(action_id, SLIDER_PREFIX) else {
         return false;
     };
-    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().sliders.remove(&key));
+    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().current_mut().sliders.remove(&key));
     if let Some(mut f) = handler {
         f(value.clamp(0.0, 1.0));
         CLICK_REGISTRY.with(|cell| {
-            cell.borrow_mut().sliders.insert(key, f);
+            cell.borrow_mut().current_mut().sliders.insert(key, f);
         });
         true
     } else {
@@ -113,11 +157,11 @@ pub fn invoke_click_handler(action_id: &str) -> bool {
     let Some(key) = parse_key(action_id, CB_PREFIX) else {
         return false;
     };
-    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().handlers.remove(&key));
+    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().current_mut().handlers.remove(&key));
     if let Some(mut f) = handler {
         f();
         CLICK_REGISTRY.with(|cell| {
-            cell.borrow_mut().handlers.insert(key, f);
+            cell.borrow_mut().current_mut().handlers.insert(key, f);
         });
         true
     } else {
@@ -125,13 +169,10 @@ pub fn invoke_click_handler(action_id: &str) -> bool {
     }
 }
 
-/// Clears all registered closure click and slider handlers (call before rebuilding a view tree).
+/// Clears all registered closure click and slider handlers for the active window scope.
 pub fn clear_click_handlers() {
     CLICK_REGISTRY.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        reg.handlers.clear();
-        reg.sliders.clear();
-        reg.callsite_counts.clear();
+        cell.borrow_mut().current_mut().clear();
     });
 }
 
@@ -187,5 +228,31 @@ mod tests {
         }
         assert_ne!(ids[0], ids[1]);
         assert_ne!(ids[1], ids[2]);
+    }
+
+    #[test]
+    fn per_window_scope_isolates_clear_and_invoke() {
+        set_active_callback_window("win_a");
+        clear_click_handlers();
+        let a_hits = Rc::new(Cell::new(0));
+        let a_c = Rc::clone(&a_hits);
+        let id_a = register_click_handler(move || a_c.set(a_c.get() + 1));
+
+        set_active_callback_window("win_b");
+        clear_click_handlers();
+        let b_hits = Rc::new(Cell::new(0));
+        let b_c = Rc::clone(&b_hits);
+        let id_b = register_click_handler(move || b_c.set(b_c.get() + 1));
+
+        // Clearing window B must NOT clear window A's handler.
+        clear_window_click_handlers("win_b");
+        set_active_callback_window("win_b");
+        assert!(!invoke_click_handler(&id_b));
+
+        set_active_callback_window("win_a");
+        assert!(invoke_click_handler(&id_a));
+        assert_eq!(a_hits.get(), 1);
+        assert_eq!(b_hits.get(), 0);
+        set_active_callback_window("default");
     }
 }

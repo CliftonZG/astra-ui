@@ -10,8 +10,8 @@ use astra_render_wgpu::WgpuBackend;
 use astra_style_layout::{Constraints, StyleSheet, ThemeTokens};
 use astra_text::FontStyle;
 use astra_widgets::{
-    clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
-    ViewNode,
+    clear_window_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action,
+    set_active_callback_window, View, ViewNode,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -69,7 +69,8 @@ impl LiveWindow {
             .set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
         self.backend.set_effect_quality(self.config.effect_quality);
 
-        clear_click_handlers();
+        set_active_callback_window(&self.label);
+        clear_window_click_handlers(&self.label);
         let mut next_id = 1u64;
         let root_node = (self.build)(&mut next_id);
         let bounds = Constraints {
@@ -141,6 +142,7 @@ impl MultiWindowRunner {
 
     fn close_window(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
         if let Some(label) = self.labels.remove(&id) {
+            clear_window_click_handlers(&label);
             self.manager.close(&label);
         }
         self.live.remove(&id);
@@ -214,6 +216,7 @@ impl ApplicationHandler for MultiWindowRunner {
                 win.cursor = (x, y);
                 if let Some((sid, rect)) = win.dragging_slider.clone() {
                     let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                    set_active_callback_window(&win.label);
                     if invoke_slider_handler(&sid, frac) {
                         win.render_now();
                     }
@@ -234,6 +237,7 @@ impl ApplicationHandler for MultiWindowRunner {
                 ..
             } => {
                 let (x, y) = win.cursor;
+                set_active_callback_window(&win.label);
                 let slider_rect = win.astra.hit_targets.hit_test(x, y).and_then(|t| {
                     t.action
                         .as_deref()
