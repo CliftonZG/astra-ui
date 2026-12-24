@@ -26,6 +26,7 @@ use astra_render::DisplayList;
 use std::time::Duration;
 
 mod preview;
+pub use preview::{PreviewCell, PreviewCellsExt, PreviewEnv, PreviewMatrix, ThemeVariant};
 
 /// Absolute ceiling on sub-steps for the bounded time drivers, guarding against a
 /// zero or sub-nanosecond `step` so a driver can never spin unbounded (`max` is the
