@@ -37,7 +37,10 @@ pub use text::{caret_blink, code_metrics, editable_text, unicode_text};
 pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls};
 
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
-pub use callbacks::{clear_click_handlers, invoke_click_handler, register_click_handler};
+pub use callbacks::{
+    clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action,
+    register_click_handler, register_slider_handler,
+};
 pub use code_metrics::CodeEditorMetrics;
 pub use controls::{Button, HStack, Text, TextField, VStack, ZStack};
 pub use data_viz::{BarChartModel, BarDatum, DataPoint, PieArc, PieChartModel, PieSlice, SparklineModel};

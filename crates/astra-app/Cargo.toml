@@ -1,0 +1,15 @@
+[package]
+name = "astra-app"
+version = "0.1.0"
+edition = "2021"
+description = "Unified desktop/mobile application runner driving the real AstraApp pipeline over wgpu."
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+astra = { path = "../astra" }
+astra-render = { path = "../../submodules/astra-render" }
+astra-render-wgpu = { path = "../astra-render-wgpu" }
+astra-style-layout = { path = "../../submodules/astra-style-layout" }
+astra-text = { path = "../../submodules/astra-text" }
+astra-widgets = { path = "../../submodules/astra-widgets" }
+winit = "0.30"

@@ -1,0 +1,232 @@
+//! Unified application runner driving the real [`astra::AstraApp`] 7-stage pipeline over `wgpu`.
+//!
+//! Unlike the legacy fallback painter in `astra-render-wgpu::app_runner`, `astra-app` sits
+//! above both `astra` and `astra-render-wgpu` so every frame runs through real Flexbox layout,
+//! real text shaping, real widget painting, real hit-testing, and `on_click(|| ...)` closures.
+
+use astra::AstraApp;
+use astra_render::{EffectQuality, Rect, RenderBackend};
+use astra_render_wgpu::WgpuBackend;
+use astra_style_layout::{Constraints, StyleSheet, ThemeTokens};
+use astra_text::FontStyle;
+use astra_widgets::{
+    clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
+};
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+/// Window and theme configuration for [`run_app`].
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub title: String,
+    pub width: f32,
+    pub height: f32,
+    pub dark_mode: bool,
+    pub effect_quality: EffectQuality,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            title: "Astra App".into(),
+            width: 720.0,
+            height: 480.0,
+            dark_mode: true,
+            effect_quality: EffectQuality::Ultra,
+        }
+    }
+}
+
+impl AppConfig {
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.width = width.max(240.0);
+        self.height = height.max(160.0);
+        self
+    }
+
+    #[must_use]
+    pub fn dark_mode(mut self, dark: bool) -> Self {
+        self.dark_mode = dark;
+        self
+    }
+}
+
+struct ManagedApp<B> {
+    config: AppConfig,
+    build: B,
+    astra: AstraApp,
+    window: Option<Arc<Window>>,
+    backend: Option<WgpuBackend>,
+    size: (f32, f32),
+    scale_factor: f64,
+    cursor: (f32, f32),
+    dragging_slider: Option<(String, Rect)>,
+    occluded: bool,
+}
+
+impl<V: View, B: FnMut() -> V> ManagedApp<B> {
+    fn is_idle(&self) -> bool {
+        self.occluded
+            || self.size.0 <= 0.0
+            || self.size.1 <= 0.0
+            || self.window.as_ref().and_then(|w| w.is_minimized()).unwrap_or(false)
+    }
+
+    fn render_now(&mut self) {
+        if self.is_idle() {
+            return;
+        }
+        let (w, h) = self.size;
+        let Some(ref mut backend) = self.backend else {
+            return;
+        };
+
+        let bg = self.astra.theme.background;
+        backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
+        backend.set_effect_quality(self.config.effect_quality);
+
+        clear_click_handlers();
+        let view = (self.build)();
+        let bounds = Constraints {
+            max_width: w,
+            max_height: h,
+        };
+        let _ = self.astra.mount_and_render(view, bounds);
+
+        let dl = self.astra.display_list();
+        backend.begin_backdrop();
+        backend.begin_overlay();
+        backend.submit_backdrop_styled(dl, w, h, FontStyle::Sans);
+        backend.present_full_backdrop();
+    }
+}
+
+impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title(&self.config.title)
+            .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        self.scale_factor = window.scale_factor();
+        let phys = window.inner_size();
+        self.size = (
+            phys.width as f32 / self.scale_factor as f32,
+            phys.height as f32 / self.scale_factor as f32,
+        );
+        let backend = WgpuBackend::new(Arc::clone(&window)).expect("create wgpu backend");
+        self.window = Some(window);
+        self.backend = Some(backend);
+        event_loop.set_control_flow(ControlFlow::Wait);
+        self.render_now();
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Occluded(occ) => {
+                self.occluded = occ;
+                if !occ {
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
+                }
+            }
+            WindowEvent::Resized(sz) => {
+                if sz.width == 0 || sz.height == 0 {
+                    self.size = (0.0, 0.0);
+                    return;
+                }
+                if let Some(ref mut b) = self.backend {
+                    b.on_resize(sz.width, sz.height);
+                }
+                self.size = (
+                    sz.width as f32 / self.scale_factor as f32,
+                    sz.height as f32 / self.scale_factor as f32,
+                );
+                self.render_now();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let x = position.x as f32 / self.scale_factor as f32;
+                let y = position.y as f32 / self.scale_factor as f32;
+                self.cursor = (x, y);
+                if let Some((id, rect)) = self.dragging_slider.clone() {
+                    let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                    if invoke_slider_handler(&id, frac) {
+                        self.render_now();
+                    }
+                } else {
+                    self.astra.pointer_move(x, y);
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.dragging_slider = None;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let (x, y) = self.cursor;
+                let slider_rect = self
+                    .astra
+                    .hit_targets
+                    .hit_test(x, y)
+                    .and_then(|t| t.action.as_deref().filter(|a| is_slider_action(a)).map(|a| (a.to_string(), t.rect)));
+                if let Some((id, rect)) = slider_rect {
+                    let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                    self.dragging_slider = Some((id.clone(), rect));
+                    if invoke_slider_handler(&id, frac) {
+                        self.render_now();
+                    }
+                } else if let Some(action) = self.astra.pointer_click(x, y) {
+                    if invoke_click_handler(&action) {
+                        self.render_now();
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested if !self.is_idle() => self.render_now(),
+            _ => {}
+        }
+    }
+}
+
+/// Launches a native GPU window running the real [`AstraApp`] pipeline.
+pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
+    let theme = if config.dark_mode {
+        ThemeTokens::dark()
+    } else {
+        ThemeTokens::light()
+    };
+    let event_loop = EventLoop::new().expect("create event loop");
+    let mut app = ManagedApp {
+        config,
+        build,
+        astra: AstraApp::new(theme, StyleSheet::default()),
+        window: None,
+        backend: None,
+        size: (720.0, 480.0),
+        scale_factor: 2.0,
+        cursor: (0.0, 0.0),
+        dragging_slider: None,
+        occluded: false,
+    };
+    event_loop.run_app(&mut app).expect("run event loop");
+}

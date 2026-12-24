@@ -311,6 +311,12 @@ pub trait ViewExt: View + Sized {
         self.on_click_id(id)
     }
 
+    /// Attaches a typed normalized (`0.0..=1.0`) value callback for dragging sliders.
+    fn on_slider_change(self, handler: impl FnMut(f32) + 'static) -> ModifiedView<Self> {
+        let id = crate::callbacks::register_slider_handler(handler);
+        self.on_click_id(id)
+    }
+
     /// Sets the `flex_grow` factor for distributing free main-axis space inside a parent stack.
     fn flex_grow(self, grow: f32) -> ModifiedView<Self> {
         ModifiedView {
