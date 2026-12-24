@@ -142,6 +142,12 @@ pub struct ViewNode {
 }
 
 /// Core declarative interface implemented by every Astra widget and user component.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an Astra UI view",
+    label = "this is not a `View`",
+    note = "A view is a widget (`Text`, `Button`, `VStack`, …), a `col!`/`row!` tree, or anything built with `astra::prelude::*` builders.",
+    note = "If this is a `#[component]` function, make sure it returns `impl View` and that its body ends in a view expression (no trailing `;`)."
+)]
 pub trait View {
     fn into_node(self, next_id: &mut u64) -> ViewNode;
 }

@@ -111,12 +111,12 @@ impl<T: 'static> CxSignal<T> {
                 .values
                 .get(&self.id)
                 .cloned()
-                .expect("CxSignal used outside its owning thread/runtime");
+                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
             (cx.runtime.clone(), cell)
         });
         rt.track_read(self.id);
         let borrowed = cell.borrow();
-        let typed = borrowed.downcast_ref::<T>().expect("CxSignal type mismatch");
+        let typed = borrowed.downcast_ref::<T>().expect("signal read at the wrong type: this handle was created with a different `T` than the one used here");
         f(typed)
     }
 
@@ -136,7 +136,7 @@ impl<T: 'static> CxSignal<T> {
                 .values
                 .get(&self.id)
                 .cloned()
-                .expect("CxSignal used outside its owning thread/runtime");
+                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
             (cx.runtime.clone(), cell)
         });
         {
@@ -156,12 +156,12 @@ impl<T: 'static> CxSignal<T> {
                 .values
                 .get(&self.id)
                 .cloned()
-                .expect("CxSignal used outside its owning thread/runtime");
+                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
             (cx.runtime.clone(), cell)
         });
         let changed = {
             let mut borrowed = cell.borrow_mut();
-            let cur = borrowed.downcast_mut::<T>().expect("CxSignal type mismatch");
+            let cur = borrowed.downcast_mut::<T>().expect("signal written at the wrong type: this handle was created with a different `T` than the one used here");
             if *cur == next {
                 false
             } else {
@@ -181,12 +181,12 @@ impl<T: 'static> CxSignal<T> {
                 .values
                 .get(&self.id)
                 .cloned()
-                .expect("CxSignal used outside its owning thread/runtime");
+                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
             (cx.runtime.clone(), cell)
         });
         {
             let mut borrowed = cell.borrow_mut();
-            let cur = borrowed.downcast_mut::<T>().expect("CxSignal type mismatch");
+            let cur = borrowed.downcast_mut::<T>().expect("signal written at the wrong type: this handle was created with a different `T` than the one used here");
             f(cur);
         }
         rt.notify_signal(self.id);
@@ -216,12 +216,12 @@ impl<T: Clone + 'static> CxMemo<T> {
                 .values
                 .get(&self.id)
                 .cloned()
-                .expect("CxMemo used outside its owning thread/runtime");
+                .expect("memo not found in the current reactive runtime: `memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
             (cx.runtime.clone(), cell)
         });
         rt.track_read(self.id);
         let borrowed = cell.borrow();
-        borrowed.downcast_ref::<T>().expect("CxMemo type mismatch").clone()
+        borrowed.downcast_ref::<T>().expect("memo read at the wrong type: this handle was created with a different `T` than the one used here").clone()
     }
 }
 
@@ -262,7 +262,7 @@ pub fn memo<T: Clone + PartialEq + 'static>(f: impl Fn() -> T + 'static) -> CxMe
             let val = inner.get();
             let changed = {
                 let mut b = out_cell.borrow_mut();
-                let cur = b.downcast_mut::<T>().expect("CxMemo type mismatch");
+                let cur = b.downcast_mut::<T>().expect("memo updated at the wrong type: this handle was created with a different `T` than the one used here");
                 if *cur == val {
                     false
                 } else {
