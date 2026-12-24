@@ -76,6 +76,7 @@ struct ManagedApp<B> {
     cursor: (f32, f32),
     dragging_slider: Option<(String, Rect)>,
     occluded: bool,
+    plugins: PluginRegistry,
 }
 
 impl<V: View, B: FnMut() -> V> ManagedApp<B> {
@@ -136,10 +137,19 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         self.window = Some(window);
         self.backend = Some(backend);
         event_loop.set_control_flow(ControlFlow::Wait);
+        self.plugins.init_all();
         self.render_now();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::CloseRequested) {
+            self.plugins.shutdown_all();
+            event_loop.exit();
+            return;
+        }
+        if self.plugins.dispatch_window_event(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Focused(false) => {
@@ -230,6 +240,15 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
 
 /// Launches a native GPU window running the real [`AstraApp`] pipeline.
 pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
+    run_app_with_plugins(config, PluginRegistry::new(), build);
+}
+
+/// Launches a native GPU window with registered [`AstraPlugin`] lifecycle hooks.
+pub fn run_app_with_plugins<V: View>(
+    config: AppConfig,
+    plugins: PluginRegistry,
+    build: impl FnMut() -> V + 'static,
+) {
     let theme = if config.dark_mode {
         ThemeTokens::dark()
     } else {
@@ -247,6 +266,7 @@ pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
         cursor: (0.0, 0.0),
         dragging_slider: None,
         occluded: false,
+        plugins,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
