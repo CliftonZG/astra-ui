@@ -9,5 +9,6 @@ license = "MIT OR Apache-2.0"
 astra-render = { path = "../../submodules/astra-render" }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+core-graphics-types = "0.1"
 metal = "0.31"
 objc = "0.2"
