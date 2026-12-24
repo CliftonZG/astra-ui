@@ -6,11 +6,13 @@
 
 pub mod capabilities;
 pub mod menu;
+pub mod multi_window;
 pub mod plugin;
 pub mod protocol;
 pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
 pub use menu::{MenuItem, TrayConfig};
+pub use multi_window::MultiWindowApp;
 pub use plugin::{AstraPlugin, PluginRegistry};
 pub use protocol::ProtocolRegistry;
 pub use windows::{WindowEntry, WindowManager};
