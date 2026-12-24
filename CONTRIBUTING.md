@@ -14,6 +14,11 @@ Before merging, read the example as someone new to Astra. Can you tell what it d
 ## Repository checks
 
 - Keep all Rust source files ≤ 500 lines.
-- Standalone subsystems live in their own repositories under `submodules/`.
-- Before opening a PR, run:
+- Subsystem crates are vendored under `submodules/` and referenced by path; they are tracked directly in this repository, not git submodules. A plain `git clone` gets everything.
+- `Cargo.lock` is committed. Keep it in sync and verify reproducible builds with `cargo build --workspace --locked`.
+- Every `rust` code block in `README.md` and `docs/*.md` is compiled as a doctest (wired into `astra-app`). Keep them compiling; mark feature-gated snippets `rust,ignore` with a reason.
+- Public traits that users implement (e.g. `View`) carry `#[diagnostic::on_unimplemented]` with an actionable hint.
+- Prefer `Option`/`Result` over panicking on recoverable input. Where a panic is unavoidable, write a message that tells the caller what went wrong and how to fix it.
+- Keep diffs scoped to one concern; do not reformat lines you are not otherwise changing.
+- Before opening a PR, run the full gate on a Linux host (CI uses `ubuntu-latest`):
   `cargo test --workspace && cargo clippy --all-targets -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`

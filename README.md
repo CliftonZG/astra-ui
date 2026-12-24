@@ -65,9 +65,13 @@ understanding the pipeline, not for seeing a UI. Use the `astra-app` examples ab
 
 ## Ecosystem Map
 
-### Standalone Subsystem Repositories (`submodules/`)
+### Subsystem Crates (`submodules/`)
 
-| Repo | Responsibility |
+These are independently designed subsystem crates vendored into the workspace under
+`submodules/` and referenced by path. They are tracked directly in this repository —
+not git submodules — so a plain `git clone` gets everything, with no `git submodule update` step.
+
+| Crate | Responsibility |
 | --- | --- |
 | `astra-reactive` | Single-threaded `Signal`, `Memo::new_eq`, `untracked`, `Effect`, `Store`, scoped disposal |
 | `astra-style-layout` | SwiftUI-style modifiers, focused CSS cascade, safe `Overflow::Clip`/`TextWrap::Word`/`Ellipsis` defaults, incremental Flex/Grid with relayout boundaries |
