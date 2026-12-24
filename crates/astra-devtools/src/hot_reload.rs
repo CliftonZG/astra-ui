@@ -8,6 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+mod hybrid;
+pub use hybrid::{CodePatchPort, HybridReloadCoordinator, HybridReloadResult, PatchOutcome};
 mod report;
 pub use report::{ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate};
 mod surface;
