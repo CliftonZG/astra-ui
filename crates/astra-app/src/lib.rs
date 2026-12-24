@@ -6,8 +6,10 @@
 
 pub mod capabilities;
 pub mod plugin;
+pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
 pub use plugin::{AstraPlugin, PluginRegistry};
+pub use windows::{WindowEntry, WindowManager};
 
 use astra::AstraApp;
 use astra_render::{EffectQuality, Rect, RenderBackend};
