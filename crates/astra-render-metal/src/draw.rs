@@ -1,0 +1,127 @@
+//! Direct Metal tessellation and draw encoding for Astra [`DisplayList`] commands.
+
+use crate::pipeline::MetalQuadVertex;
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
+
+/// Appends 6 vertices (2 triangles) for a rounded/solid quad in clip-space NDC.
+pub fn push_metal_quad(
+    out: &mut Vec<MetalQuadVertex>,
+    rect: Rect,
+    viewport: (f32, f32),
+    color: ColorRgba,
+    radius: f32,
+) {
+    let vw = viewport.0.max(1.0);
+    let vh = viewport.1.max(1.0);
+    let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
+
+    let x0 = rect.x;
+    let y0 = rect.y;
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+    let half_size = [rect.width * 0.5, rect.height * 0.5];
+    let rgba = [color.r, color.g, color.b, color.a];
+
+    let tl = to_ndc(x0, y0);
+    let tr = to_ndc(x1, y0);
+    let bl = to_ndc(x0, y1);
+    let br = to_ndc(x1, y1);
+
+    let v = |pos, local_uv| MetalQuadVertex {
+        pos,
+        local_uv,
+        color: rgba,
+        half_size,
+        radius,
+    };
+
+    out.extend_from_slice(&[
+        v(tl, [0.0, 0.0]),
+        v(tr, [1.0, 0.0]),
+        v(bl, [0.0, 1.0]),
+        v(tr, [1.0, 0.0]),
+        v(br, [1.0, 1.0]),
+        v(bl, [0.0, 1.0]),
+    ]);
+}
+
+/// Tessellates supported [`DrawCommand`] entries from `list` into [`MetalQuadVertex`] triangles.
+#[must_use]
+pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQuadVertex> {
+    let mut out = Vec::new();
+    for cmd in &list.commands {
+        match *cmd {
+            DrawCommand::FillRect { rect, color } => {
+                push_metal_quad(&mut out, rect, viewport, color, 0.0);
+            }
+            DrawCommand::RoundedRect {
+                rect,
+                radius,
+                color,
+            } => {
+                push_metal_quad(&mut out, rect, viewport, color, radius);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod native {
+    use crate::pipeline::{native::QuadPipeline, MetalQuadVertex};
+    use metal::{Device, MTLPrimitiveType, MTLResourceOptions, RenderCommandEncoderRef};
+
+    /// Uploads `vertices` into a shared Metal buffer and encodes a triangle draw call.
+    pub fn encode_quad_draw(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipeline: &QuadPipeline,
+        vertices: &[MetalQuadVertex],
+    ) {
+        if vertices.is_empty() {
+            return;
+        }
+        let byte_len = std::mem::size_of_val(vertices) as u64;
+        let ptr = vertices.as_ptr().cast::<std::ffi::c_void>();
+        let buffer = device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
+        encoder.set_render_pipeline_state(&pipeline.state);
+        encoder.set_vertex_buffer(0, Some(&buffer), 0);
+        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tessellate_quads_emits_ndc_triangles_for_fill_and_rounded_rects() {
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::FillRect {
+            rect: Rect::new(0.0, 0.0, 100.0, 50.0),
+            color: ColorRgba {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+        });
+        dl.push(DrawCommand::RoundedRect {
+            rect: Rect::new(100.0, 50.0, 100.0, 50.0),
+            radius: 8.0,
+            color: ColorRgba {
+                r: 0.0,
+                g: 0.5,
+                b: 1.0,
+                a: 1.0,
+            },
+        });
+
+        let verts = tessellate_quads(&dl, (200.0, 100.0));
+        assert_eq!(verts.len(), 12);
+        assert!((verts[0].pos[0] - (-1.0)).abs() < 1e-5);
+        assert!((verts[0].pos[1] - 1.0).abs() < 1e-5);
+        assert!((verts[6].radius - 8.0).abs() < 1e-5);
+    }
+}

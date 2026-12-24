@@ -3,9 +3,13 @@
 //! Bypasses `wgpu` + `naga` translation and internal residency pools to talk directly to
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
+pub mod draw;
 pub mod pipeline;
 pub mod surface;
 pub mod text_pipeline;
+pub use draw::{push_metal_quad, tessellate_quads};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use draw::native::encode_quad_draw;
 pub use pipeline::MetalQuadVertex;
 pub use text_pipeline::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
