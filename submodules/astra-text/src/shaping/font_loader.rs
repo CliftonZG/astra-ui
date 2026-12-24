@@ -1,7 +1,8 @@
 //! System font discovery helpers backed by `fontdb`.
 
 use fontdb::{Database, Family, ID, Query, Source, Style, Weight};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 pub(crate) const PRIMARY_FONT_COUNT: usize = 6;
@@ -74,6 +75,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
     #[cfg(target_os = "android")]
     db.load_fonts_dir("/system/fonts");
     let mut seen_ids = HashSet::new();
+    let mut file_cache: HashMap<PathBuf, Arc<[u8]>> = HashMap::new();
 
     let sans = load_first_matching(
         &db,
@@ -81,6 +83,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("SF Pro Text"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::Name("Noto Sans"), Family::SansSerif], Weight::NORMAL, Style::Normal),
             (&[Family::Name("Arial"), Family::SansSerif], Weight::NORMAL, Style::Normal),
         ],
+        &mut file_cache,
     );
     let sans_bold = load_first_matching(
         &db,
@@ -88,6 +91,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("SF Pro Display"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::Name("Noto Sans"), Family::SansSerif], Weight::BOLD, Style::Normal),
             (&[Family::Name("Arial"), Family::SansSerif], Weight::BOLD, Style::Normal),
         ],
+        &mut file_cache,
     );
     let mono = load_first_matching(
         &db,
@@ -95,6 +99,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Name("Roboto Mono"), Family::Monospace], Weight::NORMAL, Style::Normal),
             (&[Family::Name("Courier New"), Family::Monospace], Weight::NORMAL, Style::Normal),
         ],
+        &mut file_cache,
     );
     let sans_medium = load_first_matching(
         &db,
@@ -103,6 +108,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("SF Pro Display"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::SansSerif], Weight::SEMIBOLD, Style::Normal),
             (&[Family::Name("Arial"), Family::SansSerif], Weight::NORMAL, Style::Normal),
         ],
+        &mut file_cache,
     );
     let mono_bold = load_first_matching(
         &db,
@@ -110,6 +116,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Name("Roboto Mono"), Family::Monospace], Weight::BOLD, Style::Normal),
             (&[Family::Name("Courier New"), Family::Monospace], Weight::BOLD, Style::Normal),
         ],
+        &mut file_cache,
     );
     let mono_italic = load_first_matching(
         &db,
@@ -118,6 +125,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             (&[Family::Name("Courier New"), Family::Monospace], Weight::NORMAL, Style::Italic),
             (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Monospace], Weight::NORMAL, Style::Normal),
         ],
+        &mut file_cache,
     );
 
     let mut fallbacks = Vec::new();
@@ -128,7 +136,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
             style: Style::Normal,
             ..Query::default()
         };
-        if let Some((id, font)) = load_query(&db, &query) {
+        if let Some((id, font)) = load_query(&db, &query, &mut file_cache) {
             if seen_ids.insert(id) {
                 let slot = FALLBACK_SLOT_BASE.saturating_add(fallbacks.len() as u8);
                 fallbacks.push((slot, font));
@@ -196,24 +204,36 @@ fn apply_android_file_fallbacks(
 fn load_first_matching(
     db: &Database,
     candidates: &[(&[Family<'_>], Weight, Style)],
+    file_cache: &mut HashMap<PathBuf, Arc<[u8]>>,
 ) -> Option<(ID, LoadedFont)> {
     for (families, weight, style) in candidates {
         let query = Query { families, weight: *weight, style: *style, ..Query::default() };
-        if let Some(found) = load_query(db, &query) {
+        if let Some(found) = load_query(db, &query, file_cache) {
             return Some(found);
         }
     }
     None
 }
 
-fn load_query(db: &Database, query: &Query<'_>) -> Option<(ID, LoadedFont)> {
+fn load_query(
+    db: &Database,
+    query: &Query<'_>,
+    file_cache: &mut HashMap<PathBuf, Arc<[u8]>>,
+) -> Option<(ID, LoadedFont)> {
     let id = db.query(query)?;
     let face = db.face(id)?;
     let index = face.index;
     let data = match &face.source {
         Source::Binary(bytes) => Some(Arc::from(bytes.as_ref().as_ref())),
-        Source::File(path) => std::fs::read(path).ok().map(Arc::from),
-        Source::SharedFile(path, _) => std::fs::read(path).ok().map(Arc::from),
+        Source::File(path) | Source::SharedFile(path, _) => {
+            if let Some(cached) = file_cache.get(path) {
+                Some(Arc::clone(cached))
+            } else {
+                let loaded: Arc<[u8]> = Arc::from(std::fs::read(path).ok()?);
+                file_cache.insert(path.clone(), Arc::clone(&loaded));
+                Some(loaded)
+            }
+        }
     }?;
     Some((id, LoadedFont { data, index }))
 }
