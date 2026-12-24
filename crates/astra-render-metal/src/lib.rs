@@ -6,10 +6,14 @@
 pub mod draw;
 pub mod pipeline;
 pub mod surface;
+pub mod text_draw;
 pub mod text_pipeline;
 pub use draw::{push_metal_quad, tessellate_quads};
+pub use text_draw::push_metal_glyph_quad;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use draw::native::encode_quad_draw;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use text_draw::native::{encode_text_draw, upload_atlas_r8};
 pub use pipeline::MetalQuadVertex;
 pub use text_pipeline::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
