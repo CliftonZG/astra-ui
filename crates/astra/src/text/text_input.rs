@@ -74,6 +74,18 @@ impl TextInputPolicy {
         }
     }
 
+    /// Allows navigation and selection while blocking all mutations, undo/redo, and IME commits.
+    #[must_use]
+    pub fn read_only() -> Self {
+        Self {
+            enable_text_edit: false,
+            enable_delete_word: false,
+            enable_undo_redo: false,
+            enable_ime: false,
+            ..Self::default()
+        }
+    }
+
     /// Disables every built-in text editing action (useful when a host overrides all bindings).
     #[must_use]
     pub fn disabled() -> Self {
@@ -405,5 +417,29 @@ mod tests {
             TextInputEvent::PageDown { lines: 3, extend: false },
         ));
         assert_eq!(state.line_col().0, 4);
+    }
+
+    #[test]
+    fn policy_read_only_allows_selection_and_navigation_but_blocks_mutation() {
+        let mut state = EditableTextState::new("secret token");
+        state.cursor = 0;
+        let ro = TextInputPolicy::read_only();
+
+        // Mutations and IME must be blocked.
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Insert("X".into()), &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Backspace, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteForward, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordBackward, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordForward, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Undo, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Redo, &ro));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::ImeCommit("あ".into()), &ro));
+        assert_eq!(state.text, "secret token");
+
+        // Navigation and selection must still work.
+        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::MoveWordRight { extend: true }, &ro));
+        assert_eq!(state.selected_text(), Some("secret"));
+        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::SelectAll, &ro));
+        assert_eq!(state.selected_text(), Some("secret token"));
     }
 }

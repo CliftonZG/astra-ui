@@ -137,6 +137,21 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Focused(false) => {
+                self.dragging_slider = None;
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.scale_factor = scale_factor;
+                self.dragging_slider = None;
+                if let Some(ref w) = self.window {
+                    let phys = w.inner_size();
+                    self.size = (
+                        phys.width as f32 / self.scale_factor as f32,
+                        phys.height as f32 / self.scale_factor as f32,
+                    );
+                    w.request_redraw();
+                }
+            }
             WindowEvent::Occluded(occ) => {
                 self.occluded = occ;
                 if !occ {

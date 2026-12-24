@@ -139,3 +139,26 @@ fn windows_ctrl_right_skips_trailing_space_and_double_click_includes_it() {
     state.select_word_double_click_windows();
     assert_eq!(state.selected_text(), Some("alpha "));
 }
+
+#[test]
+fn crlf_line_endings_never_split_and_trim_cr_from_line_end() {
+    let mut state = EditableTextState::new("alpha\r\nbeta\r\ngamma");
+    state.move_doc_start(false);
+    state.move_line_end(false);
+    // Caret must sit BEFORE "\r\n", not between '\r' and '\n' or after '\r'.
+    assert_eq!(state.cursor, 5, "move_line_end must stop before \\r in CRLF");
+    assert_eq!(state.line_col(), (1, 6));
+
+    // Stepping right across "\r\n" must jump straight to 'b' on line 2 (atomic break).
+    state.move_right(false);
+    assert_eq!(state.cursor, 7, "move_right must jump across \\r\\n atomically");
+    assert_eq!(state.line_col(), (2, 1));
+
+    // Stepping left from line 2 col 1 must jump straight back before "\r\n".
+    state.move_left(false);
+    assert_eq!(state.cursor, 5, "move_left must jump across \\r\\n atomically");
+
+    // Triple-click line selection must exclude trailing '\r'.
+    state.select_line_at_cursor();
+    assert_eq!(state.selected_text(), Some("alpha"));
+}

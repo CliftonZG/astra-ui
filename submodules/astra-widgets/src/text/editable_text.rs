@@ -93,7 +93,10 @@ impl EditableTextState {
     pub fn select_line_at_cursor(&mut self) {
         let c = self.cursor.min(self.text.len());
         let start = self.text[..c].rfind('\n').map_or(0, |i| i + 1);
-        let end = self.text[c..].find('\n').map_or(self.text.len(), |i| c + i);
+        let mut end = self.text[c..].find('\n').map_or(self.text.len(), |i| c + i);
+        if end > start && self.text.as_bytes()[end - 1] == b'\r' {
+            end -= 1;
+        }
         self.selection_anchor = Some(start);
         self.cursor = end;
     }
@@ -172,7 +175,11 @@ impl EditableTextState {
             self.selection_anchor = Some(self.cursor);
         }
         let c = self.cursor.min(self.text.len());
-        self.cursor = self.text[c..].find('\n').map_or(self.text.len(), |i| c + i);
+        let mut end = self.text[c..].find('\n').map_or(self.text.len(), |i| c + i);
+        if end > 0 && self.text.as_bytes()[end - 1] == b'\r' {
+            end -= 1;
+        }
+        self.cursor = end;
         if !extend {
             self.selection_anchor = None;
         }
@@ -396,6 +403,11 @@ impl EditableTextState {
                 return 0;
             };
             p = idx;
+            // Treat CRLF (`\r\n`) as a single atomic line break.
+            if ch == '\n' && p > 0 && self.text.as_bytes()[p - 1] == b'\r' {
+                p -= 1;
+                break;
+            }
             if is_combining_or_extender(ch) && p > 0 {
                 continue;
             }
@@ -419,6 +431,10 @@ impl EditableTextState {
             return len;
         };
         p += first.len_utf8();
+        // Treat CRLF (`\r\n`) as a single atomic line break.
+        if first == '\r' && p < len && self.text.as_bytes()[p] == b'\n' {
+            return p + 1;
+        }
         while p < len {
             let next = self.text[p..].chars().next().unwrap();
             if is_combining_or_extender(next) {
