@@ -442,3 +442,53 @@ cells.assert_no_text_clipped();
 for an explicit list, or `.rtl()` / `.ltr()` to force direction regardless of locale. Reach for
 `assert_every(what, check)` as the general escape hatch (focus order, element counts) when the
 built-in label and clip probes are not enough.
+
+## 12. Golden-Image Assertion From a `TestScene` Snapshot (software, GPU-free)
+
+Render a view headlessly, capture its `display_list` to an RGBA buffer with
+`astra_render_software::capture`, and assert it against a committed software golden. Capture is
+byte-stable for identical input, so `pixel_hash()` is a reproducible key and `diff(..)` yields a
+structured, actionable `PixelDiff`. This is the **software profile** (schematic 5×7 text, opaque
+backdrops); it validates the software renderer's own output, not desktop-GPU text or glass parity.
+
+```rust
+use astra::prelude::*;
+use astra::testing::TestScene;
+use astra_render_software::{assert_golden, capture};
+
+// 1. Render a small view with the day-to-day API, headless (no window, no GPU).
+let mut scene = TestScene::new(Constraints { max_width: 160., max_height: 48. });
+let snap = scene.render(col![txt!("Save").size(120., 24.)]);
+
+// 2. Capture the frame's display list to a deterministic RGBA8 canvas.
+let bg = [14, 17, 23, 255];
+let canvas = capture(&snap.display_list, 160, 48, 1.0, bg);
+
+// 3. A re-capture of the same input is byte-identical: the pixel hash is a stable golden key.
+let golden = capture(&snap.display_list, 160, 48, 1.0, bg);
+assert_eq!(canvas.pixel_hash(), golden.pixel_hash());
+
+// 4. Diff with a per-channel tolerance; on failure `PixelDiff::summary()` names the first
+//    mismatching pixel and the max channel delta, so the assertion message is actionable.
+assert_golden(&canvas, &golden, 0).unwrap_or_else(|diff| panic!("{}", diff.summary()));
+
+// Export for visual inspection: PPM is always available and dependency-free.
+let ppm = canvas.to_ppm();
+assert!(ppm.starts_with(b"P6\n160 48\n255\n"));
+```
+
+Regenerating a file golden is a deliberate, opt-in step (never automatic): a test calls
+`astra_render_software::maybe_update_golden(path, &canvas)`, which writes the file **only** under
+`ASTRA_UPDATE_GOLDENS=1 cargo test` and is a no-op otherwise. PNG export is available behind the
+crate's default-off `png` feature (`canvas.to_png()`).
+
+The GPU path mirrors this with the same types: `astra_render_software::RgbaCanvas` comes back from
+`astra_render_wgpu::readback_rgba(&gpu, w, h, draw)`, so `diff`/`pixel_hash`/`to_ppm` work
+identically on GPU output. That snippet needs a live adapter, so it is not run here:
+
+```rust,ignore
+// requires a GPU adapter; see crates/astra-render-wgpu/src/renderer/glass/tests.rs
+let canvas = astra_render_wgpu::readback_rgba(&gpu, 256, 128, |encoder, view| {
+    // record a render pass that writes `view`
+});
+```

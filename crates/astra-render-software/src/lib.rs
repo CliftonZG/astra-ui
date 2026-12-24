@@ -31,9 +31,13 @@ use astra_embedded::{
 };
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 
+pub mod golden;
 pub mod raster;
 #[cfg(feature = "text")]
 mod text;
+pub use golden::{
+    assert_golden, capture, capture_snapshot_like, maybe_update_golden, PixelDiff, SIZE_MISMATCH,
+};
 pub use raster::RgbaCanvas;
 
 /// Adapter driving any [`DisplayDriver`] from Astra's retained [`DisplayList`].

@@ -9,6 +9,7 @@ license = "MIT OR Apache-2.0"
 astra-image = { path = "../astra-image" }
 astra-platform = { path = "../../submodules/astra-platform" }
 astra-render = { path = "../../submodules/astra-render" }
+astra-render-software = { path = "../astra-render-software" }
 astra-text = { path = "../../submodules/astra-text" }
 astra-widgets = { path = "../../submodules/astra-widgets" }
 wgpu = "24"

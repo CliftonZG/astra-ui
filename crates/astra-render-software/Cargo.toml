@@ -9,11 +9,14 @@ license = "MIT OR Apache-2.0"
 astra-render = { path = "../../submodules/astra-render" }
 astra-embedded = { path = "../../submodules/astra-embedded" }
 astra-text = { path = "../../submodules/astra-text", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
 default = []
 # CPU glyph blitting for `RgbaCanvas` (pulls in system font loading).
 text = ["dep:astra-text"]
+# `RgbaCanvas::to_png` using the already-locked `image`/`png` crates (PPM stays zero-dep).
+png = ["dep:image"]
 
 [dev-dependencies]
 astra = { path = "../astra" }
