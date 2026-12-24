@@ -17,6 +17,9 @@ pub enum SemanticsRole {
     List,
     ListItem,
     Dialog,
+    /// Interactive, resizable divider between two panes (maps to macOS AX split group,
+    /// AccessKit `Splitter`, ARIA `role="separator"` with a focusable resize handle).
+    Splitter,
 }
 
 /// Dynamic accessibility state flags.

@@ -241,52 +241,6 @@ impl View for Accordion {
     }
 }
 
-/// Split axis for a [`SplitPane`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum SplitOrientation {
-    #[default]
-    Horizontal,
-    Vertical,
-}
-
-/// Resizable two-pane splitter with ratio clamping and collapse toggle.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SplitPane {
-    pub orientation: SplitOrientation,
-    pub ratio: f32,
-    pub min_ratio: f32,
-    pub max_ratio: f32,
-    pub collapsed: bool,
-    pub modifiers: ViewModifier,
-}
-
-impl SplitPane {
-    #[must_use]
-    pub fn new(orientation: SplitOrientation, ratio: f32) -> Self {
-        Self { orientation, ratio: ratio.clamp(0.1, 0.9), min_ratio: 0.1, max_ratio: 0.9, collapsed: false, modifiers: ViewModifier::default() }
-    }
-    #[must_use]
-    pub fn bounds(mut self, min_ratio: f32, max_ratio: f32) -> Self {
-        let lo = min_ratio.clamp(0.0, 1.0);
-        let hi = max_ratio.clamp(lo, 1.0);
-        self.min_ratio = lo;
-        self.max_ratio = hi;
-        self.ratio = self.ratio.clamp(lo, hi);
-        self
-    }
-    pub fn set_ratio(&mut self, ratio: f32) { self.ratio = ratio.clamp(self.min_ratio, self.max_ratio); }
-    pub fn drag_by(&mut self, delta_px: f32, total_px: f32) {
-        if total_px > f32::EPSILON { self.set_ratio(self.ratio + delta_px / total_px); }
-    }
-    pub fn reset(&mut self) { self.collapsed = false; self.set_ratio(0.5); }
-}
-
-impl View for SplitPane {
-    fn into_node(self, next_id: &mut u64) -> ViewNode {
-        leaf_node(next_id, "SplitPane", Some(format!("{:.2}", self.ratio)), self.modifiers)
-    }
-}
-
 /// Stateful lazy list supporting sticky headers, scroll-to-index, and overscan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LazyListState {
