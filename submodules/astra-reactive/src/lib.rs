@@ -22,6 +22,7 @@
 //! ```
 
 pub mod cx;
+pub mod mapped;
 pub mod memo;
 pub mod resource;
 pub mod scheduler;
@@ -32,6 +33,7 @@ pub use cx::{
     batch_updates, effect, memo, on_cleanup, provide_context, signal, untrack, use_context,
     with_reactive_scope, CxMemo, CxSignal,
 };
+pub use mapped::{MappedMutSignal, MappedSignal};
 
 pub use memo::{Effect, Memo};
 pub use resource::Resource;
