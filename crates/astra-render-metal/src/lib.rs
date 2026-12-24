@@ -4,12 +4,16 @@
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
 pub mod draw;
+pub mod frame_encoder;
 pub mod pipeline;
 pub mod scissor;
 pub mod surface;
 pub mod text_draw;
 pub mod text_pipeline;
 pub use draw::{push_metal_quad, tessellate_quads};
+pub use frame_encoder::{build_scissored_quad_batches, ScissoredQuadBatch};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use frame_encoder::native::encode_display_list_quads;
 pub use scissor::{ClipStack, ScissorBounds};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use scissor::apply_scissor;
