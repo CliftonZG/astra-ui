@@ -4,9 +4,13 @@
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
 pub mod pipeline;
+pub mod text_pipeline;
 pub use pipeline::MetalQuadVertex;
+pub use text_pipeline::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipeline::native::QuadPipeline;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use text_pipeline::native::TextPipeline;
 
 use astra_render::{DisplayList, RenderBackend};
 
