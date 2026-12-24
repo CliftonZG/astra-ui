@@ -104,10 +104,12 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         };
         let _ = self.astra.mount_and_render(view, bounds);
 
-        let dl = self.astra.display_list();
+        let dl = self.astra.display_list().clone();
         backend.begin_backdrop();
         backend.begin_overlay();
-        backend.submit_backdrop_styled(dl, w, h, FontStyle::Sans);
+        backend.swap_text_engine(&mut self.astra.text_engine);
+        backend.submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
+        backend.swap_text_engine(&mut self.astra.text_engine);
         backend.present_full_backdrop();
     }
 }

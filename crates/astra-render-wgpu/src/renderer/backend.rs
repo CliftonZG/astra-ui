@@ -113,6 +113,13 @@ impl WgpuBackend {
         self.text_engine.atlas().glyph_count()
     }
 
+    /// Swaps this backend's CPU [`TextEngine`] with `other` so hosts like `astra-app`
+    /// can share a single glyph atlas, shape cache, and lazy fallback pool across
+    /// layout (`AstraApp`) and GPU tessellation (`WgpuBackend`) with zero locking overhead.
+    pub fn swap_text_engine(&mut self, other: &mut TextEngine) {
+        std::mem::swap(&mut self.text_engine, other);
+    }
+
     #[must_use]
     pub fn atlas_epoch(&self) -> u64 {
         self.text_engine.atlas_epoch()
