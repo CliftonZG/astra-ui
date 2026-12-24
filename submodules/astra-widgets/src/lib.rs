@@ -27,7 +27,9 @@ pub mod scroll;
 pub mod text;
 pub mod widgets;
 
-pub use core::{callbacks, modifier_types, modifiers, shortcuts, view};
+pub use core::{callbacks, keymap, modifier_types, modifiers, shared_string, shortcuts, view};
+pub use keymap::{KeyMatch, Keymap};
+pub use shared_string::SharedString;
 pub use core::identity;
 pub use layout::{extent_cache, layout_widgets, lazy_controller, list_detail, navigation, virtual_list};
 pub use layout::list_detail::{ListDetail, ListDetailLayout};
