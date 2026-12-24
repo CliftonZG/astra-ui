@@ -2,7 +2,7 @@
 
 use astra_render::Rect;
 use astra_style_layout::LayoutTree;
-use astra_widgets::ViewNode;
+use astra_widgets::{SemanticsRoleTag, ViewNode};
 
 /// Interactive hit-test entry generated from the laid-out widget tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,6 +16,11 @@ pub struct HitTarget {
     pub cursor: Option<String>,
     pub focusable: bool,
     pub scrollable: bool,
+    /// Explicit accessible role declared via `.role(..)`, used to classify interactivity.
+    pub role: Option<SemanticsRoleTag>,
+    /// Whether this target accepts activation/focus. Disabled controls stay in the list
+    /// (so they still swallow clicks) but are inert and skipped by `Tab` traversal.
+    pub enabled: bool,
 }
 
 impl HitTarget {
@@ -160,7 +165,7 @@ impl HitTestTree {
         let focusable: Vec<u64> = self
             .targets
             .iter()
-            .filter(|t| t.focusable)
+            .filter(|t| t.focusable && t.enabled)
             .map(|t| t.id)
             .collect();
         if focusable.is_empty() {
@@ -192,7 +197,12 @@ impl HitTestTree {
     /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
     pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
         let target = self.hit_test(x, y).cloned();
-        let next_focus = target.as_ref().filter(|t| t.focusable).map(|t| t.id);
+        // A disabled control still swallows the click (it is the topmost hit), but yields no
+        // focus and no action, so controls behind it are not activated.
+        let next_focus = target
+            .as_ref()
+            .filter(|t| t.focusable && t.enabled)
+            .map(|t| t.id);
         let focus_change = if next_focus != self.focused_id {
             let prev = self.focused_id;
             self.focused_id = next_focus;
@@ -201,7 +211,7 @@ impl HitTestTree {
             None
         };
         ClickOutcome {
-            action: target.and_then(|t| t.action),
+            action: target.filter(|t| t.enabled).and_then(|t| t.action),
             focus_change,
         }
     }
@@ -235,21 +245,22 @@ fn collect_targets(
     tree: &mut HitTestTree,
 ) {
     let scrollable = crate::scroll::is_scroll_kind(&node.kind);
+    let role = node.modifiers.role;
+    let enabled = node.modifiers.enabled != Some(false);
+    let role_interactive = role.is_some_and(SemanticsRoleTag::is_interactive);
+    let kind_focusable = matches!(
+        node.kind.as_str(),
+        "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor" | "SplitDivider"
+    );
+    // A container becomes a focusable control when it declares an interactive role (D5).
+    let focusable = kind_focusable || role_interactive;
     let interactive = node.modifiers.on_click.is_some()
         || node.modifiers.on_hover.is_some()
         || node.modifiers.on_right_click.is_some()
         || node.modifiers.on_double_click.is_some()
         || node.modifiers.cursor.is_some()
-        || matches!(
-            node.kind.as_str(),
-            "Button"
-                | "Switch"
-                | "Checkbox"
-                | "Slider"
-                | "TextField"
-                | "TextEditor"
-                | "SplitDivider"
-        );
+        || kind_focusable
+        || role_interactive;
     if interactive || scrollable {
         if let Some(rect) = rect_for(node.id.0).and_then(|rect| match clip {
             Some(clip) => rect.intersect(clip),
@@ -267,17 +278,10 @@ fn collect_targets(
                     on_right_click: node.modifiers.on_right_click.clone(),
                     on_double_click: node.modifiers.on_double_click.clone(),
                     cursor: node.modifiers.cursor.clone(),
-                    focusable: matches!(
-                        node.kind.as_str(),
-                        "Button"
-                            | "Switch"
-                            | "Checkbox"
-                            | "Slider"
-                            | "TextField"
-                            | "TextEditor"
-                            | "SplitDivider"
-                    ),
+                    focusable,
                     scrollable,
+                    role,
+                    enabled,
                 });
             }
         }

@@ -4,6 +4,7 @@ pub mod keymap;
 pub mod modifier_types;
 pub mod modifiers;
 pub mod pseudoclass;
+pub mod semantics;
 pub mod shared_string;
 pub mod shortcuts;
 pub mod view;

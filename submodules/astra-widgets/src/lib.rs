@@ -27,7 +27,8 @@ pub mod scroll;
 pub mod text;
 pub mod widgets;
 
-pub use core::{callbacks, keymap, modifier_types, modifiers, pseudoclass, shared_string, shortcuts, view};
+pub use core::{callbacks, keymap, modifier_types, modifiers, pseudoclass, semantics, shared_string, shortcuts, view};
+pub use semantics::SemanticsRoleTag;
 pub use pseudoclass::{resolve_style_token, PseudoClass, StyleRule};
 pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
 pub use shared_string::SharedString;

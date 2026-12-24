@@ -19,6 +19,6 @@ pub use astra_render::TextAlign;
 pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};
 pub use astra_widgets::{
     clear_click_handlers, invoke_click_handler, register_click_handler, Button, ButtonStyle,
-    CrossAlign, FlowDirection, FontWeightMode, HStack, MainJustify, Text, TextAlignMode,
-    TextField, VStack, View, ViewExt, ZStack,
+    CrossAlign, FlowDirection, FontWeightMode, HStack, MainJustify, SemanticsRoleTag, Text,
+    TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
 };

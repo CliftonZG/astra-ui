@@ -16,6 +16,8 @@ pub enum SemanticsRole {
     Slider,
     List,
     ListItem,
+    /// Navigational hyperlink (ARIA `role="link"`, AccessKit `Link`).
+    Link,
     Dialog,
     /// Interactive, resizable divider between two panes (maps to macOS AX split group,
     /// AccessKit `Splitter`, ARIA `role="separator"` with a focusable resize handle).
@@ -260,6 +262,28 @@ mod tests {
             next.iter().map(|(&id, _)| id).collect::<Vec<_>>(),
             vec![1, 2, 4]
         );
+    }
+
+    #[test]
+    fn disabled_node_round_trips_through_serde() {
+        let node = SemanticsNode {
+            id: 9,
+            role: SemanticsRole::Link,
+            label: "Docs".to_owned(),
+            state: SemanticsState {
+                focused: false,
+                disabled: true,
+                checked: Some(true),
+                value: None,
+            },
+            children: vec![],
+        };
+        let json = serde_json::to_string(&node).unwrap();
+        let decoded: SemanticsNode = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, node);
+        assert!(decoded.state.disabled);
+        assert_eq!(decoded.state.checked, Some(true));
+        assert_eq!(decoded.role, SemanticsRole::Link);
     }
 
     #[test]

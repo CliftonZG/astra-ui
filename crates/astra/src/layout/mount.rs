@@ -3,9 +3,9 @@
 
 use crate::measure::measure_view_node_with_env;
 use crate::reconcile::{
-    build_layout, build_style, parse_dir_override, semantics_role_for, PrebuiltView, ReconcileStats,
+    build_layout, build_style, parse_dir_override, semantics_label_for_node,
+    semantics_role_for_node, PrebuiltView, ReconcileStats,
 };
-use crate::resources::resolve_semantics_label;
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
 use astra_platform::{SemanticsNode, SemanticsState};
@@ -93,8 +93,8 @@ impl AstraApp {
 
         self.semantics.upsert(SemanticsNode {
             id: node.id.0,
-            role: semantics_role_for(&node.kind),
-            label: resolve_semantics_label(node, &self.resource_env),
+            role: semantics_role_for_node(node),
+            label: semantics_label_for_node(node, &self.resource_env),
             state: crate::reconcile::semantics_state_for(node, SemanticsState::default()),
             children: node.children.iter().map(|c| c.id.0).collect(),
         });

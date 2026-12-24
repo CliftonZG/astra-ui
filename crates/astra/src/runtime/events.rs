@@ -290,10 +290,7 @@ impl AstraApp {
                 || key == " "
                 || key.eq_ignore_ascii_case("Space")
             {
-                let action = self
-                    .hit_targets
-                    .target_by_id(fid)
-                    .and_then(|t| t.action.clone());
+                let action = self.resolve_activation(fid);
                 if action.is_some() {
                     return EventOutcome {
                         action,
