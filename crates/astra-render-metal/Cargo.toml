@@ -12,3 +12,10 @@ astra-render = { path = "../../submodules/astra-render" }
 core-graphics-types = "0.1"
 metal = "0.31"
 objc = "0.2"
+
+[dev-dependencies]
+raw-window-handle = "0.6"
+winit = "0.30"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
