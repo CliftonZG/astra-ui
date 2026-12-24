@@ -42,6 +42,8 @@ pub enum Expect {
     Action(String),
     /// The display list hashes to this value (golden snapshot).
     Snapshot(u64),
+    /// The frame rasterized by the renderer passed to [`Recording::play_with`] hashes to this value.
+    Pixels(u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,6 +149,7 @@ impl Recording {
                 Item::Expect(Expect::NoLabel(l)) => format!("expect no-label {l}"),
                 Item::Expect(Expect::Action(a)) => format!("expect action {a}"),
                 Item::Expect(Expect::Snapshot(h)) => format!("expect snapshot {h:016x}"),
+                Item::Expect(Expect::Pixels(h)) => format!("expect pixels {h:016x}"),
             };
             out.push_str(&line);
             out.push('\n');
@@ -202,6 +205,9 @@ impl Recording {
                         "snapshot" => Expect::Snapshot(
                             u64::from_str_radix(value.trim(), 16).map_err(|e| err(e.to_string()))?,
                         ),
+                        "pixels" => Expect::Pixels(
+                            u64::from_str_radix(value.trim(), 16).map_err(|e| err(e.to_string()))?,
+                        ),
                         other => return Err(err(format!("unknown expectation `{other}`"))),
                     });
                 }
@@ -212,7 +218,19 @@ impl Recording {
     }
 
     /// Replays every item against a fresh scene built from `build`, collecting failures.
-    pub fn play<V: View>(&self, mut build: impl FnMut() -> V) -> PlayReport {
+    ///
+    /// `Pixels` expectations fail here because no renderer is supplied; use [`Self::play_with`].
+    pub fn play<V: View>(&self, build: impl FnMut() -> V) -> PlayReport {
+        self.play_with(build, |_| None)
+    }
+
+    /// Like [`Self::play`], with `pixels` rasterizing a frame to a hash for `Pixels` expectations
+    /// (e.g. `astra_render_software::RgbaCanvas::pixel_hash`).
+    pub fn play_with<V: View>(
+        &self,
+        mut build: impl FnMut() -> V,
+        mut pixels: impl FnMut(&DisplayList) -> Option<u64>,
+    ) -> PlayReport {
         let mut scene = TestScene::new(Constraints { max_width: self.size.0, max_height: self.size.1 });
         let mut report = PlayReport::default();
         let mut pending_actions: Vec<String> = Vec::new();
@@ -239,6 +257,11 @@ impl Recording {
                             "snapshot mismatch: expected {h:016x}, got {:016x}",
                             snapshot_hash(&snap.display_list)
                         )),
+                        Expect::Pixels(h) => match pixels(&snap.display_list) {
+                            None => Some("pixels expectation needs a renderer (use play_with)".to_string()),
+                            Some(got) if got != *h => Some(format!("pixel mismatch: expected {h:016x}, got {got:016x}")),
+                            Some(_) => None,
+                        },
                         _ => None,
                     };
                     report.failures.extend(failure);

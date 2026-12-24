@@ -14,3 +14,6 @@ astra-text = { path = "../../submodules/astra-text", optional = true }
 default = []
 # CPU glyph blitting for `RgbaCanvas` (pulls in system font loading).
 text = ["dep:astra-text"]
+
+[dev-dependencies]
+astra = { path = "../astra" }
