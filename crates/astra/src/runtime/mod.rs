@@ -1,5 +1,6 @@
 pub mod error_boundary;
 pub mod events;
+pub mod executor;
 pub mod globals;
 pub mod hit_test;
 pub mod host;
