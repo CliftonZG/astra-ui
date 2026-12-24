@@ -383,7 +383,19 @@ impl TextEngine {
             }
         }
 
-        for (slot, data, index) in candidates {
+        let mut next_idx = 0usize;
+        loop {
+            while next_idx >= candidates.len() {
+                let Some((slot, font)) = font_loader::load_next_fallback(self.fallbacks.len()) else {
+                    return false;
+                };
+                if slot != skip_slot {
+                    candidates.push((slot, Arc::clone(&font.data), font.index));
+                }
+                self.fallbacks.push((slot, font));
+            }
+            let (slot, data, index) = candidates[next_idx].clone();
+            next_idx += 1;
             let Some(fb_face) = HbFace::from_slice(&data, index) else {
                 continue;
             };
@@ -416,7 +428,6 @@ impl TextEngine {
             }
             return true;
         }
-        false
     }
 
     fn rasterize_glyph(

@@ -3,7 +3,7 @@
 use fontdb::{Database, Family, ID, Query, Source, Style, Weight};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub(crate) const PRIMARY_FONT_COUNT: usize = 6;
 pub(crate) const FALLBACK_SLOT_BASE: u8 = 16;
@@ -39,7 +39,7 @@ fn installed_meslo_resolves_powerline_and_private_use_symbols() {
     if !db.faces().any(|face| face.families.iter().any(|(name, _)| name == "MesloLGS NF")) {
         return;
     }
-    let (_, fallbacks) = load_system_fonts();
+    let fallbacks = load_system_fallbacks_all();
     for ch in ['\u{e0b0}', '\u{e0b2}', '\u{f017}', '\u{f07c}', '\u{f113}', '\u{f126}', '\u{f179}'] {
         assert!(fallbacks.iter().any(|(_, font)| {
             rustybuzz::Face::from_slice(&font.data, font.index)
@@ -61,8 +61,76 @@ pub(crate) struct LoadedFont {
     pub(crate) index: u32,
 }
 
-/// Discover system fonts once per process. Every `TextEngine` shares the
-/// resulting font bytes through `Arc`s instead of scanning disk on creation.
+#[derive(Default)]
+struct LazyFallbacks {
+    db: Option<Database>,
+    loaded: Vec<(u8, LoadedFont)>,
+    seen_ids: HashSet<ID>,
+    file_cache: HashMap<PathBuf, Arc<[u8]>>,
+    next_family: usize,
+}
+
+fn fallback_state() -> &'static Mutex<LazyFallbacks> {
+    static STATE: OnceLock<Mutex<LazyFallbacks>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(LazyFallbacks::default()))
+}
+
+/// Lazily loads the next system fallback font family on demand (100% safe, zero SIGBUS).
+///
+/// Returns `Some((slot, font))` when a new fallback font becomes available, or `None`
+/// when all [`FALLBACK_FAMILIES`] have been exhausted.
+pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)> {
+    let mut state = fallback_state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if existing_len < state.loaded.len() {
+        return state.loaded.get(existing_len).cloned();
+    }
+    if state.next_family >= FALLBACK_FAMILIES.len() {
+        return None;
+    }
+    if state.db.is_none() {
+        let mut db = Database::new();
+        db.load_system_fonts();
+        #[cfg(target_os = "android")]
+        db.load_fonts_dir("/system/fonts");
+        state.db = Some(db);
+    }
+    while state.next_family < FALLBACK_FAMILIES.len() {
+        let family = FALLBACK_FAMILIES[state.next_family];
+        state.next_family += 1;
+        let query = Query {
+            families: &[Family::Name(family)],
+            weight: Weight::NORMAL,
+            style: Style::Normal,
+            ..Query::default()
+        };
+        let found = {
+            let LazyFallbacks { db, file_cache, .. } = &mut *state;
+            db.as_ref().and_then(|d| load_query(d, &query, file_cache))
+        };
+        if let Some((id, font)) = found {
+            if state.seen_ids.insert(id) {
+                let slot = FALLBACK_SLOT_BASE.saturating_add(state.loaded.len() as u8);
+                state.loaded.push((slot, font.clone()));
+                return Some((slot, font));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+fn load_system_fallbacks_all() -> Vec<(u8, LoadedFont)> {
+    let mut out = Vec::new();
+    while let Some(fb) = load_next_fallback(out.len()) {
+        out.push(fb);
+    }
+    out
+}
+
+/// Discover primary system fonts once per process. Fallback CJK/symbol/emoji fonts
+/// are loaded lazily via [`load_next_fallback`] only when an unmapped glyph appears.
 pub(crate) fn load_system_fonts() -> ([Option<LoadedFont>; PRIMARY_FONT_COUNT], Vec<(u8, LoadedFont)>) {
     static CACHE: OnceLock<SystemFonts> = OnceLock::new();
     let cached = CACHE.get_or_init(load_system_fonts_uncached);
@@ -74,7 +142,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
     db.load_system_fonts();
     #[cfg(target_os = "android")]
     db.load_fonts_dir("/system/fonts");
-    let mut seen_ids = HashSet::new();
     let mut file_cache: HashMap<PathBuf, Arc<[u8]>> = HashMap::new();
 
     let sans = load_first_matching(
@@ -128,21 +195,8 @@ fn load_system_fonts_uncached() -> SystemFonts {
         &mut file_cache,
     );
 
+    #[allow(unused_mut)]
     let mut fallbacks = Vec::new();
-    for &family in FALLBACK_FAMILIES {
-        let query = Query {
-            families: &[Family::Name(family)],
-            weight: Weight::NORMAL,
-            style: Style::Normal,
-            ..Query::default()
-        };
-        if let Some((id, font)) = load_query(&db, &query, &mut file_cache) {
-            if seen_ids.insert(id) {
-                let slot = FALLBACK_SLOT_BASE.saturating_add(fallbacks.len() as u8);
-                fallbacks.push((slot, font));
-            }
-        }
-    }
 
     #[allow(unused_mut)]
     let mut fonts = [
