@@ -109,3 +109,68 @@ pub(crate) fn adjust_next_regional_indicator(text: &str, pos: usize, after_first
     }
     after_first
 }
+
+/// Steps backward one grapheme cluster (CRLF, Regional Indicator pairs, combining marks, ZWJ).
+pub(crate) fn prev_grapheme_boundary(text: &str, pos: usize) -> usize {
+    let mut p = pos.min(text.len());
+    if p == 0 {
+        return 0;
+    }
+    let ri = adjust_prev_regional_indicator(text, p);
+    if ri != p {
+        return ri;
+    }
+    loop {
+        let Some((idx, ch)) = text[..p].char_indices().next_back() else {
+            return 0;
+        };
+        p = idx;
+        if ch == '\n' && p > 0 && text.as_bytes()[p - 1] == b'\r' {
+            p -= 1;
+            break;
+        }
+        if is_combining_or_extender(ch) && p > 0 {
+            continue;
+        }
+        if p > 0 && text[..p].ends_with('\u{200D}') {
+            p -= '\u{200D}'.len_utf8();
+            continue;
+        }
+        break;
+    }
+    p
+}
+
+/// Steps forward one grapheme cluster (CRLF, Regional Indicator pairs, combining marks, ZWJ).
+pub(crate) fn next_grapheme_boundary(text: &str, pos: usize) -> usize {
+    let len = text.len();
+    let mut p = pos.min(len);
+    if p >= len {
+        return len;
+    }
+    let Some(first) = text[p..].chars().next() else {
+        return len;
+    };
+    let ri_end = adjust_next_regional_indicator(text, p, p + first.len_utf8());
+    if ri_end != p + first.len_utf8() {
+        return ri_end;
+    }
+    p += first.len_utf8();
+    if first == '\r' && p < len && text.as_bytes()[p] == b'\n' {
+        return p + 1;
+    }
+    while p < len {
+        let next = text[p..].chars().next().unwrap();
+        if is_combining_or_extender(next) {
+            p += next.len_utf8();
+        } else if next == '\u{200D}' {
+            p += next.len_utf8();
+            if let Some(joined) = text[p..].chars().next() {
+                p += joined.len_utf8();
+            }
+        } else {
+            break;
+        }
+    }
+    p
+}

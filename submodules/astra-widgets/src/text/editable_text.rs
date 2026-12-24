@@ -2,8 +2,7 @@
 //! and bounded undo/redo history. Suitable for forms, chat composers, notes, and code editors.
 
 use crate::unicode_text::{
-    adjust_next_regional_indicator, adjust_prev_regional_indicator, is_combining_or_extender,
-    script_class, ScriptClass,
+    next_grapheme_boundary, prev_grapheme_boundary, script_class, ScriptClass,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -397,69 +396,11 @@ impl EditableTextState {
     }
 
     fn prev_char_boundary(&self, pos: usize) -> usize {
-        let mut p = pos.min(self.text.len());
-        if p == 0 {
-            return 0;
-        }
-        let ri = adjust_prev_regional_indicator(&self.text, p);
-        if ri != p {
-            return ri;
-        }
-        loop {
-            let Some((idx, ch)) = self.text[..p].char_indices().next_back() else {
-                return 0;
-            };
-            p = idx;
-            // Treat CRLF (`\r\n`) as a single atomic line break.
-            if ch == '\n' && p > 0 && self.text.as_bytes()[p - 1] == b'\r' {
-                p -= 1;
-                break;
-            }
-            if is_combining_or_extender(ch) && p > 0 {
-                continue;
-            }
-            // If immediately preceded by a ZWJ, keep walking across the joined base glyph.
-            if p > 0 && self.text[..p].ends_with('\u{200D}') {
-                p -= '\u{200D}'.len_utf8();
-                continue;
-            }
-            break;
-        }
-        p
+        prev_grapheme_boundary(&self.text, pos)
     }
 
     pub(super) fn next_char_boundary(&self, pos: usize) -> usize {
-        let len = self.text.len();
-        let mut p = pos.min(len);
-        if p >= len {
-            return len;
-        }
-        let Some(first) = self.text[p..].chars().next() else {
-            return len;
-        };
-        let ri_end = adjust_next_regional_indicator(&self.text, p, p + first.len_utf8());
-        if ri_end != p + first.len_utf8() {
-            return ri_end;
-        }
-        p += first.len_utf8();
-        // Treat CRLF (`\r\n`) as a single atomic line break.
-        if first == '\r' && p < len && self.text.as_bytes()[p] == b'\n' {
-            return p + 1;
-        }
-        while p < len {
-            let next = self.text[p..].chars().next().unwrap();
-            if is_combining_or_extender(next) {
-                p += next.len_utf8();
-            } else if next == '\u{200D}' {
-                p += next.len_utf8();
-                if let Some(joined) = self.text[p..].chars().next() {
-                    p += joined.len_utf8();
-                }
-            } else {
-                break;
-            }
-        }
-        p
+        next_grapheme_boundary(&self.text, pos)
     }
 
     pub(super) fn word_boundary_left(&self, pos: usize) -> usize {

@@ -23,9 +23,9 @@ pub use live_file::LiveFile;
 mod hot_reload;
 #[cfg(feature = "hot-reload")]
 pub use hot_reload::{
-    CodePatchPort, HotReload, HybridReloadCoordinator, HybridReloadResult, PatchOutcome,
-    ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate, ReloadSurface,
-    RenderScope, SurfaceId,
+    CodePatchPort, HotReload, HybridReloadCoordinator, HybridReloadResult, JumpSlot, JumpTable,
+    PatchOutcome, ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate,
+    ReloadSurface, RenderScope, SurfaceId,
 };
 mod live_values;
 #[cfg(feature = "hot-reload")]

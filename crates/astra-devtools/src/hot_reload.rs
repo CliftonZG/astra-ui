@@ -10,6 +10,8 @@ use std::time::Instant;
 
 mod hybrid;
 pub use hybrid::{CodePatchPort, HybridReloadCoordinator, HybridReloadResult, PatchOutcome};
+mod jump_table;
+pub use jump_table::{JumpSlot, JumpTable};
 mod report;
 pub use report::{ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate};
 mod surface;
