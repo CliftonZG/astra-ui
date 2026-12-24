@@ -45,6 +45,8 @@ pub(crate) fn is_combining_or_extender(ch: char) -> bool {
         | 0x06D6..=0x06ED // Arabic annotation marks
         | 0x3099..=0x309A // Japanese combining dakuten / handakuten (NFD)
         | 0xFE00..=0xFE0F // Variation Selectors
+        | 0x20DD..=0x20E0 // Combining Enclosing marks
+        | 0x20E3          // Combining Enclosing Keycap (e.g. 1️⃣)
         | 0x1F3FB..=0x1F3FF // Emoji skin-tone modifiers
     )
 }

@@ -172,3 +172,23 @@ fn cancelling_ime_preedit_does_not_push_undo_entry() {
     assert_eq!(state.text, "hello");
     assert!(!state.undo(), "IME cancel must not create a spurious undo snapshot");
 }
+
+#[test]
+fn emoji_skin_tone_and_keycap_step_and_delete_atomically() {
+    let mut keycap = EditableTextState::new("a1\u{FE0F}\u{20E3}b");
+    keycap.move_doc_start(false);
+    keycap.move_right(false);
+    assert_eq!(keycap.cursor, 1);
+    keycap.move_right(false);
+    assert_eq!(keycap.cursor, keycap.text.len() - 1, "must jump over full keycap cluster");
+    keycap.backspace();
+    assert_eq!(keycap.text, "ab", "backspace must remove entire keycap cluster");
+
+    let mut skin = EditableTextState::new("x👍🏽y");
+    skin.move_doc_start(false);
+    skin.move_right(false);
+    skin.move_right(false);
+    assert_eq!(skin.cursor, skin.text.len() - 1, "must jump over emoji + skin tone modifier");
+    skin.backspace();
+    assert_eq!(skin.text, "xy", "backspace must remove emoji + skin tone modifier");
+}
