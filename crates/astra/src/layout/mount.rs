@@ -93,7 +93,7 @@ impl AstraApp {
             id: node.id.0,
             role: semantics_role_for(&node.kind),
             label: resolve_semantics_label(node, &self.resource_env),
-            state: SemanticsState::default(),
+            state: crate::reconcile::semantics_state_for(node, SemanticsState::default()),
             children: node.children.iter().map(|c| c.id.0).collect(),
         });
 

@@ -258,10 +258,11 @@ impl View for SplitPaneView {
         let trailing = (self.trailing)(next_id);
         let divider_id = ViewId(*next_id);
         *next_id += 1;
-        let divider_label = match spec.orientation {
+        let axis = match spec.orientation {
             SplitOrientation::Horizontal => "H",
             SplitOrientation::Vertical => "V",
         };
+        let divider_label = format!("{axis}:{:.1}:{:.4}", spec.thickness, spec.ratio);
         let mut divider_mods = ViewModifier::default();
         if let Some(action) = &on_resize {
             divider_mods.on_click = Some(action.clone());

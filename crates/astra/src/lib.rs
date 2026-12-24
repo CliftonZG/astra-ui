@@ -28,7 +28,7 @@ pub mod text;
 pub mod ui_widgets;
 
 pub use layout::{lazy, measure, mount, reconcile, scroll};
-pub(crate) use layout::{scroll_geometry, scroll_runtime};
+pub(crate) use layout::{scroll_geometry, scroll_runtime, split};
 pub use paint::{overlays, painter};
 pub(crate) use paint::shadow;
 pub use runtime::{events, hit_test, host, reactive_bind, resources};
