@@ -31,7 +31,7 @@ pub use core::{dynamic_theme, platform, responsive, services, window};
 pub use i18n_sys::{i18n, i18n_format};
 pub use input_sys::{gestures, haptics, input, zoom};
 pub use os_services::{accessibility, backends, storage, system};
-pub use backends::{WebAdapter, WindowsAdapter, WindowsSystemMetrics};
+pub use backends::{A11yTreeDiff, AccessKitBridgeAdapter, WebAdapter, WindowsAdapter, WindowsSystemMetrics};
 
 pub use accessibility::{
     AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,

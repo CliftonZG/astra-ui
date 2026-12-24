@@ -18,7 +18,7 @@ use crate::host::DeclarativeHost;
 use crate::prelude::{Constraints, EventOutcome, UiEvent, View};
 use crate::reconcile::ReconcileStats;
 use astra_devtools::FrameProfile;
-use astra_platform::SemanticsNode;
+use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_render::DisplayList;
 
 /// Detached observations from a single rendered frame; later edits cannot mutate them.
@@ -31,6 +31,32 @@ pub struct SceneSnapshot {
     pub focused: Option<u64>,
     pub profile: FrameProfile,
     pub reconcile: ReconcileStats,
+}
+
+impl SceneSnapshot {
+    /// Finds the first semantic node whose label equals `label` (`kittest`-style query).
+    #[must_use]
+    pub fn get_by_label(&self, label: &str) -> Option<&SemanticsNode> {
+        self.semantics.iter().find(|n| n.label == label)
+    }
+
+    /// Finds all semantic nodes matching `role`.
+    #[must_use]
+    pub fn get_all_by_role(&self, role: SemanticsRole) -> Vec<&SemanticsNode> {
+        self.semantics.iter().filter(|n| n.role == role).collect()
+    }
+
+    /// Finds the first semantic node matching both `role` and exact `label`.
+    #[must_use]
+    pub fn get_by_role_and_label(
+        &self,
+        role: SemanticsRole,
+        label: &str,
+    ) -> Option<&SemanticsNode> {
+        self.semantics
+            .iter()
+            .find(|n| n.role == role && n.label == label)
+    }
 }
 
 /// An explicitly sized, retained component scene with no platform event loop.
@@ -87,6 +113,29 @@ impl TestScene {
             .targets()
             .iter()
             .find(|target| target.action.as_deref() == Some(action))?
+            .rect;
+        let outcome = self.dispatch(UiEvent::PointerDown {
+            x: rect.x + rect.width / 2.,
+            y: rect.y + rect.height / 2.,
+        });
+        self.dispatch(UiEvent::PointerUp);
+        Some(outcome)
+    }
+
+    /// Clicks the center of the first node whose semantic label matches `label` (`kittest`-style).
+    pub fn click_label(&mut self, label: &str) -> Option<EventOutcome> {
+        let id = self
+            .host
+            .semantics
+            .iter()
+            .find(|(_, node)| node.label == label)
+            .map(|(id, _)| *id)?;
+        let rect = self
+            .host
+            .hit_targets
+            .targets()
+            .iter()
+            .find(|t| t.id == id)?
             .rect;
         let outcome = self.dispatch(UiEvent::PointerDown {
             x: rect.x + rect.width / 2.,

@@ -108,6 +108,61 @@ impl PlatformAdapter for WebAdapter {
     }
 }
 
+/// Incremental accessibility tree diff ready to feed `accesskit_winit::Adapter::update_if_active`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct A11yTreeDiff {
+    pub added_or_updated: Vec<u64>,
+    pub removed: Vec<u64>,
+}
+
+/// Stateful bridge translating Astra [`SemanticsTree`] updates into incremental diffs
+/// suitable for `AccessKit` (VoiceOver / UIA / AT-SPI) without pulling mandatory OS crates.
+#[derive(Debug, Default)]
+pub struct AccessKitBridgeAdapter {
+    last_ids: std::collections::BTreeSet<u64>,
+    last_snapshot: std::collections::BTreeMap<u64, String>,
+    pub update_count: u64,
+}
+
+impl AccessKitBridgeAdapter {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Computes added/updated/removed node IDs since the previous sync.
+    pub fn diff_and_sync(&mut self, tree: &SemanticsTree) -> A11yTreeDiff {
+        let mut current_ids = std::collections::BTreeSet::new();
+        let mut added_or_updated = Vec::new();
+        for (id, node) in tree.iter() {
+            current_ids.insert(*id);
+            let fingerprint = format!("{:?}|{}|{:?}", node.role, node.label, node.state);
+            let changed = self
+                .last_snapshot
+                .get(id)
+                .is_none_or(|prev| prev != &fingerprint);
+            if changed {
+                added_or_updated.push(*id);
+                self.last_snapshot.insert(*id, fingerprint);
+            }
+        }
+        let removed: Vec<u64> = self
+            .last_ids
+            .difference(&current_ids)
+            .copied()
+            .collect();
+        for id in &removed {
+            self.last_snapshot.remove(id);
+        }
+        self.last_ids = current_ids;
+        self.update_count = self.update_count.saturating_add(1);
+        A11yTreeDiff {
+            added_or_updated,
+            removed,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +194,42 @@ mod tests {
         web.sync_accessibility(&tree);
         assert_eq!(web.last_synced_nodes, 1);
         assert_eq!(web.sync_count, 1);
+    }
+
+    #[test]
+    fn accesskit_bridge_emits_incremental_added_updated_and_removed_diffs() {
+        let mut bridge = AccessKitBridgeAdapter::new();
+        let mut tree = SemanticsTree::new();
+        tree.upsert(SemanticsNode {
+            id: 1,
+            role: SemanticsRole::Button,
+            label: "Run".into(),
+            state: SemanticsState::default(),
+            children: vec![],
+        });
+        let d1 = bridge.diff_and_sync(&tree);
+        assert_eq!(d1.added_or_updated, vec![1]);
+        assert!(d1.removed.is_empty());
+
+        // Unchanged sync emits empty diff.
+        let d2 = bridge.diff_and_sync(&tree);
+        assert!(d2.added_or_updated.is_empty());
+        assert!(d2.removed.is_empty());
+
+        // Label change marks updated; removal reports removed.
+        tree.upsert(SemanticsNode {
+            id: 1,
+            role: SemanticsRole::Button,
+            label: "Stop".into(),
+            state: SemanticsState::default(),
+            children: vec![],
+        });
+        let d3 = bridge.diff_and_sync(&tree);
+        assert_eq!(d3.added_or_updated, vec![1]);
+
+        tree.remove(1);
+        let d4 = bridge.diff_and_sync(&tree);
+        assert!(d4.added_or_updated.is_empty());
+        assert_eq!(d4.removed, vec![1]);
     }
 }

@@ -37,7 +37,9 @@ pub use overlay::{overlay_layout, overlays};
 pub use scroll::{scroll_2d, scrollbar_style};
 pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_text};
 pub use rope_buffer::RopeBuffer;
-pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls};
+pub use widgets::{controls, data_viz, form_controls, ide_controls, rich_controls, table, value_controls};
+pub use table::{TableModel, VirtualTableColumn};
+pub use value_controls::{ColorPicker, DragValue, RangeSlider};
 
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{
