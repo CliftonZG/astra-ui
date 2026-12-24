@@ -11,4 +11,5 @@ pub mod resources;
 pub(crate) mod retained;
 pub mod router;
 pub(crate) mod structural;
+pub mod subscription;
 pub mod timers;

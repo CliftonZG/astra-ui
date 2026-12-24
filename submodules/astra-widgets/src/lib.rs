@@ -40,6 +40,10 @@ pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_te
 pub use rope_buffer::RopeBuffer;
 pub use widgets::{canvas, controls, data_viz, form_controls, ide_controls, rich_controls, table, value_controls};
 pub use canvas::Canvas;
+pub use layout::pane_grid;
+pub use pane_grid::{PaneGrid, PaneId, PaneRect, SplitAxis};
+pub use widgets::wrappers;
+pub use wrappers::WrapperView;
 pub use table::{TableModel, VirtualTableColumn};
 pub use value_controls::{ColorPicker, DragValue, RangeSlider};
 

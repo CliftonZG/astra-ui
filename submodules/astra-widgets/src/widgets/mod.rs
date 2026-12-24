@@ -1,4 +1,5 @@
 pub mod canvas;
+pub mod wrappers;
 pub mod controls;
 pub mod data_viz;
 pub mod form_controls;
