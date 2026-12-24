@@ -15,7 +15,8 @@ pub struct TreeTableRow {
     pub children: Vec<TreeTableRow>,
 }
 
-/// Flattened visible row descriptor returned by [`VirtualTreeTableModel::visible_slice`].
+/// Flattened visible row descriptor produced by [`VirtualTreeTableModel::flatten`] and
+/// windowed with [`VirtualTreeTableModel::visible_range`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatTreeRow {
     pub id: u64,

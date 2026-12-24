@@ -104,7 +104,7 @@ impl<T: 'static, F: Clone + PartialEq + 'static> FieldLens<T, F> {
         true
     }
 
-    /// Checks whether this specific field changed since the last [`poll_changed`] call.
+    /// Checks whether this specific field changed since the last [`Self::poll_changed`] call.
     pub fn poll_changed(&self) -> bool {
         let current = self.get();
         let mut last = self.last_seen.borrow_mut();

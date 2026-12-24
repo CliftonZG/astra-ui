@@ -304,7 +304,7 @@ fn play_native(_effect: &HapticEffect, _policy: HapticPolicy) {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use astra_platform::HapticStep;
+    use astra_platform::{HapticStep, HapticStyle};
 
     #[test]
     fn native_haptic_port_supports_all_tiers_and_policy() {

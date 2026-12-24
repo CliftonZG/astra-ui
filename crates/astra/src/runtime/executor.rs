@@ -44,7 +44,7 @@ impl TaskExecutor {
         self
     }
 
-    /// Schedules a closure to run on the foreground UI thread on the next [`drain_foreground`].
+    /// Schedules a closure to run on the foreground UI thread on the next [`Self::drain_foreground`].
     pub fn spawn_foreground(&self, task: impl FnOnce() + Send + 'static) {
         let _ = self.tx.send(Box::new(task));
         if let Some(ref wake) = self.waker {
