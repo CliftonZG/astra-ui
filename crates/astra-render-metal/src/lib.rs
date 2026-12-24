@@ -5,10 +5,14 @@
 
 pub mod draw;
 pub mod pipeline;
+pub mod scissor;
 pub mod surface;
 pub mod text_draw;
 pub mod text_pipeline;
 pub use draw::{push_metal_quad, tessellate_quads};
+pub use scissor::{ClipStack, ScissorBounds};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use scissor::apply_scissor;
 pub use text_draw::push_metal_glyph_quad;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use draw::native::encode_quad_draw;
