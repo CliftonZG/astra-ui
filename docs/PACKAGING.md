@@ -19,6 +19,7 @@ Astra keeps its core renderer native and lean (`wgpu` + custom shaping/BiDi, no 
 | `sign_macos.sh` | Sign (ad-hoc or Developer ID) and strictly verify `.app` | `./scripts/sign_macos.sh "target/bundle/Hello Astra.app"` |
 | `bundle_dmg.sh` | Wrap `.app` + `/Applications` symlink into compressed `.dmg` | `./scripts/bundle_dmg.sh "target/bundle/Hello Astra.app"` |
 | `bundle_linux.sh` | Package release binary into Freedesktop `AppDir` | `./scripts/bundle_linux.sh hello_astra "Hello Astra"` |
+| `bundle_windows.ps1` | Package release `.exe` into portable `.zip` (+ optional NSIS installer) | `./scripts/bundle_windows.ps1 -Example hello_astra -DisplayName "Hello Astra"` |
 | `bench_windowed.sh` | Measure release `phys_footprint`/`PSS`/`RSS` + idle `%CPU` | `./scripts/bench_windowed.sh hello_astra 5` |
 
 ## Typical macOS release pipeline
