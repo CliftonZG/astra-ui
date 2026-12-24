@@ -306,12 +306,14 @@ pub trait ViewExt: View + Sized {
     }
 
     /// Attaches a typed closure callback triggered on click/activate (no magic action-ID strings).
+    #[track_caller]
     fn on_click(self, handler: impl FnMut() + 'static) -> ModifiedView<Self> {
         let id = crate::callbacks::register_click_handler(handler);
         self.on_click_id(id)
     }
 
     /// Attaches a typed normalized (`0.0..=1.0`) value callback for dragging sliders.
+    #[track_caller]
     fn on_slider_change(self, handler: impl FnMut(f32) + 'static) -> ModifiedView<Self> {
         let id = crate::callbacks::register_slider_handler(handler);
         self.on_click_id(id)

@@ -1,72 +1,100 @@
-//! Thread-local registry for typed `on_click(|| ...)` closure callbacks.
+//! Thread-local registry for typed `on_click(|| ...)` and `on_slider_change(|v| ...)` closures.
+//!
+//! Handlers are keyed by `(callsite_hash, occurrence_index)` using `#[track_caller]`, so
+//! mounting or unmounting conditional siblings above a slider mid-drag never shifts its ID.
 //!
 //! Keeps [`crate::ViewModifier`] `Clone + PartialEq + Serialize + Deserialize` while letting
 //! human and AI callers write direct closure handlers without magic action-ID strings.
 
 use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::panic::Location;
 
 const CB_PREFIX: &str = "__astra_cb_";
 const SLIDER_PREFIX: &str = "__astra_slider_";
 
 type ClickHandler = Box<dyn FnMut() + 'static>;
 type SliderHandler = Box<dyn FnMut(f32) + 'static>;
+type HandlerKey = (u64, u32);
 
 struct Registry {
-    next_id: u64,
-    handlers: HashMap<u64, ClickHandler>,
-    sliders: HashMap<u64, SliderHandler>,
+    callsite_counts: HashMap<u64, u32>,
+    handlers: HashMap<HandlerKey, ClickHandler>,
+    sliders: HashMap<HandlerKey, SliderHandler>,
 }
 
 impl Registry {
     fn new() -> Self {
         Self {
-            next_id: 1,
+            callsite_counts: HashMap::new(),
             handlers: HashMap::new(),
             sliders: HashMap::new(),
         }
     }
+
+    fn next_key(&mut self, location: &'static Location<'static>) -> HandlerKey {
+        let mut hasher = DefaultHasher::new();
+        location.file().hash(&mut hasher);
+        location.line().hash(&mut hasher);
+        location.column().hash(&mut hasher);
+        let callsite = hasher.finish();
+        let entry = self.callsite_counts.entry(callsite).or_insert(0);
+        let occ = *entry;
+        *entry = entry.wrapping_add(1);
+        (callsite, occ)
+    }
+}
+
+fn format_key(prefix: &str, (callsite, occ): HandlerKey) -> String {
+    format!("{prefix}{callsite:x}_{occ}")
+}
+
+fn parse_key(action_id: &str, prefix: &str) -> Option<HandlerKey> {
+    let rest = action_id.strip_prefix(prefix)?;
+    let (cs, occ) = rest.split_once('_')?;
+    Some((u64::from_str_radix(cs, 16).ok()?, occ.parse::<u32>().ok()?))
 }
 
 thread_local! {
     static CLICK_REGISTRY: RefCell<Registry> = RefCell::new(Registry::new());
 }
 
-/// Registers a closure click handler and returns its generated action ID.
+/// Registers a closure click handler keyed by its caller location and returns its action ID.
+#[track_caller]
 pub fn register_click_handler(handler: impl FnMut() + 'static) -> String {
+    let loc = Location::caller();
     CLICK_REGISTRY.with(|cell| {
         let mut reg = cell.borrow_mut();
-        let id = reg.next_id;
-        reg.next_id = reg.next_id.wrapping_add(1).max(1);
-        reg.handlers.insert(id, Box::new(handler));
-        format!("{CB_PREFIX}{id}")
+        let key = reg.next_key(loc);
+        reg.handlers.insert(key, Box::new(handler));
+        format_key(CB_PREFIX, key)
     })
 }
 
-/// Registers a normalized (`0.0..=1.0`) slider drag callback and returns its generated action ID.
+/// Registers a normalized (`0.0..=1.0`) slider drag callback keyed by its caller location.
+#[track_caller]
 pub fn register_slider_handler(handler: impl FnMut(f32) + 'static) -> String {
+    let loc = Location::caller();
     CLICK_REGISTRY.with(|cell| {
         let mut reg = cell.borrow_mut();
-        let id = reg.next_id;
-        reg.next_id = reg.next_id.wrapping_add(1).max(1);
-        reg.sliders.insert(id, Box::new(handler));
-        format!("{SLIDER_PREFIX}{id}")
+        let key = reg.next_key(loc);
+        reg.sliders.insert(key, Box::new(handler));
+        format_key(SLIDER_PREFIX, key)
     })
 }
 
 /// Invokes the slider callback associated with `action_id`, returning `true` if found.
 pub fn invoke_slider_handler(action_id: &str, value: f32) -> bool {
-    let Some(id_str) = action_id.strip_prefix(SLIDER_PREFIX) else {
+    let Some(key) = parse_key(action_id, SLIDER_PREFIX) else {
         return false;
     };
-    let Ok(id) = id_str.parse::<u64>() else {
-        return false;
-    };
-    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().sliders.remove(&id));
+    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().sliders.remove(&key));
     if let Some(mut f) = handler {
         f(value.clamp(0.0, 1.0));
         CLICK_REGISTRY.with(|cell| {
-            cell.borrow_mut().sliders.insert(id, f);
+            cell.borrow_mut().sliders.insert(key, f);
         });
         true
     } else {
@@ -82,17 +110,14 @@ pub fn is_slider_action(action_id: &str) -> bool {
 
 /// Invokes the closure handler associated with `action_id`, returning `true` if found.
 pub fn invoke_click_handler(action_id: &str) -> bool {
-    let Some(id_str) = action_id.strip_prefix(CB_PREFIX) else {
+    let Some(key) = parse_key(action_id, CB_PREFIX) else {
         return false;
     };
-    let Ok(id) = id_str.parse::<u64>() else {
-        return false;
-    };
-    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().handlers.remove(&id));
+    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().handlers.remove(&key));
     if let Some(mut f) = handler {
         f();
         CLICK_REGISTRY.with(|cell| {
-            cell.borrow_mut().handlers.insert(id, f);
+            cell.borrow_mut().handlers.insert(key, f);
         });
         true
     } else {
@@ -106,7 +131,7 @@ pub fn clear_click_handlers() {
         let mut reg = cell.borrow_mut();
         reg.handlers.clear();
         reg.sliders.clear();
-        reg.next_id = 1;
+        reg.callsite_counts.clear();
     });
 }
 
@@ -131,21 +156,36 @@ mod tests {
     }
 
     #[test]
-    fn slider_handler_keeps_stable_id_across_rebuild() {
-        clear_click_handlers();
+    fn slider_handler_keeps_stable_id_when_conditional_sibling_mounts() {
+        fn build_tree(show_extra: bool, val: Rc<Cell<f32>>) -> String {
+            clear_click_handlers();
+            if show_extra {
+                let _ = register_click_handler(|| {});
+            }
+            register_slider_handler(move |v| val.set(v))
+        }
+
         let val = Rc::new(Cell::new(0.0_f32));
-        let v1 = Rc::clone(&val);
-        let id_before = register_slider_handler(move |v| v1.set(v));
-        assert!(is_slider_action(&id_before));
-        assert!(invoke_slider_handler(&id_before, 0.25));
+        let id_without_extra = build_tree(false, Rc::clone(&val));
+        assert!(is_slider_action(&id_without_extra));
+        assert!(invoke_slider_handler(&id_without_extra, 0.25));
         assert!((val.get() - 0.25).abs() < f32::EPSILON);
 
-        // Simulate rebuilding the same view tree mid-drag.
-        clear_click_handlers();
-        let v2 = Rc::clone(&val);
-        let id_after = register_slider_handler(move |v| v2.set(v));
-        assert_eq!(id_before, id_after);
-        assert!(invoke_slider_handler(&id_before, 0.75));
+        // Conditional sibling mounts before the slider mid-drag: ID must stay identical!
+        let id_with_extra = build_tree(true, Rc::clone(&val));
+        assert_eq!(id_without_extra, id_with_extra);
+        assert!(invoke_slider_handler(&id_without_extra, 0.75));
         assert!((val.get() - 0.75).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn loop_callsite_assigns_distinct_occurrence_ids() {
+        clear_click_handlers();
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            ids.push(register_click_handler(|| {}));
+        }
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[1], ids[2]);
     }
 }
