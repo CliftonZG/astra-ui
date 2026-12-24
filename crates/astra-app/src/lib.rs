@@ -4,6 +4,9 @@
 //! above both `astra` and `astra-render-wgpu` so every frame runs through real Flexbox layout,
 //! real text shaping, real widget painting, real hit-testing, and `on_click(|| ...)` closures.
 
+pub mod plugin;
+pub use plugin::{AstraPlugin, PluginRegistry};
+
 use astra::AstraApp;
 use astra_render::{EffectQuality, Rect, RenderBackend};
 use astra_render_wgpu::WgpuBackend;
