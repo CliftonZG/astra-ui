@@ -3,46 +3,49 @@
 //! Bypasses `wgpu` + `naga` translation and internal residency pools to talk directly to
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
-pub mod draw;
-pub mod frame_encoder;
-pub mod gradient_pipeline;
-pub mod pipeline;
+pub mod encoders;
+pub mod pipelines;
 pub mod scissor;
 pub mod surface;
-pub mod text_draw;
-pub mod text_pipeline;
 pub mod vector_path;
-pub use draw::{push_metal_quad, tessellate_quads};
-pub use frame_encoder::{
-    build_scissored_quad_batches, color_to_linear, srgb_to_linear, ScissoredQuadBatch,
+
+pub use encoders::draw::{push_metal_quad, push_metal_quad_styled, tessellate_quads};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use encoders::draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
+pub use encoders::frame::{
+    build_scissored_gradient_batches, build_scissored_image_batches, build_scissored_quad_batches,
+    color_to_linear, srgb_to_linear, ScissoredGradientBatch, ScissoredImageBatch,
+    ScissoredQuadBatch,
 };
-pub use gradient_pipeline::MetalGradientVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use gradient_pipeline::native::GradientPipeline;
-pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use frame_encoder::native::{
+pub use encoders::frame::native::{
+    encode_display_list_gradients_ring, encode_display_list_images_ring,
     encode_display_list_quads, encode_display_list_quads_ring, QuadFrameParams,
 };
-pub use scissor::{ClipStack, ScissorBounds};
+pub use encoders::text::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use scissor::apply_scissor;
-pub use text_draw::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use text_draw::native::{
+pub use encoders::text::native::{
     encode_display_list_text, encode_display_list_text_ring, encode_text_draw,
     encode_text_draw_ring, upload_atlas_r8, TextFrameParams,
 };
-pub use pipeline::MetalQuadVertex;
-pub use text_pipeline::MetalTextVertex;
+pub use pipelines::gradient::MetalGradientVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use pipeline::native::QuadPipeline;
+pub use pipelines::gradient::native::GradientPipeline;
+pub use pipelines::image::MetalImageVertex;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use pipelines::image::native::ImagePipeline;
+pub use pipelines::quad::MetalQuadVertex;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use pipelines::quad::native::QuadPipeline;
+pub use pipelines::text::MetalTextVertex;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use pipelines::text::native::TextPipeline;
+pub use scissor::{ClipStack, ScissorBounds};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use scissor::apply_scissor;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use surface::native::MetalSurface;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use text_pipeline::native::TextPipeline;
+pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
 
 use astra_render::{DisplayList, RenderBackend};
 

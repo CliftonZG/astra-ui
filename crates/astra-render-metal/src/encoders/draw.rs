@@ -1,6 +1,6 @@
 //! Direct Metal tessellation and draw encoding for Astra [`DisplayList`] commands.
 
-use crate::pipeline::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadVertex;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 
 /// Appends 6 vertices (2 triangles) for a rounded/solid quad in clip-space NDC.
@@ -102,7 +102,7 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
-    use crate::pipeline::{native::QuadPipeline, MetalQuadVertex};
+    use crate::pipelines::quad::{native::QuadPipeline, MetalQuadVertex};
     use metal::{Buffer, Device, MTLPrimitiveType, MTLResourceOptions, RenderCommandEncoderRef};
 
     const RING_SLOTS: usize = 3;

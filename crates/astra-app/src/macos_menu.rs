@@ -4,13 +4,85 @@
 //! Must be called on the main thread after `NSApplication` initialization.
 
 use crate::menu::{MenuItem, TrayConfig};
-use objc::runtime::{Class, Object, BOOL, NO, YES};
+use objc::declare::ClassDecl;
+use objc::runtime::{Class, Object, Sel, BOOL, NO, YES};
 use objc::{msg_send, sel, sel_impl};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
+use std::sync::{Mutex, Once};
 
 const NS_CONTROL_STATE_ON: isize = 1;
 const NS_CONTROL_STATE_OFF: isize = 0;
 const NS_VARIABLE_STATUS_ITEM_LENGTH: f64 = -1.0;
+
+type MenuCallback = Box<dyn FnMut(&str) + Send>;
+
+static MENU_HANDLER: Mutex<Option<MenuCallback>> = Mutex::new(None);
+static TARGET_INIT: Once = Once::new();
+static mut TARGET_INSTANCE: *mut Object = std::ptr::null_mut();
+
+/// Registers the Rust closure invoked when any native `NSMenuItem` created by this module is clicked.
+pub fn set_menu_action_handler(handler: impl FnMut(&str) + Send + 'static) {
+    if let Ok(mut guard) = MENU_HANDLER.lock() {
+        *guard = Some(Box::new(handler));
+    }
+}
+
+/// Clears any registered native menu action handler.
+pub fn clear_menu_action_handler() {
+    if let Ok(mut guard) = MENU_HANDLER.lock() {
+        *guard = None;
+    }
+}
+
+fn dispatch_menu_action(id: &str) {
+    if let Ok(mut guard) = MENU_HANDLER.lock() {
+        if let Some(ref mut cb) = *guard {
+            cb(id);
+        }
+    }
+}
+
+extern "C" fn on_menu_item(_this: &Object, _cmd: Sel, sender: *mut Object) {
+    if sender.is_null() {
+        return;
+    }
+    unsafe {
+        let rep: *mut Object = msg_send![sender, representedObject];
+        if rep.is_null() {
+            return;
+        }
+        let utf8: *const std::os::raw::c_char = msg_send![rep, UTF8String];
+        if utf8.is_null() {
+            return;
+        }
+        if let Ok(id) = CStr::from_ptr(utf8).to_str() {
+            dispatch_menu_action(id);
+        }
+    }
+}
+
+unsafe fn menu_target_singleton() -> Option<*mut Object> {
+    TARGET_INIT.call_once(|| {
+        let Some(superclass) = Class::get("NSObject") else {
+            return;
+        };
+        let cls = if let Some(existing) = Class::get("AstraMenuTarget") {
+            existing
+        } else {
+            let Some(mut decl) = ClassDecl::new("AstraMenuTarget", superclass) else {
+                return;
+            };
+            decl.add_method(
+                sel!(astraMenuAction:),
+                on_menu_item as extern "C" fn(&Object, Sel, *mut Object),
+            );
+            decl.register()
+        };
+        let obj: *mut Object = msg_send![cls, new];
+        TARGET_INSTANCE = obj;
+    });
+    (!TARGET_INSTANCE.is_null()).then_some(TARGET_INSTANCE)
+}
 
 /// Live handle to a native macOS menu-bar status item (`NSStatusItem`).
 ///
@@ -101,12 +173,12 @@ pub unsafe fn build_ns_menu(title: &str, items: &[MenuItem]) -> Option<*mut Obje
                 }
             }
             MenuItem::Action {
+                id,
                 label,
                 accelerator,
                 enabled,
-                ..
             } => {
-                if let Some(item) = make_ns_item(item_cls, label, accelerator.as_deref()) {
+                if let Some(item) = make_ns_item(item_cls, label, accelerator.as_deref(), Some(id)) {
                     let flag: BOOL = if *enabled { YES } else { NO };
                     let _: () = msg_send![item, setEnabled: flag];
                     let _: () = msg_send![menu, addItem: item];
@@ -114,12 +186,12 @@ pub unsafe fn build_ns_menu(title: &str, items: &[MenuItem]) -> Option<*mut Obje
                 }
             }
             MenuItem::Check {
+                id,
                 label,
                 checked,
                 enabled,
-                ..
             } => {
-                if let Some(item) = make_ns_item(item_cls, label, None) {
+                if let Some(item) = make_ns_item(item_cls, label, None, Some(id)) {
                     let state = if *checked {
                         NS_CONTROL_STATE_ON
                     } else {
@@ -133,7 +205,7 @@ pub unsafe fn build_ns_menu(title: &str, items: &[MenuItem]) -> Option<*mut Obje
                 }
             }
             MenuItem::Submenu { label, items } => {
-                if let Some(parent) = make_ns_item(item_cls, label, None) {
+                if let Some(parent) = make_ns_item(item_cls, label, None, None) {
                     if let Some(sub) = build_ns_menu(label, items) {
                         let _: () = msg_send![parent, setSubmenu: sub];
                         let _: () = msg_send![sub, release];
@@ -172,6 +244,7 @@ unsafe fn make_ns_item(
     item_cls: &Class,
     label: &str,
     accelerator: Option<&str>,
+    action_id: Option<&str>,
 ) -> Option<*mut Object> {
     let alloc: *mut Object = msg_send![item_cls, alloc];
     let title_ns = ns_string(label)?;
@@ -182,10 +255,21 @@ unsafe fn make_ns_item(
     let item: *mut Object = msg_send![
         alloc,
         initWithTitle: title_ns
-        action: sel!(noop:)
+        action: sel!(astraMenuAction:)
         keyEquivalent: key_ns
     ];
-    (!item.is_null()).then_some(item)
+    if item.is_null() {
+        return None;
+    }
+    if let Some(id) = action_id {
+        if let Some(target) = menu_target_singleton() {
+            let _: () = msg_send![item, setTarget: target];
+        }
+        if let Some(id_ns) = ns_string(id) {
+            let _: () = msg_send![item, setRepresentedObject: id_ns];
+        }
+    }
+    Some(item)
 }
 
 fn key_equivalent_from_accelerator(accel: &str) -> String {
@@ -213,5 +297,29 @@ mod tests {
         assert_eq!(key_equivalent_from_accelerator("CmdOrCtrl+S"), "s");
         assert_eq!(key_equivalent_from_accelerator("Cmd+Shift+R"), "r");
         assert_eq!(key_equivalent_from_accelerator("q"), "q");
+    }
+
+    #[test]
+    fn menu_action_handler_dispatches_and_clears() {
+        let log = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let log_cb = std::sync::Arc::clone(&log);
+        set_menu_action_handler(move |id| {
+            log_cb.lock().expect("lock").push(id.to_string());
+        });
+        dispatch_menu_action("file.save");
+        dispatch_menu_action("view.toggle_sidebar");
+        clear_menu_action_handler();
+        dispatch_menu_action("ignored.after.clear");
+        let got = log.lock().expect("lock").clone();
+        assert_eq!(got, vec!["file.save", "view.toggle_sidebar"]);
+    }
+
+    #[test]
+    fn objc_target_class_registers_and_responds_to_selector() {
+        unsafe {
+            let target = menu_target_singleton().expect("register AstraMenuTarget");
+            let responds: BOOL = msg_send![target, respondsToSelector: sel!(astraMenuAction:)];
+            assert_eq!(responds, YES);
+        }
     }
 }

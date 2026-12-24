@@ -14,7 +14,10 @@ pub mod protocol;
 pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
 #[cfg(target_os = "macos")]
-pub use macos_menu::{build_ns_menu, install_macos_menu_bar, MacOsTray};
+pub use macos_menu::{
+    build_ns_menu, clear_menu_action_handler, install_macos_menu_bar, set_menu_action_handler,
+    MacOsTray,
+};
 pub use menu::{MenuItem, TrayConfig};
 pub use multi_window::MultiWindowApp;
 pub use plugin::{AstraPlugin, PluginRegistry};

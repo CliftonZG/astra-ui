@@ -1,6 +1,6 @@
 //! Vector path command builder and triangle tessellator for custom shapes and SVG paths.
 
-use crate::pipeline::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadVertex;
 use astra_render::ColorRgba;
 
 /// 2D path command matching a minimal SVG / vector drawing subset.

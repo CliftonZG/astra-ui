@@ -462,24 +462,14 @@ impl TextEngine {
         Some(region)
     }
 
-    pub(crate) fn insert_glyph_with_recycle(
-        &mut self,
-        key: GlyphKey,
-        gw: u32,
-        gh: u32,
-        left: i32,
-        top: i32,
-        mask: &[u8],
-    ) -> AtlasRegion {
+    pub(crate) fn insert_glyph_with_recycle(&mut self, key: GlyphKey, gw: u32, gh: u32, left: i32, top: i32, mask: &[u8]) -> AtlasRegion {
         if let Some(region) = self.atlas.insert(key, gw, gh, left, top, mask) {
             return region;
         }
         self.atlas.clear();
         self.cache.clear_lines();
         self.atlas_epoch = self.atlas_epoch.saturating_add(1);
-        self.atlas
-            .insert(key, gw, gh, left, top, mask)
-            .unwrap_or(EMPTY_REGION)
+        self.atlas.insert(key, gw, gh, left, top, mask).unwrap_or(EMPTY_REGION)
     }
 }
 
@@ -498,13 +488,4 @@ fn quantize_size_tenths(raster_px: f32) -> u16 {
     ((raster_px * 2.0).round() as u16).saturating_mul(5)
 }
 
-const EMPTY_REGION: AtlasRegion = AtlasRegion {
-    u0: 0.0,
-    v0: 0.0,
-    u1: 0.0,
-    v1: 0.0,
-    width: 0,
-    height: 0,
-    left: 0,
-    top: 0,
-};
+const EMPTY_REGION: AtlasRegion = AtlasRegion { u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0, width: 0, height: 0, left: 0, top: 0 };

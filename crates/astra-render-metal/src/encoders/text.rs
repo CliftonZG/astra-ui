@@ -1,8 +1,8 @@
 //! Direct Metal glyph-atlas upload and text draw encoding.
 
-use crate::frame_encoder::color_to_linear;
+use crate::encoders::frame::color_to_linear;
 use crate::scissor::{ClipStack, ScissorBounds};
-use crate::text_pipeline::MetalTextVertex;
+use crate::pipelines::text::MetalTextVertex;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_text::{FontStyle, TextEngine, VectorIcon};
 
@@ -175,7 +175,7 @@ pub fn build_scissored_text_batches(
 pub mod native {
     use super::build_scissored_text_batches;
     use crate::scissor::apply_scissor;
-    use crate::text_pipeline::{native::TextPipeline, MetalTextVertex};
+    use crate::pipelines::text::{native::TextPipeline, MetalTextVertex};
     use astra_render::DisplayList;
     use astra_text::{FontStyle, TextEngine};
     use metal::{
@@ -236,7 +236,7 @@ pub mod native {
         encoder: &RenderCommandEncoderRef,
         pipeline: &TextPipeline,
         atlas_tex: &Texture,
-        ring: &mut crate::draw::native::MetalBufferRing,
+        ring: &mut crate::encoders::draw::native::MetalBufferRing,
         vertices: &[MetalTextVertex],
     ) {
         if vertices.is_empty() {
@@ -256,7 +256,7 @@ pub mod native {
         encoder: &RenderCommandEncoderRef,
         pipeline: &TextPipeline,
         atlas_tex: &Texture,
-        ring: &mut crate::draw::native::MetalBufferRing,
+        ring: &mut crate::encoders::draw::native::MetalBufferRing,
         frame: TextFrameParams<'_>,
     ) -> usize {
         let batches = build_scissored_text_batches(
@@ -322,7 +322,7 @@ pub mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::text_pipeline::native::TextPipeline;
+        use crate::pipelines::text::native::TextPipeline;
         use metal::MTLPixelFormat;
 
         #[test]

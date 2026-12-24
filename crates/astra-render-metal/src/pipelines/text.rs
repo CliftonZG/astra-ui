@@ -22,7 +22,7 @@ pub mod native {
         TextureDescriptor, VertexDescriptor,
     };
 
-    const TEXT_MSL: &str = include_str!("shaders/text.metal");
+    const TEXT_MSL: &str = include_str!("../shaders/text.metal");
 
     /// Compiled native Metal glyph-atlas text pipeline with linear sampler.
     pub struct TextPipeline {
