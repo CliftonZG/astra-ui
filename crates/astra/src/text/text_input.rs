@@ -86,6 +86,16 @@ impl TextInputPolicy {
         }
     }
 
+    /// Disables word-boundary navigation and word deletion so password word lengths aren't leaked.
+    #[must_use]
+    pub fn password() -> Self {
+        Self {
+            enable_word_navigation: false,
+            enable_delete_word: false,
+            ..Self::default()
+        }
+    }
+
     /// Disables every built-in text editing action (useful when a host overrides all bindings).
     #[must_use]
     pub fn disabled() -> Self {
@@ -441,5 +451,22 @@ mod tests {
         assert_eq!(state.selected_text(), Some("secret"));
         assert!(apply_text_event_with_policy(&mut state, TextInputEvent::SelectAll, &ro));
         assert_eq!(state.selected_text(), Some("secret token"));
+    }
+
+    #[test]
+    fn policy_password_blocks_word_boundary_leaks_but_allows_typing() {
+        let mut state = EditableTextState::new("hunter2 secret");
+        state.cursor = 0;
+        let pw = TextInputPolicy::password();
+
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::MoveWordRight { extend: false }, &pw));
+        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordForward, &pw));
+        assert_eq!(state.cursor, 0);
+        assert_eq!(state.text, "hunter2 secret");
+
+        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::MoveRight { extend: false }, &pw));
+        assert_eq!(state.cursor, 1);
+        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::Insert("!".into()), &pw));
+        assert_eq!(state.text, "h!unter2 secret");
     }
 }

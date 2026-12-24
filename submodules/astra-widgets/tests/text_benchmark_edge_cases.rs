@@ -162,3 +162,13 @@ fn crlf_line_endings_never_split_and_trim_cr_from_line_end() {
     state.select_line_at_cursor();
     assert_eq!(state.selected_text(), Some("alpha"));
 }
+
+#[test]
+fn cancelling_ime_preedit_does_not_push_undo_entry() {
+    let mut state = EditableTextState::new("hello");
+    state.set_preedit(Some("かな".into()));
+    state.set_preedit(None);
+    assert_eq!(state.ime_preedit, None);
+    assert_eq!(state.text, "hello");
+    assert!(!state.undo(), "IME cancel must not create a spurious undo snapshot");
+}

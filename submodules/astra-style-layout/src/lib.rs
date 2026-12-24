@@ -185,4 +185,24 @@ mod tests {
         assert_eq!(tree.rect(2).unwrap().width, 500.0);
         assert_eq!(tree.rect(3).unwrap().width, 500.0);
     }
+
+    #[test]
+    fn compute_layout_sanitizes_nan_negative_and_infinite_constraints() {
+        let mut tree = LayoutTree::new();
+        let mut root = LayoutNode::flex(1, FlexDirection::Column, 0.0);
+        root.width = Length::Fill;
+        root.height = Length::Fill;
+        tree.insert(root);
+
+        for bad in [
+            Constraints { max_width: f32::NAN, max_height: f32::NAN },
+            Constraints { max_width: -120.0, max_height: -40.0 },
+            Constraints { max_width: f32::INFINITY, max_height: f32::NEG_INFINITY },
+        ] {
+            tree.compute_layout(1, bad);
+            let r = tree.rect(1).expect("root rect");
+            assert!(r.width.is_finite() && r.width >= 0.0, "bad width for {bad:?}: {r:?}");
+            assert!(r.height.is_finite() && r.height >= 0.0, "bad height for {bad:?}: {r:?}");
+        }
+    }
 }

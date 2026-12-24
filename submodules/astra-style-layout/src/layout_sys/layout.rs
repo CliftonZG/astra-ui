@@ -65,6 +65,18 @@ impl LayoutTree {
     /// Computes geometry incrementally from `root_id`, reusing clean subtrees and
     /// isolating relayout boundaries when root constraints are unchanged.
     pub fn compute_layout(&mut self, root_id: u64, constraints: Constraints) -> LayoutStats {
+        let constraints = Constraints {
+            max_width: if constraints.max_width.is_finite() {
+                constraints.max_width.max(0.0)
+            } else {
+                0.0
+            },
+            max_height: if constraints.max_height.is_finite() {
+                constraints.max_height.max(0.0)
+            } else {
+                0.0
+            },
+        };
         let mut stats = LayoutStats::default();
         let can_use_boundaries = !self.dirty_boundaries.is_empty()
             && self
