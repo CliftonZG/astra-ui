@@ -123,6 +123,7 @@ version = "0.1.0"
 dependencies = [
  "astra",
  "astra-render",
+ "astra-render-software",
  "astra-render-wgpu",
  "astra-style-layout",
  "astra-text",
@@ -217,6 +218,7 @@ dependencies = [
  "astra-embedded",
  "astra-render",
  "astra-text",
+ "image",
 ]
 
 [[package]]
@@ -229,6 +231,7 @@ dependencies = [
  "astra-platform",
  "astra-reactive",
  "astra-render",
+ "astra-render-software",
  "astra-style-layout",
  "astra-text",
  "astra-widgets",

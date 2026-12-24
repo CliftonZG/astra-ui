@@ -6,7 +6,10 @@
 
 pub mod app_runner;
 pub mod platform;
+pub mod readback;
 pub mod renderer;
+
+pub use readback::readback_rgba;
 
 pub use platform::{
     accessibility_bridge, clipboard, dynamic_color, file_dialog, haptics, linux_theme,

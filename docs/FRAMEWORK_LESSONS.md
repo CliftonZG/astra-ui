@@ -188,7 +188,7 @@ commands and frame counters from the same frame. Start with the two-label probe;
 then preview a list/detail transition at compact and wide widths in both themes.
 Use bounded frame stepping for animations so a blinking caret cannot hang a test.
 
-For desktop pixels, reuse [WGPU readback test techniques](../crates/astra-render-wgpu/src/glass/tests.rs)
+For desktop pixels, reuse [WGPU readback test techniques](../crates/astra-render-wgpu/src/renderer/glass/tests.rs)
 with pinned fonts and scale. The [software renderer](../crates/astra-render-software/src/lib.rs)
 uses 5×7 text and opaque backdrop substitutions. It can validate its own profile;
 it cannot establish desktop text or glass parity. Record unavailable GPU tests
