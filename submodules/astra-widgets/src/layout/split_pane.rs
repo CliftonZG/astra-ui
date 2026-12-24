@@ -34,7 +34,10 @@ pub struct DividerStyle {
 
 impl Default for DividerStyle {
     fn default() -> Self {
-        Self { thickness: 1.0, handle: 8.0 }
+        Self {
+            thickness: 1.0,
+            handle: 8.0,
+        }
     }
 }
 
@@ -349,8 +352,8 @@ mod tests {
     #[test]
     fn split_pane_honors_runtime_orientation() {
         let mut next = 1;
-        let node =
-            split_pane(SplitOrientation::Vertical, Text::new("a"), Text::new("b")).into_node(&mut next);
+        let node = split_pane(SplitOrientation::Vertical, Text::new("a"), Text::new("b"))
+            .into_node(&mut next);
         let spec = SplitSpec::decode(node.label.as_deref().unwrap()).unwrap();
         assert_eq!(spec.orientation, SplitOrientation::Vertical);
     }
@@ -363,7 +366,9 @@ mod tests {
         assert!((spec.ratio - 0.5).abs() < 1e-6);
 
         let mut next = 1;
-        let node = hsplit(Text::new("a"), Text::new("b")).ratio(0.99).into_node(&mut next);
+        let node = hsplit(Text::new("a"), Text::new("b"))
+            .ratio(0.99)
+            .into_node(&mut next);
         let spec = SplitSpec::decode(node.label.as_deref().unwrap()).unwrap();
         assert!((spec.ratio - 0.9).abs() < 1e-6, "clamped to max_ratio 0.9");
     }
@@ -379,7 +384,10 @@ mod tests {
     fn handle_never_smaller_than_thickness() {
         let mut next = 1;
         let node = hsplit(Text::new("a"), Text::new("b"))
-            .divider(DividerStyle { thickness: 6.0, handle: 2.0 })
+            .divider(DividerStyle {
+                thickness: 6.0,
+                handle: 2.0,
+            })
             .into_node(&mut next);
         let spec = SplitSpec::decode(node.label.as_deref().unwrap()).unwrap();
         assert!(spec.handle >= spec.thickness);

@@ -102,10 +102,13 @@ fn collect_split_rects(
     out: &mut BTreeMap<u64, Rect>,
     mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
 ) {
-    let spec = node.label.as_deref().and_then(astra_widgets::SplitSpec::decode);
-    let parent = layout.rect(node.id.0).map(|r| {
-        Rect::new(r.x - offset.0, r.y - offset.1, r.width, r.height)
-    });
+    let spec = node
+        .label
+        .as_deref()
+        .and_then(astra_widgets::SplitSpec::decode);
+    let parent = layout
+        .rect(node.id.0)
+        .map(|r| Rect::new(r.x - offset.0, r.y - offset.1, r.width, r.height));
     if let (Some(spec), Some(parent)) = (spec, parent) {
         let is_rtl = layout.effective_rtl(node.id.0);
         let rects = crate::split::split_rects(parent, &spec, is_rtl);
@@ -118,7 +121,14 @@ fn collect_split_rects(
             let (dx, dy) = placed.map_or((0.0, 0.0), |p| {
                 ((p.x - offset.0) - rect.x, (p.y - offset.1) - rect.y)
             });
-            collect_rects(child, layout, states, (offset.0 + dx, offset.1 + dy), out, extents.as_deref_mut());
+            collect_rects(
+                child,
+                layout,
+                states,
+                (offset.0 + dx, offset.1 + dy),
+                out,
+                extents.as_deref_mut(),
+            );
             out.insert(child.id.0, rect);
         }
         return;

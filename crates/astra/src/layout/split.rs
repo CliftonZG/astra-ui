@@ -77,15 +77,19 @@ pub(crate) fn split_rects(parent: Rect, spec: &SplitSpec, is_rtl: bool) -> Split
                 handle_w,
                 parent.height,
             );
-            SplitRects { leading, trailing, divider, handle }
+            SplitRects {
+                leading,
+                trailing,
+                divider,
+                handle,
+            }
         }
         SplitOrientation::Vertical => {
             let extent = parent.height.max(0.0);
             let leading_px = boundary_px(spec, extent);
             let boundary_y = parent.y + leading_px;
             let leading = Rect::new(parent.x, parent.y, parent.width, leading_px);
-            let trailing =
-                Rect::new(parent.x, boundary_y, parent.width, extent - leading_px);
+            let trailing = Rect::new(parent.x, boundary_y, parent.width, extent - leading_px);
             let divider = Rect::new(
                 parent.x,
                 boundary_y - thickness * 0.5,
@@ -98,7 +102,12 @@ pub(crate) fn split_rects(parent: Rect, spec: &SplitSpec, is_rtl: bool) -> Split
                 parent.width,
                 handle_w,
             );
-            SplitRects { leading, trailing, divider, handle }
+            SplitRects {
+                leading,
+                trailing,
+                divider,
+                handle,
+            }
         }
     }
 }
@@ -161,11 +170,17 @@ mod tests {
         s.leading_min = 200.0;
         s.trailing_min = 100.0;
         let r = split_rects(parent, &s, false);
-        assert!((r.leading.width - 200.0).abs() < 1e-3, "clamped up to leading_min");
+        assert!(
+            (r.leading.width - 200.0).abs() < 1e-3,
+            "clamped up to leading_min"
+        );
 
         s.ratio = 0.99;
         let r = split_rects(parent, &s, false);
-        assert!((r.leading.width - 900.0).abs() < 1e-3, "clamped down to extent - trailing_min");
+        assert!(
+            (r.leading.width - 900.0).abs() < 1e-3,
+            "clamped down to extent - trailing_min"
+        );
     }
 
     #[test]

@@ -13,9 +13,8 @@ impl AstraApp {
     /// Returns the `SplitPane` node id that owns the given `"SplitDivider"` node, if any.
     pub(crate) fn split_owner_of_divider(&self, divider_id: u64) -> Option<u64> {
         self.nodes.values().find_map(|node| {
-            (node.kind == "SplitPane"
-                && node.children.last().map(|c| c.id.0) == Some(divider_id))
-            .then_some(node.id.0)
+            (node.kind == "SplitPane" && node.children.last().map(|c| c.id.0) == Some(divider_id))
+                .then_some(node.id.0)
         })
     }
 
@@ -238,7 +237,11 @@ impl AstraApp {
         let Some(spec) = self.split_spec(split_id) else {
             return (false, None);
         };
-        let target = if to_min { spec.min_ratio } else { spec.max_ratio };
+        let target = if to_min {
+            spec.min_ratio
+        } else {
+            spec.max_ratio
+        };
         if self.set_split_ratio(split_id, target) {
             (true, self.split_resize_action(split_id))
         } else {
@@ -257,7 +260,9 @@ impl AstraApp {
 
     /// Returns `true` if `id` is a `"SplitDivider"` node.
     pub(crate) fn is_split_divider_node(&self, id: u64) -> bool {
-        self.nodes.get(&id).is_some_and(|n| n.kind == "SplitDivider")
+        self.nodes
+            .get(&id)
+            .is_some_and(|n| n.kind == "SplitDivider")
     }
 
     /// Captures a divider drag if the currently focused node is a `"SplitDivider"`. Records the
@@ -285,7 +290,11 @@ impl AstraApp {
         let changed = self.set_split_ratio(split_id, origin_ratio);
         self.dragging_split_id = None;
         self.split_drag_origin = None;
-        Some(EventOutcome { action: None, needs_redraw: changed, handled: true })
+        Some(EventOutcome {
+            action: None,
+            needs_redraw: changed,
+            handled: true,
+        })
     }
 
     /// Arrow/Home/End resizing for a focused `"SplitDivider"`. Returns `None` for other keys so
@@ -311,7 +320,11 @@ impl AstraApp {
             (_, "End") => self.jump_split_ratio(split_id, false),
             _ => return None,
         };
-        Some(EventOutcome { action, needs_redraw: changed, handled: true })
+        Some(EventOutcome {
+            action,
+            needs_redraw: changed,
+            handled: true,
+        })
     }
 
     /// Accessibility `Increment`/`Decrement` for a `"SplitDivider"` node.
@@ -321,8 +334,16 @@ impl AstraApp {
         increment: bool,
     ) -> Option<EventOutcome> {
         let (split_id, spec) = self.split_for_divider(divider_id)?;
-        let delta = if increment { spec.keyboard_step } else { -spec.keyboard_step };
+        let delta = if increment {
+            spec.keyboard_step
+        } else {
+            -spec.keyboard_step
+        };
         let (changed, action) = self.step_split_ratio(split_id, delta);
-        Some(EventOutcome { action, needs_redraw: changed, handled: true })
+        Some(EventOutcome {
+            action,
+            needs_redraw: changed,
+            handled: true,
+        })
     }
 }

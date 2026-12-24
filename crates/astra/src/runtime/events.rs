@@ -396,12 +396,11 @@ impl AstraApp {
     fn is_text_editor_node(&self, id: u64) -> bool {
         self.nodes.get(&id).is_some_and(|n| n.kind == "TextEditor")
     }
-
 }
 
 fn action_or_focus(app: &AstraApp) -> bool {
     app.hit_targets.focused_id().is_some()
 }
 
-pub use crate::text_keymap::map_key_to_text_event_with_policy;
 use crate::text_keymap::map_key_to_text_event;
+pub use crate::text_keymap::map_key_to_text_event_with_policy;

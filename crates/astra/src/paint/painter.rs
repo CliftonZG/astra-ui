@@ -70,7 +70,11 @@ pub struct PaintContext<'a> {
 fn paint_split_divider(rect: Rect, label: &str, color: ColorRgba, dl: &mut DisplayList) {
     let mut fields = label.split(':');
     let axis = fields.next().unwrap_or(label);
-    let thickness = fields.next().and_then(|t| t.parse::<f32>().ok()).unwrap_or(1.0).max(0.0);
+    let thickness = fields
+        .next()
+        .and_then(|t| t.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .max(0.0);
     let horizontal_split = axis != "V";
     if horizontal_split {
         let cx = rect.x + rect.width * 0.5;
