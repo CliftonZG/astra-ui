@@ -1,29 +1,11 @@
 //! Universal chainable view modifiers usable on **every** Astra widget and custom component.
 
-use crate::view::{DropShadow, View, ViewModifier, ViewNode};
+mod modified_view;
 
-/// Wrapper applying a modifier closure onto any [`View`]'s lowered [`ViewNode`].
-pub struct ModifiedView<V> {
-    inner: V,
-    apply: Box<dyn FnOnce(&mut ViewModifier)>,
-}
+pub use modified_view::ModifiedView;
 
-impl<V> ModifiedView<V> {
-    fn new(inner: V, apply: impl FnOnce(&mut ViewModifier) + 'static) -> Self {
-        Self {
-            inner,
-            apply: Box::new(apply),
-        }
-    }
-}
-
-impl<V: View> View for ModifiedView<V> {
-    fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let mut node = self.inner.into_node(next_id);
-        (self.apply)(&mut node.modifiers);
-        node
-    }
-}
+use crate::semantics::SemanticsRoleTag;
+use crate::view::{DropShadow, View};
 
 /// Uniform chainable modifier methods available on every type implementing [`View`].
 ///
@@ -135,8 +117,6 @@ pub trait ViewExt: View + Sized {
             m.padding_logical = Some([start, top, end, bottom]);
         })
     }
-
-
 
     /// Supplies a `{name}` placeholder value for a view using [`Self::resource_key`].
     fn resource_arg(self, name: impl Into<String>, value: impl Into<String>) -> ModifiedView<Self> {
@@ -317,6 +297,39 @@ pub trait ViewExt: View + Sized {
     fn on_slider_change(self, handler: impl FnMut(f32) + 'static) -> ModifiedView<Self> {
         let id = crate::callbacks::register_slider_handler(handler);
         self.on_click_id(id)
+    }
+
+    /// Declares the accessible role so screen readers announce this view as a real control
+    /// instead of defaulting a custom container to a group. Interactive roles
+    /// (`Button`, `Checkbox`, `Switch`, `Slider`, `Link`, `ListItem`) also make the node
+    /// keyboard- and assistive-technology-focusable.
+    fn role(self, role: SemanticsRoleTag) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.role = Some(role))
+    }
+
+    /// Overrides the accessible name announced by assistive technology, independent of the
+    /// visual label and localization key.
+    fn a11y_label(self, label: impl Into<String>) -> ModifiedView<Self> {
+        let label = label.into();
+        ModifiedView::new(self, move |m| m.a11y_label = Some(label))
+    }
+
+    /// Marks this control selected/checked/pressed, surfaced as `SemanticsState.checked`.
+    fn selected(self, selected: bool) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.selected = Some(selected))
+    }
+
+    /// Disables this control: inert to pointer, keyboard, and assistive-technology activation,
+    /// skipped by `Tab` traversal, and announced with `SemanticsState.disabled = true`.
+    /// Equivalent to [`Self::enabled`]`(false)`.
+    fn disabled(self, disabled: bool) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.enabled = Some(!disabled))
+    }
+
+    /// Enables or disables this control. `enabled(false)` is equivalent to
+    /// [`Self::disabled`]`(true)`.
+    fn enabled(self, enabled: bool) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.enabled = Some(enabled))
     }
 
     /// Sets the `flex_grow` factor for distributing free main-axis space inside a parent stack.

@@ -196,7 +196,7 @@ impl AstraApp {
         };
         match action {
             AccessibilityAction::Press => {
-                let act = node.modifiers.on_click.clone();
+                let act = self.resolve_activation(node_id);
                 EventOutcome {
                     handled: act.is_some(),
                     needs_redraw: act.is_some(),
@@ -204,7 +204,8 @@ impl AstraApp {
                 }
             }
             AccessibilityAction::Focus => {
-                let focusable = self.hit_targets.target_by_id(node_id).is_some_and(|t| t.focusable);
+                let focusable = self.hit_targets.target_by_id(node_id).is_some_and(|t| t.focusable)
+                    && self.node_enabled(node_id);
                 if !focusable {
                     return EventOutcome::default();
                 }

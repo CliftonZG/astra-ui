@@ -9,6 +9,16 @@ fn leaf_node(next_id: &mut u64, kind: &str, label: Option<String>, modifiers: Vi
     ViewNode { id, kind: kind.into(), label: label.map(Into::into), spacing: 0.0, modifiers, children: Vec::new() }
 }
 
+/// Propagates a control's `enabled` struct field into `modifiers.enabled` so the runtime's
+/// unified activation gate sees it. Leaves an already-declared `.enabled(..)` modifier intact
+/// and keeps the enabled default as `None` for zero-work repeat frames.
+fn with_enabled(mut modifiers: ViewModifier, enabled: bool) -> ViewModifier {
+    if !enabled && modifiers.enabled.is_none() {
+        modifiers.enabled = Some(false);
+    }
+    modifiers
+}
+
 /// On/off toggle switch with optional label and disabled state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Switch {
@@ -40,7 +50,8 @@ impl View for Switch {
             Some(text) => format!("{text}:{}", self.on),
             None => self.on.to_string(),
         };
-        leaf_node(next_id, "Switch", Some(label), self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "Switch", Some(label), modifiers)
     }
 }
 
@@ -76,7 +87,8 @@ impl Checkbox {
 impl View for Checkbox {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let state = if self.indeterminate { "indeterminate" } else if self.checked { "true" } else { "false" };
-        leaf_node(next_id, "Checkbox", Some(format!("{}:{state}", self.label)), self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "Checkbox", Some(format!("{}:{state}", self.label)), modifiers)
     }
 }
 
@@ -113,7 +125,8 @@ impl RadioGroup {
 impl View for RadioGroup {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let label = self.selected_label().map(str::to_owned);
-        leaf_node(next_id, "RadioGroup", label, self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "RadioGroup", label, modifiers)
     }
 }
 
@@ -166,7 +179,8 @@ impl Slider {
 
 impl View for Slider {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        leaf_node(next_id, "Slider", Some(format!("{:.2}", self.value.clamp(self.min, self.max))), self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "Slider", Some(format!("{:.2}", self.value.clamp(self.min, self.max))), modifiers)
     }
 }
 
@@ -269,7 +283,10 @@ impl Chip {
 }
 
 impl View for Chip {
-    fn into_node(self, next_id: &mut u64) -> ViewNode { leaf_node(next_id, "Chip", Some(self.label), self.modifiers) }
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "Chip", Some(self.label), modifiers)
+    }
 }
 
 /// Notification badge displaying a dot, short text, or capped numeric count.
@@ -329,7 +346,8 @@ impl SegmentedControl {
 impl View for SegmentedControl {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let label = self.selected_label().map(str::to_owned);
-        leaf_node(next_id, "SegmentedControl", label, self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "SegmentedControl", label, modifiers)
     }
 }
 
@@ -372,6 +390,36 @@ impl DropdownSelect {
 impl View for DropdownSelect {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let label = self.selected_label().unwrap_or(&self.placeholder).to_owned();
-        leaf_node(next_id, "DropdownSelect", Some(label), self.modifiers)
+        let modifiers = with_enabled(self.modifiers, self.enabled);
+        leaf_node(next_id, "DropdownSelect", Some(label), modifiers)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn enabled_of(view: impl View) -> Option<bool> {
+        let mut next = 1;
+        view.into_node(&mut next).modifiers.enabled
+    }
+
+    #[test]
+    fn disabled_controls_propagate_enabled_into_modifiers() {
+        assert_eq!(enabled_of(Switch::new(true).enabled(false)), Some(false));
+        assert_eq!(enabled_of(Checkbox::new("A", true).enabled(false)), Some(false));
+        assert_eq!(enabled_of(Slider::new(0.5, 0.0, 1.0).enabled(false)), Some(false));
+        let radio = RadioGroup {
+            enabled: false,
+            ..RadioGroup::new(vec!["a".into()], Some(0))
+        };
+        assert_eq!(enabled_of(radio), Some(false));
+    }
+
+    #[test]
+    fn enabled_controls_leave_modifier_default_for_zero_work_frames() {
+        assert_eq!(enabled_of(Switch::new(true)), None);
+        assert_eq!(enabled_of(Checkbox::new("A", true)), None);
+        assert_eq!(enabled_of(Slider::new(0.5, 0.0, 1.0)), None);
     }
 }

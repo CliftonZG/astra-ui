@@ -4,11 +4,12 @@
 //! (e.g., slider drags, switch toggles, counter increments) patch only changed nodes
 //! instead of tearing down and remounting the entire tree.
 
+use crate::resources::{resolve_semantics_label, ResourceEnv};
 use astra_platform::SemanticsRole;
 use astra_style_layout::{
     AlignItems, Edges, FlexDirection, FlexWrap, JustifyContent, LayoutNode, Length, Style,
 };
-use astra_widgets::{CrossAlign, FlowDirection, MainJustify, View, ViewNode};
+use astra_widgets::{CrossAlign, FlowDirection, MainJustify, SemanticsRoleTag, View, ViewNode};
 use std::collections::BTreeMap;
 
 /// Thin adapter allowing an already-lowered [`ViewNode`] to be mounted into [`astra_widgets::WidgetTree`].
@@ -187,7 +188,8 @@ pub(crate) fn collect_nodes<'a>(node: &'a ViewNode, out: &mut BTreeMap<u64, &'a 
     }
 }
 
-/// Builds dynamic semantics state for a node, reflecting the split ratio on a `"SplitDivider"`.
+/// Builds dynamic semantics state for a node, reflecting the split ratio on a `"SplitDivider"`,
+/// the declared `disabled`/`selected` modifiers, and preserving any carried-over state.
 pub(crate) fn semantics_state_for(
     node: &ViewNode,
     previous: astra_platform::SemanticsState,
@@ -203,7 +205,47 @@ pub(crate) fn semantics_state_for(
             state.value = Some(format!("{ratio:.4}"));
         }
     }
+    state.disabled = node.modifiers.enabled == Some(false);
+    if let Some(selected) = node.modifiers.selected {
+        state.checked = Some(selected);
+    }
     state
+}
+
+/// Maps a widgets-local [`SemanticsRoleTag`] onto the platform [`SemanticsRole`] (Decision D3).
+pub(crate) fn map_role_tag(tag: SemanticsRoleTag) -> SemanticsRole {
+    match tag {
+        SemanticsRoleTag::Button => SemanticsRole::Button,
+        SemanticsRoleTag::Checkbox => SemanticsRole::Checkbox,
+        SemanticsRoleTag::Switch => SemanticsRole::Switch,
+        SemanticsRoleTag::Slider => SemanticsRole::Slider,
+        SemanticsRoleTag::Link => SemanticsRole::Link,
+        SemanticsRoleTag::Group => SemanticsRole::Group,
+        SemanticsRoleTag::Text => SemanticsRole::Text,
+        SemanticsRoleTag::List => SemanticsRole::List,
+        SemanticsRoleTag::ListItem => SemanticsRole::ListItem,
+        // `SemanticsRoleTag` is `#[non_exhaustive]`; future tags fall back to the neutral group
+        // role until this crate learns to map them.
+        _ => SemanticsRole::Group,
+    }
+}
+
+/// Resolves a node's accessible role, preferring an explicit `.role(..)` override over the
+/// kind-derived fallback so custom clickable containers stop defaulting to `Group`.
+pub(crate) fn semantics_role_for_node(node: &ViewNode) -> SemanticsRole {
+    node.modifiers
+        .role
+        .map(map_role_tag)
+        .unwrap_or_else(|| semantics_role_for(&node.kind))
+}
+
+/// Resolves a node's accessible name, preferring an explicit `.a11y_label(..)` override over the
+/// localized/visual label.
+pub(crate) fn semantics_label_for_node(node: &ViewNode, env: &ResourceEnv) -> String {
+    node.modifiers
+        .a11y_label
+        .clone()
+        .unwrap_or_else(|| resolve_semantics_label(node, env))
 }
 
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
@@ -312,6 +354,10 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
     let semantics_changed = label_changed
         || prev.modifiers.resource_key != incoming.modifiers.resource_key
         || prev.modifiers.resource_args != incoming.modifiers.resource_args
+        || prev.modifiers.role != incoming.modifiers.role
+        || prev.modifiers.a11y_label != incoming.modifiers.a11y_label
+        || prev.modifiers.selected != incoming.modifiers.selected
+        || prev.modifiers.enabled != incoming.modifiers.enabled
         || prev
             .children
             .iter()

@@ -291,3 +291,56 @@ Horizontal movement mirrors under RTL. When `on_resize_id` is set, the action fi
 live on every drag-move frame whose clamped ratio changes (not only on release), so a
 persistence handler observes each distinct ratio; unchanged or clamp-pinned frames emit
 nothing and do no layout or paint work.
+
+## 13. A Custom Accessible Clickable Control
+
+Any `container(..)` can become a real, accessible control. Declare `.role(..)` so screen
+readers announce it as a button instead of a generic group, `.a11y_label(..)` to give it a
+clear name, and drive `.disabled(..)` from your state. The same enabled-aware command backs
+every input path: a pointer press, `Enter`/`Space` while focused, and an assistive-technology
+press all resolve the one `on_click` action, and `.disabled(true)` makes the control inert to
+all three (and skipped by `Tab`) while still announcing `disabled` to assistive tech.
+
+```rust
+use astra::prelude::*;
+use astra::events::KeyMods;
+use astra::platform::{AccessibilityAction, SemanticsRole};
+use astra::testing::TestScene;
+
+let is_busy = signal(false);
+
+let toggle = container(text("Grid"))
+    .on_click(|| { /* flip your view mode here */ })
+    .on_click_id("toggle_grid") // headless tests resolve this action id
+    .role(SemanticsRoleTag::Button)
+    .a11y_label("Toggle grid view")
+    .disabled(is_busy.get())
+    .size(140., 40.);
+
+let mut scene = TestScene::new(Constraints { max_width: 320., max_height: 80. });
+let snap = scene.render(toggle);
+
+// Announced as a Button with the accessible name, not a Group.
+let node = snap
+    .get_by_role_and_label(SemanticsRole::Button, "Toggle grid view")
+    .expect("accessible button");
+assert!(!node.state.disabled);
+
+// Pointer, Enter/Space, and a11y press all resolve the same action.
+assert_eq!(scene.click_action("toggle_grid").unwrap().action.as_deref(), Some("toggle_grid"));
+scene.host.dispatch_accessibility_action(node.id, AccessibilityAction::Focus);
+assert_eq!(scene.dispatch(UiEvent::KeyDown {
+    key: "Enter".into(),
+    mods: KeyMods::default(),
+}).action.as_deref(), Some("toggle_grid"));
+assert_eq!(
+    scene.host.dispatch_accessibility_action(node.id, AccessibilityAction::Press).action.as_deref(),
+    Some("toggle_grid"),
+);
+```
+
+`SemanticsRoleTag::{Button, Checkbox, Switch, Slider, Link, ListItem}` are interactive, so
+declaring one of them also makes a custom container keyboard- and assistive-technology-focusable.
+Decorative roles (`Group`, `Text`, `List`) stay non-focusable. `.disabled(true)` and
+`.enabled(false)` are equivalent; add `.selected(true)` for toggle/checked controls to surface
+`SemanticsState.checked`.

@@ -78,6 +78,18 @@ pub struct ViewModifier {
     pub button_style: Option<ButtonStyle>,
     pub corner_radius: Option<f32>,
     pub on_click: Option<String>,
+    /// Explicit accessible role override (otherwise derived from the node's kind).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<crate::semantics::SemanticsRoleTag>,
+    /// Accessible-name override, distinct from the visual label and `resource_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a11y_label: Option<String>,
+    /// Selected/checked/pressed state surfaced as `SemanticsState.checked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<bool>,
+    /// Enabled gate (`None` == enabled). `Some(false)` makes the node inert and announced disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<DropShadow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

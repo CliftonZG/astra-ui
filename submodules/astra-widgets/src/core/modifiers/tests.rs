@@ -1,6 +1,7 @@
 use super::ViewExt;
 use crate::controls::Text;
 use crate::modifier_types::{FlowDirection, TextAlignMode};
+use crate::semantics::SemanticsRoleTag;
 use crate::view::{ViewModifier, WidgetTree};
 
 #[test]
@@ -85,4 +86,53 @@ fn extended_modifiers_populate_and_roundtrip_serde_defaults() {
     assert_eq!(from_legacy.layout_direction, None);
     assert_eq!(from_legacy.resource_key, None);
     assert_eq!(from_legacy.resource_args, None);
+}
+
+#[test]
+fn accessibility_modifiers_write_expected_fields() {
+    let mut tree = WidgetTree::new();
+    tree.mount(
+        Text::new("Toggle")
+            .role(SemanticsRoleTag::Button)
+            .a11y_label("Toggle grid view")
+            .selected(true)
+            .disabled(true),
+    );
+    let m = &tree.root().unwrap().modifiers;
+    assert_eq!(m.role, Some(SemanticsRoleTag::Button));
+    assert_eq!(m.a11y_label.as_deref(), Some("Toggle grid view"));
+    assert_eq!(m.selected, Some(true));
+    assert_eq!(m.enabled, Some(false));
+
+    // `.enabled(false)` mirrors `.disabled(true)`; `.enabled(true)` is the explicit opposite.
+    let mut tree = WidgetTree::new();
+    tree.mount(Text::new("A").enabled(false));
+    assert_eq!(tree.root().unwrap().modifiers.enabled, Some(false));
+
+    let mut tree = WidgetTree::new();
+    tree.mount(Text::new("B").enabled(true));
+    assert_eq!(tree.root().unwrap().modifiers.enabled, Some(true));
+}
+
+#[test]
+fn accessibility_fields_default_none_and_roundtrip_serde() {
+    let m = ViewModifier::default();
+    assert_eq!(m.role, None);
+    assert_eq!(m.a11y_label, None);
+    assert_eq!(m.selected, None);
+    assert_eq!(m.enabled, None);
+
+    let mut tree = WidgetTree::new();
+    tree.mount(
+        Text::new("X")
+            .role(SemanticsRoleTag::Link)
+            .selected(false)
+            .disabled(false),
+    );
+    let populated = tree.root().unwrap().modifiers.clone();
+    let json = serde_json::to_string(&populated).unwrap();
+    let decoded: ViewModifier = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, populated);
+    assert_eq!(decoded.role, Some(SemanticsRoleTag::Link));
+    assert_eq!(decoded.enabled, Some(true));
 }
