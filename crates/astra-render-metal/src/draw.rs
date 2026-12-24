@@ -68,6 +68,19 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
                 push_metal_quad(&mut out, Rect::new(rect.x, rect.y, w, rect.height), viewport, color, 0.0);
                 push_metal_quad(&mut out, Rect::new(rect.x + rect.width - w, rect.y, w, rect.height), viewport, color, 0.0);
             }
+            DrawCommand::Hairline {
+                x0,
+                y0,
+                x1,
+                y1,
+                color,
+            } => {
+                let x = x0.min(x1);
+                let y = y0.min(y1);
+                let w = (x1 - x0).abs().max(1.0);
+                let h = (y1 - y0).abs().max(1.0);
+                push_metal_quad(&mut out, Rect::new(x, y, w, h), viewport, color, 0.0);
+            }
             _ => {}
         }
     }
@@ -143,5 +156,20 @@ mod tests {
             },
         });
         assert_eq!(tessellate_quads(&stroke_dl, (200.0, 100.0)).len(), 24);
+
+        let mut hairline_dl = DisplayList::new();
+        hairline_dl.push(DrawCommand::Hairline {
+            x0: 0.0,
+            y0: 24.0,
+            x1: 200.0,
+            y1: 24.0,
+            color: ColorRgba {
+                r: 0.5,
+                g: 0.5,
+                b: 0.5,
+                a: 1.0,
+            },
+        });
+        assert_eq!(tessellate_quads(&hairline_dl, (200.0, 100.0)).len(), 6);
     }
 }
