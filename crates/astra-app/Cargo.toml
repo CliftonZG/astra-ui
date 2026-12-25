@@ -5,6 +5,10 @@ edition = "2021"
 description = "Unified desktop/mobile application runner driving the real AstraApp pipeline over wgpu."
 license = "MIT OR Apache-2.0"
 
+[features]
+default = []
+accesskit = ["dep:accesskit", "dep:accesskit_winit"]
+
 [dependencies]
 astra = { path = "../astra" }
 astra-render = { path = "../../core/astra-render" }
@@ -15,6 +19,8 @@ astra-text = { path = "../../core/astra-text" }
 astra-widgets = { path = "../../core/astra-widgets" }
 winit = "0.30"
 arboard = { version = "3", default-features = false }
+accesskit = { version = "0.24", optional = true }
+accesskit_winit = { version = "0.32", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = "0.2"

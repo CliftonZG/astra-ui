@@ -24,6 +24,8 @@ pub use plugin::{AstraPlugin, PluginRegistry};
 pub use protocol::ProtocolRegistry;
 pub use windows::{WindowEntry, WindowManager};
 
+#[cfg(feature = "accesskit")]
+pub mod a11y;
 mod clipboard;
 mod input;
 mod wake;
@@ -204,6 +206,9 @@ struct ManagedApp<B> {
     animating: bool,
     /// Cached IME cursor rect last pushed to the OS window (avoids redundant platform calls).
     last_ime_rect: Option<Rect>,
+    /// Native OS screen-reader adapter (VoiceOver / Narrator / Orca) when built with `accesskit`.
+    #[cfg(feature = "accesskit")]
+    a11y: Option<a11y::A11yBridge>,
 }
 
 impl<V: View, B: FnMut() -> V> ManagedApp<B> {
@@ -253,6 +258,15 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
             max_height: h,
         };
         let _ = self.astra.mount_and_render(view, bounds);
+
+        #[cfg(feature = "accesskit")]
+        if let Some(a11y) = self.a11y.as_mut() {
+            a11y.sync_if_active(
+                &self.astra.semantics,
+                &self.config.title,
+                self.astra.hit_targets.focused_id(),
+            );
+        }
 
         let ime_rect = self.astra.focused_ime_cursor_rect();
         if ime_rect != self.last_ime_rect {
@@ -322,6 +336,14 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         let backend = factory
             .create(Arc::clone(&window))
             .expect("create app renderer");
+        #[cfg(feature = "accesskit")]
+        {
+            self.a11y = Some(a11y::A11yBridge::new(
+                event_loop,
+                &window,
+                self.config.title.clone(),
+            ));
+        }
         self.window = Some(window);
         self.backend = Some(backend);
         event_loop.set_control_flow(ControlFlow::Wait);
@@ -340,6 +362,10 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         }
         if self.plugins.dispatch_window_event(&event) {
             return;
+        }
+        #[cfg(feature = "accesskit")]
+        if let (Some(a11y), Some(window)) = (self.a11y.as_mut(), self.window.as_ref()) {
+            a11y.process_event(window, &event);
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
@@ -531,6 +557,8 @@ pub fn run_app_with_renderer<V: View>(
         started: std::time::Instant::now(),
         animating: false,
         last_ime_rect: None,
+        #[cfg(feature = "accesskit")]
+        a11y: None,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
