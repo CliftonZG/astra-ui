@@ -267,7 +267,12 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
         }
         "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" | "Dock" | "DockPane"
         | "DockTabBar" | "DockTabItem" => {
-            let bg = explicit_bg.or_else(|| {
+            let hover_bg = node
+                .modifiers
+                .hover_background
+                .filter(|_| flags.hovered)
+                .map(|[r, g, b, a]| ColorRgba { r, g, b, a });
+            let bg = hover_bg.or(explicit_bg).or_else(|| {
                 style
                     .filter(|s| s.background.a > 0.0)
                     .map(|s| to_rgba(s.background))

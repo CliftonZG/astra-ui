@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub(crate) const PRIMARY_FONT_COUNT: usize = 6;
+pub(crate) const PRIMARY_FONT_COUNT: usize = 7;
 pub(crate) const FALLBACK_SLOT_BASE: u8 = 16;
 
 #[derive(Clone)]
@@ -59,6 +59,8 @@ const ANDROID_SYSTEM_FONTS: &[&str] = &[
 pub(crate) struct LoadedFont {
     pub(crate) data: Arc<[u8]>,
     pub(crate) index: u32,
+    /// The `wght` axis value to render a variable font at; `None` uses its default instance.
+    pub(crate) weight: Option<f32>,
 }
 
 #[derive(Default)]
@@ -206,6 +208,8 @@ fn load_system_fonts_uncached() -> SystemFonts {
         sans_medium.map(|(_, f)| f),
         mono_bold.map(|(_, f)| f),
         mono_italic.map(|(_, f)| f),
+        // Display: no system face; an app registers one (e.g. a brand display font).
+        None,
     ];
 
     #[cfg(target_os = "android")]
@@ -222,7 +226,7 @@ fn apply_android_file_fallbacks(
     let load_file = |path: &str| {
         std::fs::read(path)
             .ok()
-            .map(|bytes| LoadedFont { data: Arc::from(bytes), index: 0 })
+            .map(|bytes| LoadedFont { data: Arc::from(bytes), index: 0, weight: None })
     };
     if fonts[0].is_none() {
         fonts[0] = load_file("/system/fonts/Roboto-Regular.ttf");
@@ -289,5 +293,5 @@ fn load_query(
             }
         }
     }?;
-    Some((id, LoadedFont { data, index }))
+    Some((id, LoadedFont { data, index, weight: None }))
 }

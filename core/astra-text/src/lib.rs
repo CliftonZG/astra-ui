@@ -314,6 +314,26 @@ mod tests {
     }
 
     #[test]
+    fn a_variable_font_renders_at_its_registered_weight() {
+        // Any variable font with a wght axis; skipped where none is installed.
+        let Some(bytes) = ["/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf"]
+            .iter()
+            .find_map(|p| std::fs::read(p).ok())
+        else {
+            return;
+        };
+        let mut engine = TextEngine::new();
+        assert!(engine.register_font(FontStyle::Sans, bytes.clone(), Some(300.0)));
+        assert!(engine.register_font(FontStyle::SansBold, bytes, Some(900.0)));
+        let light = engine.measure_width("Hermes desktop", FontStyle::Sans, 20.0);
+        let heavy = engine.measure_width("Hermes desktop", FontStyle::SansBold, 20.0);
+        assert!(heavy > light + 1.0, "900 ({heavy}) should be wider than 300 ({light})");
+        // Display falls back to Sans until a face is registered for it.
+        let display = engine.measure_width("Hermes desktop", FontStyle::Display, 20.0);
+        assert!((display - light).abs() < 0.01);
+    }
+
+    #[test]
     fn extended_vector_icons_resolve_and_rasterize() {
         let extra = [
             ("home", VectorIcon::Home),

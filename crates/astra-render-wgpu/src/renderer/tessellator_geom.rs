@@ -124,6 +124,7 @@ pub(crate) fn map_text_style(style: TextWeightStyle) -> FontStyle {
         TextWeightStyle::Mono => FontStyle::Mono,
         TextWeightStyle::MonoBold => FontStyle::MonoBold,
         TextWeightStyle::MonoItalic => FontStyle::MonoItalic,
+        TextWeightStyle::Display => FontStyle::Display,
     }
 }
 

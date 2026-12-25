@@ -3,7 +3,7 @@
 use crate::atlas::{AtlasRegion, GlyphAtlas, GlyphKey};
 use crate::cache::ShapeCache;
 use crate::font_loader::{self, LoadedFont, PRIMARY_FONT_COUNT};
-use rustybuzz::{Face as HbFace, UnicodeBuffer};
+use rustybuzz::{Face as HbFace, UnicodeBuffer, Variation};
 use std::sync::Arc;
 use swash::scale::{Render, ScaleContext, Source as SwashSource};
 use swash::zeno::Format;
@@ -18,6 +18,8 @@ pub enum FontStyle {
     Mono,
     MonoBold,
     MonoItalic,
+    /// Headings and names in a brand display face. Falls back to `Sans` until one is registered.
+    Display,
 }
 
 impl FontStyle {
@@ -29,7 +31,16 @@ impl FontStyle {
             Self::SansMedium => 3,
             Self::MonoBold => 4,
             Self::MonoItalic => 5,
+            Self::Display => 6,
         }
+    }
+}
+
+/// Sets the `wght` axis of a variable face (a no-op for static fonts).
+fn apply_weight(face: &mut HbFace<'_>, weight: Option<f32>) {
+    if let Some(value) = weight {
+        let tag = rustybuzz::ttf_parser::Tag::from_bytes(b"wght");
+        face.set_variations(&[Variation { tag, value }]);
     }
 }
 
@@ -120,15 +131,28 @@ impl TextEngine {
     /// Replaces the font bytes for `style` after validating with `rustybuzz` and `swash`.
     /// Clears cached lines and the glyph atlas and bumps [`Self::atlas_epoch`] on success.
     pub fn register_font_bytes(&mut self, style: FontStyle, bytes: Vec<u8>) -> bool {
+        self.register_font(style, bytes, None)
+    }
+
+    /// Like [`Self::register_font_bytes`], rendering a variable font at `weight` on its `wght` axis
+    /// (e.g. one variable file as Sans 500, SansMedium 600 and SansBold 700). `None`, or a font
+    /// without that axis, uses the font's default instance.
+    pub fn register_font(&mut self, style: FontStyle, bytes: Vec<u8>, weight: Option<f32>) -> bool {
         if HbFace::from_slice(&bytes, 0).is_none() || FontRef::from_index(&bytes, 0).is_none() {
             return false;
         }
         self.fonts[style.slot() as usize] = Some(LoadedFont {
             data: Arc::from(bytes),
             index: 0,
+            weight: weight.filter(|w| w.is_finite()),
         });
         self.invalidate_font_caches();
         true
+    }
+
+    /// The `wght` a primary slot renders at; fallback slots use their default instance.
+    fn slot_weight(&self, slot: u8) -> Option<f32> {
+        self.fonts.get(slot as usize)?.as_ref()?.weight
     }
 
     /// Appends a custom fallback font after validating with `rustybuzz` and `swash`.
@@ -146,6 +170,7 @@ impl TextEngine {
             LoadedFont {
                 data: Arc::from(bytes),
                 index: 0,
+                weight: None,
             },
         ));
         self.invalidate_font_caches();
@@ -233,9 +258,10 @@ impl TextEngine {
             };
         };
 
-        let Some(hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
+        let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
             return ShapedLine { glyphs: Vec::new(), width: 0.0, line_height };
         };
+        apply_weight(&mut hb_face, self.slot_weight(primary_slot));
 
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
@@ -322,12 +348,13 @@ impl TextEngine {
     }
 
     fn measure_width_no_raster(&self, text: &str, style: FontStyle, font_size_px: f32) -> f32 {
-        let Some((_, primary_data, primary_index)) = self.select_primary_font(style) else {
+        let Some((slot, primary_data, primary_index)) = self.select_primary_font(style) else {
             return text.chars().count() as f32 * font_size_px * 0.55;
         };
-        let Some(hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
+        let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
             return text.chars().count() as f32 * font_size_px * 0.55;
         };
+        apply_weight(&mut hb_face, self.slot_weight(slot));
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
         let mut buffer = UnicodeBuffer::new();
@@ -338,7 +365,7 @@ impl TextEngine {
 
     fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
         let preferred = style.slot() as usize;
-        let fallback_order = [preferred, 0, 2, 1, 3, 4, 5];
+        let fallback_order = [preferred, 0, 2, 1, 3, 4, 5, 6];
         for idx in fallback_order {
             if let Some(font) = &self.fonts[idx] {
                 return Some((idx as u8, Arc::clone(&font.data), font.index));
@@ -396,9 +423,10 @@ impl TextEngine {
             }
             let (slot, data, index) = candidates[next_idx].clone();
             next_idx += 1;
-            let Some(fb_face) = HbFace::from_slice(&data, index) else {
+            let Some(mut fb_face) = HbFace::from_slice(&data, index) else {
                 continue;
             };
+            apply_weight(&mut fb_face, self.slot_weight(slot));
             if fb_face.glyph_index(first_ch).is_none() {
                 continue;
             }
@@ -443,7 +471,12 @@ impl TextEngine {
             return Some(cached);
         }
         let sf = swash_font?;
-        let mut scaler = self.scale_ctx.builder(sf).size(raster_px).hint(true).build();
+        let weight = self.slot_weight(font_slot);
+        let mut builder = self.scale_ctx.builder(sf).size(raster_px).hint(true);
+        if let Some(weight) = weight {
+            builder = builder.variations([("wght", weight)]);
+        }
+        let mut scaler = builder.build();
         let region = if let Some(img) = Render::new(&[SwashSource::Outline])
             .format(Format::Alpha)
             .render(&mut scaler, glyph_id)

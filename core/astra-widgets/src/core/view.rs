@@ -103,6 +103,9 @@ pub struct ViewModifier {
     pub foreground: Option<[f32; 4]>,
     #[serde(default)]
     pub background: Option<[f32; 4]>,
+    /// Background painted instead of `background` while the pointer is over the node.
+    #[serde(default)]
+    pub hover_background: Option<[f32; 4]>,
     #[serde(default)]
     pub align_items: Option<CrossAlign>,
     #[serde(default)]

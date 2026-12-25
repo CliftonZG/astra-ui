@@ -369,6 +369,11 @@ pub trait ViewExt: View + Sized {
         }
     }
 
+    /// Paints `rgba` behind a container while the pointer is over it (rows, custom buttons).
+    fn hover_background(self, rgba: [f32; 4]) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.hover_background = Some(rgba))
+    }
+
     /// Sets cross-axis alignment for flex and stack containers.
     fn align_items(self, align: crate::CrossAlign) -> ModifiedView<Self> {
         ModifiedView {

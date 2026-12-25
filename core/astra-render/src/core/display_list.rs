@@ -127,6 +127,8 @@ pub enum TextWeightStyle {
     Mono,
     MonoBold,
     MonoItalic,
+    /// The registered display face (headings, names); renderers fall back to sans.
+    Display,
 }
 
 /// Horizontal alignment of a text run within its bounding box.

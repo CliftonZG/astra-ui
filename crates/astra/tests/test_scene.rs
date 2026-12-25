@@ -304,3 +304,34 @@ fn a_larger_declared_extent_still_wins_over_the_measured_one() {
     scene.render_with(build);
     assert_eq!(scene.host.app().scroll_offset("big").1, 400.);
 }
+
+#[test]
+fn a_hover_background_paints_only_while_the_pointer_is_over_the_row() {
+    use astra::events::UiEvent;
+    use astra_render::DrawCommand;
+    let hover = [0.2, 0.4, 0.6, 1.0];
+    let build = || {
+        box_view()
+            .width(80.)
+            .height(30.)
+            .background([0.1, 0.1, 0.1, 1.0])
+            .hover_background(hover)
+            .a11y_label("row")
+            .on_click(|| {})
+    };
+    let painted = |frame: &astra::testing::SceneSnapshot| {
+        frame.display_list.commands.iter().any(|c| {
+            matches!(c, DrawCommand::RoundedRect { color, .. }
+                if (color.r - 0.2).abs() < 1e-3 && (color.b - 0.6).abs() < 1e-3)
+        })
+    };
+    let mut scene = TestScene::new(Constraints {
+        max_width: 100.,
+        max_height: 100.,
+    });
+    assert!(!painted(&scene.render_with(build)));
+    scene.dispatch(UiEvent::PointerMove { x: 10., y: 10. });
+    assert!(painted(&scene.render_with(build)));
+    scene.dispatch(UiEvent::PointerMove { x: 95., y: 95. });
+    assert!(!painted(&scene.render_with(build)));
+}

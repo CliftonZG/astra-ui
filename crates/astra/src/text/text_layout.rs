@@ -25,6 +25,9 @@ pub fn resolve_font_style(
 ) -> (FontStyle, TextWeightStyle) {
     let fam = family.map(|f| f.trim().to_ascii_lowercase());
     let is_mono = matches!(fam.as_deref(), Some("mono" | "monospace"));
+    if matches!(fam.as_deref(), Some("display")) {
+        return (FontStyle::Display, TextWeightStyle::Display);
+    }
 
     if is_mono {
         match weight {

@@ -28,6 +28,8 @@ mod clipboard;
 mod input;
 mod wake;
 pub use wake::wake;
+/// Font slots for [`AppConfig::font`].
+pub use astra_text::FontStyle;
 
 use astra::events::{KeyMods, UiEvent};
 use astra::text_input::TextInputEvent;
@@ -35,7 +37,7 @@ use astra::AstraApp;
 use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_render_wgpu::WgpuBackend;
 use astra_style_layout::{Constraints, StyleSheet, ThemeTokens};
-use astra_text::{FontStyle, TextEngine};
+use astra_text::TextEngine;
 use astra_widgets::{
     clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
 };
@@ -151,6 +153,8 @@ pub struct AppConfig {
     /// through [`set_app_theme`].
     pub theme: Option<ThemeTokens>,
     pub effect_quality: EffectQuality,
+    /// Fonts to bind before the first frame: `(slot, file bytes, wght)`. See [`AppConfig::font`].
+    pub fonts: Vec<(FontStyle, Vec<u8>, Option<f32>)>,
 }
 
 impl Default for AppConfig {
@@ -162,6 +166,7 @@ impl Default for AppConfig {
             dark_mode: true,
             theme: None,
             effect_quality: EffectQuality::Ultra,
+            fonts: Vec::new(),
         }
     }
 }
@@ -190,6 +195,15 @@ impl AppConfig {
     #[must_use]
     pub fn theme(mut self, theme: ThemeTokens) -> Self {
         self.theme = Some(theme);
+        self
+    }
+
+    /// Bind a font file to a slot (`Sans`, `SansMedium`, `SansBold`, `Display`, …) instead of the
+    /// system face; a variable font renders at `weight` on its `wght` axis. Invalid bytes are
+    /// ignored, keeping the system face.
+    #[must_use]
+    pub fn font(mut self, style: FontStyle, bytes: Vec<u8>, weight: Option<f32>) -> Self {
+        self.fonts.push((style, bytes, weight));
         self
     }
 }
@@ -451,7 +465,7 @@ pub fn run_app_with_plugins<V: View>(
 
 /// Launches a native GPU window with a caller-supplied [`RendererFactory`] strategy (OCP).
 pub fn run_app_with_renderer<V: View>(
-    config: AppConfig,
+    mut config: AppConfig,
     plugins: PluginRegistry,
     renderer_factory: Box<dyn RendererFactory>,
     build: impl FnMut() -> V + 'static,
@@ -466,6 +480,9 @@ pub fn run_app_with_renderer<V: View>(
     let event_loop = EventLoop::new().expect("create event loop");
     wake::install(event_loop.create_proxy());
     let mut astra = AstraApp::new(theme, StyleSheet::default());
+    for (style, bytes, weight) in std::mem::take(&mut config.fonts) {
+        astra.text_engine.register_font(style, bytes, weight);
+    }
     astra.clipboard = Box::new(clipboard::SystemClipboard::new());
     let mut app = ManagedApp {
         modifiers: ModifiersState::empty(),
