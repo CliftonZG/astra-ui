@@ -38,6 +38,18 @@ fn with_alpha(c: ColorRgba, a: f32) -> ColorRgba {
     }
 }
 
+/// Linearly mix `base` toward `toward` by `t` (0 = base, 1 = toward), keeping `base`'s alpha.
+/// Used where a tone must contrast with the surface it sits on (e.g. an off switch track).
+fn blend(base: ColorRgba, toward: ColorRgba, t: f32) -> ColorRgba {
+    let t = t.clamp(0.0, 1.0);
+    ColorRgba {
+        r: base.r + (toward.r - base.r) * t,
+        g: base.g + (toward.g - base.g) * t,
+        b: base.b + (toward.b - base.b) * t,
+        a: base.a,
+    }
+}
+
 fn parse_unit_float(raw: &str, default: f32) -> f32 {
     raw.parse::<f32>()
         .ok()

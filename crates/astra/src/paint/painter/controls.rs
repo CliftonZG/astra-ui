@@ -1,7 +1,7 @@
 //! Interactive form-control painting helpers (`Switch`, `Checkbox`, `Slider`, `ProgressBar`,
 //! and `button_colors`) extracted from [`super`] to keep modules concise.
 
-use super::{parse_unit_float, to_rgba, with_alpha};
+use super::{blend, parse_unit_float, to_rgba, with_alpha};
 use crate::measure::{split_bool_suffix, split_checkbox_state};
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::ThemeTokens;
@@ -26,14 +26,14 @@ pub(super) fn paint_switch(
         rect.x
     };
     let track = Rect::new(track_x, rect.y + (rect.height - 22.0) * 0.5, 42.0, 22.0);
+    // Off-track must contrast with the surface it sits on. Using `theme.surface` made the track
+    // vanish on a surface-colored card (a switch inside a settings card in light mode). Blend the
+    // foreground into the surface so the off track reads as a filled, muted pill on any surface.
+    let off_track = blend(to_rgba(theme.surface), text_col, 0.18);
     dl.push(DrawCommand::RoundedRect {
         rect: track,
         radius: 11.0,
-        color: if on {
-            to_rgba(theme.accent)
-        } else {
-            to_rgba(theme.surface)
-        },
+        color: if on { to_rgba(theme.accent) } else { off_track },
     });
     dl.push(DrawCommand::RoundedBorder {
         rect: track,
@@ -42,7 +42,7 @@ pub(super) fn paint_switch(
         color: if on || hovered {
             to_rgba(theme.accent)
         } else {
-            with_alpha(text_col, 0.30)
+            with_alpha(text_col, 0.45)
         },
     });
     let knob_x = if on ^ is_rtl {
