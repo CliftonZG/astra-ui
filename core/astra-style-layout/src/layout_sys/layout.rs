@@ -86,18 +86,50 @@ impl LayoutTree {
 
         if can_use_boundaries {
             let pending = std::mem::take(&mut self.dirty_boundaries);
+            let mut size_escaped = false;
             for bid in pending {
-                if let Some((ox, oy, bc, brtl)) = self.nodes.get(&bid).and_then(|n| {
+                if let Some((ox, oy, ow, oh, bc, brtl)) = self.nodes.get(&bid).and_then(|n| {
                     n.cached_constraints
-                        .map(|c| (n.rect.x, n.rect.y, c, n.cached_rtl))
+                        .map(|c| (n.rect.x, n.rect.y, n.rect.width, n.rect.height, c, n.cached_rtl))
                 }) {
-                    self.layout_node(bid, ox, oy, bc, brtl, &mut stats);
+                    let (nw, nh) = self.layout_node(bid, ox, oy, bc, brtl, &mut stats);
+                    if (nw - ow).abs() > f32::EPSILON || (nh - oh).abs() > f32::EPSILON {
+                        if let Some(parent) = self.nodes.get(&bid).and_then(|n| n.parent) {
+                            // Boundary changed size: escalate once so parent & siblings match a fresh mount.
+                            let mut cur = Some(parent);
+                            while let Some(pid) = cur {
+                                let Some(pn) = self.nodes.get_mut(&pid) else {
+                                    break;
+                                };
+                                pn.dirty = true;
+                                cur = pn.parent;
+                            }
+                            size_escaped = true;
+                        }
+                    }
                 }
             }
-            return stats;
+            if !size_escaped {
+                return stats;
+            }
+            self.dirty_boundaries.clear();
         }
 
-        self.dirty_boundaries.clear();
+        if !self.dirty_boundaries.is_empty() {
+            // Resize/root-dirty bypassed the isolated boundary fast path; propagate every pending
+            // dirty boundary up to root so fixed-size intermediate ancestors cannot skip it.
+            let pending = std::mem::take(&mut self.dirty_boundaries);
+            for bid in pending {
+                let mut cur = self.nodes.get(&bid).and_then(|n| n.parent);
+                while let Some(pid) = cur {
+                    let Some(pn) = self.nodes.get_mut(&pid) else {
+                        break;
+                    };
+                    pn.dirty = true;
+                    cur = pn.parent;
+                }
+            }
+        }
         self.layout_node(root_id, 0.0, 0.0, constraints, self.is_rtl, &mut stats);
         stats
     }
