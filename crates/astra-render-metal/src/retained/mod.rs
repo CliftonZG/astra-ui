@@ -317,7 +317,7 @@ pub mod native {
                         batch,
                         (draw_w, draw_h),
                         None,
-                        None,
+                        1,
                     );
                 }
                 enc.end_encoding();
@@ -413,19 +413,22 @@ pub mod native {
             batch: &OrderedDrawBatch,
             target_size: (u32, u32),
             glass_ctx: Option<(&GlassPipeline, &Texture, [f32; 2])>,
-            damage_clip: Option<(u32, u32, u32, u32)>,
+            scissor_div: u64,
         ) {
+            let div = scissor_div.max(1);
             let clamp_scissor = |s: ScissorBounds| -> Option<ScissorBounds> {
-                let mut x0 = s.x.min(u64::from(target_size.0));
-                let mut y0 = s.y.min(u64::from(target_size.1));
-                let mut x1 = s.x.saturating_add(s.width).min(u64::from(target_size.0));
-                let mut y1 = s.y.saturating_add(s.height).min(u64::from(target_size.1));
-                if let Some((dx, dy, dw, dh)) = damage_clip {
-                    x0 = x0.max(u64::from(dx));
-                    y0 = y0.max(u64::from(dy));
-                    x1 = x1.min(u64::from(dx).saturating_add(u64::from(dw)));
-                    y1 = y1.min(u64::from(dy).saturating_add(u64::from(dh)));
-                }
+                let x0 = (s.x / div).min(u64::from(target_size.0));
+                let y0 = (s.y / div).min(u64::from(target_size.1));
+                let x1 = s
+                    .x
+                    .saturating_add(s.width)
+                    .div_ceil(div)
+                    .min(u64::from(target_size.0));
+                let y1 = s
+                    .y
+                    .saturating_add(s.height)
+                    .div_ceil(div)
+                    .min(u64::from(target_size.1));
                 let w = x1.saturating_sub(x0);
                 let h = y1.saturating_sub(y0);
                 (w > 0 && h > 0).then_some(ScissorBounds {

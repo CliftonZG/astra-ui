@@ -1,9 +1,10 @@
-//! Lazy offscreen `MetalLayerCache` + Dual Kawase Liquid Glass compositing passes
-//! for [`super::MetalRetainedBackend`].
+//! Lazy half-resolution `MetalLayerCache` + split-command-buffer Dual Kawase Liquid Glass
+//! passes for [`super::MetalRetainedBackend`].
 //!
-//! Only retains `backdrop_tex` (no redundant `composed_tex`): the final swapchain pass blits
-//! `backdrop_tex` and composites overlay + Liquid Glass straight into the swapchain drawable
-//! in a single render pass, halving fullscreen offscreen VRAM and encoder count.
+//! Full-res backdrop UI renders straight into the swapchain drawable at 2x Retina sharpness,
+//! while `backdrop_tex` is allocated at half resolution (8 MB fullscreen vs 32 MB) solely for
+//! Liquid Glass refraction + Kawase blur. Splitting the Kawase blur into its own command buffer
+//! keeps `AGXMetal`'s per-command-buffer tile/parameter heap high-water mark low.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod native {
@@ -49,6 +50,10 @@ pub(crate) mod native {
     }
 
     impl MetalRetainedBackend {
+        fn half_drawable_size(&self) -> (u32, u32) {
+            ((self.drawable_size.0 / 2).max(1), (self.drawable_size.1 / 2).max(1))
+        }
+
         pub(crate) fn time_until_layer_reclaim(&self) -> Option<Duration> {
             if self.layers.is_none() || self.overlay_has_glass() {
                 return None;
@@ -81,14 +86,14 @@ pub(crate) mod native {
             if !self.overlay_has_glass() {
                 return None;
             }
-            let (w, h) = self.drawable_size;
-            if w == 0 || h == 0 || self.surface_dirty {
+            if self.drawable_size.0 == 0 || self.drawable_size.1 == 0 || self.surface_dirty {
                 return None;
             }
-            let target_w = w.div_ceil(256) * 256;
-            let target_h = h.div_ceil(256) * 256;
+            let (half_w, half_h) = self.half_drawable_size();
+            let target_w = half_w.div_ceil(128) * 128;
+            let target_h = half_h.div_ceil(128) * 128;
             let backing_px = u64::from(layers.width) * u64::from(layers.height);
-            let active_px = u64::from(w) * u64::from(h);
+            let active_px = u64::from(half_w) * u64::from(half_h);
             if (target_w < layers.width || target_h < layers.height)
                 && active_px * 100 < backing_px * 75
             {
@@ -105,8 +110,7 @@ pub(crate) mod native {
         }
 
         pub(crate) fn ensure_layers(&mut self, allow_shrink: bool) -> bool {
-            let (width, height) = self.drawable_size;
-            if width == 0 || height == 0 {
+            if self.drawable_size.0 == 0 || self.drawable_size.1 == 0 {
                 return false;
             }
             if self.glass.is_none() {
@@ -115,8 +119,9 @@ pub(crate) mod native {
                     Err(_) => return false,
                 }
             }
-            let target_w = width.div_ceil(256) * 256;
-            let target_h = height.div_ceil(256) * 256;
+            let (half_w, half_h) = self.half_drawable_size();
+            let target_w = half_w.div_ceil(128) * 128;
+            let target_h = half_h.div_ceil(128) * 128;
             let should_shrink =
                 allow_shrink && self.time_until_layer_shrink() == Some(Duration::ZERO);
             let fmt = self.surface.pixel_format();
@@ -136,12 +141,12 @@ pub(crate) mod native {
                     true
                 }
                 Some(layers) => {
-                    let need_grow = width > layers.width || height > layers.height;
+                    let need_grow = half_w > layers.width || half_h > layers.height;
                     if need_grow || should_shrink {
                         let (next_w, next_h) = if need_grow {
                             (
-                                width.max(layers.width).div_ceil(512) * 512,
-                                height.max(layers.height).div_ceil(512) * 512,
+                                half_w.max(layers.width).div_ceil(256) * 256,
+                                half_h.max(layers.height).div_ceil(256) * 256,
                             )
                         } else {
                             (target_w, target_h)
@@ -168,44 +173,44 @@ pub(crate) mod native {
             self.last_glass_used_at = Some(Instant::now());
             self.ensure_layers(true);
             let clear = self.clear_mtl_color();
+            let (half_w, half_h) = self.half_drawable_size();
             let (Some(layers), Some(glass)) = (self.layers.as_ref(), self.glass.as_mut()) else {
                 self.present_direct_to_swapchain(true, &[]);
                 return;
             };
-            let draw_w = self.drawable_size.0.min(layers.width);
-            let draw_h = self.drawable_size.1.min(layers.height);
-            if draw_w == 0 || draw_h == 0 {
-                return;
-            }
+            let blur_w = half_w.min(layers.width);
+            let blur_h = half_h.min(layers.height);
             let layer_w = layers.width;
             let layer_h = layers.height;
             let uv_scale = [
-                (draw_w as f32 / layer_w.max(1) as f32).clamp(0.0, 1.0),
-                (draw_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
+                (blur_w as f32 / layer_w.max(1) as f32).clamp(0.0, 1.0),
+                (blur_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
             ];
             self.vertex_ring.begin_frame();
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
                 let swap_tex = drawable.texture();
-                let swap_w = draw_w.min(swap_tex.width() as u32);
-                let swap_h = draw_h.min(swap_tex.height() as u32);
+                let swap_w = self.drawable_size.0.min(swap_tex.width() as u32);
+                let swap_h = self.drawable_size.1.min(swap_tex.height() as u32);
                 if swap_w == 0 || swap_h == 0 {
                     return None;
                 }
-                let cmd = self.backend.command_queue().new_command_buffer();
+                let queue = self.backend.command_queue();
                 let device = self.backend.device();
 
-                // 1. Render retained backdrop nodes into `backdrop_tex`.
+                // Command buffer 1: half-res backdrop + Dual Kawase blur pyramid (isolated from
+                // the full-res swapchain pass so AGXMetal keeps tile parameter pools small).
                 {
+                    let blur_cmd = queue.new_command_buffer();
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
                     att.set_texture(Some(&layers.backdrop_tex));
                     att.set_load_action(MTLLoadAction::Clear);
                     att.set_store_action(MTLStoreAction::Store);
                     att.set_clear_color(clear);
-                    let enc = cmd.new_render_command_encoder(pass);
-                    Self::set_viewport(enc, draw_w, draw_h);
+                    let enc = blur_cmd.new_render_command_encoder(pass);
+                    Self::set_viewport(enc, blur_w, blur_h);
                     for batch in self.backdrop_cache.iter_batches() {
                         Self::encode_single_batch(
                             device,
@@ -219,28 +224,53 @@ pub(crate) mod native {
                             &self.textures,
                             &mut self.vertex_ring,
                             batch,
-                            (draw_w, draw_h),
+                            (blur_w, blur_h),
                             None,
-                            None,
+                            2,
                         );
                     }
                     enc.end_encoding();
+                    glass.mark_blur_dirty();
+                    glass.rebuild_blur_if_needed(
+                        device,
+                        blur_cmd,
+                        &layers.backdrop_tex,
+                        layer_w,
+                        layer_h,
+                    );
+                    blur_cmd.commit();
                 }
 
-                // 2. Rebuild Dual Kawase blur pyramid from updated `backdrop_tex`.
-                glass.mark_blur_dirty();
-                glass.rebuild_blur_if_needed(device, cmd, &layers.backdrop_tex, layer_w, layer_h);
-
-                // 3. Single swapchain pass: blit `backdrop_tex` + composite overlay & Liquid Glass.
+                // Command buffer 2: single full-res 2x Retina pass onto swapchain (backdrop +
+                // overlay + Liquid Glass sampling the half-res backdrop & Kawase pyramid).
+                let present_cmd = queue.new_command_buffer();
                 {
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
                     att.set_texture(Some(swap_tex));
-                    att.set_load_action(MTLLoadAction::DontCare);
+                    att.set_load_action(MTLLoadAction::Clear);
                     att.set_store_action(MTLStoreAction::Store);
-                    let enc = cmd.new_render_command_encoder(pass);
+                    att.set_clear_color(clear);
+                    let enc = present_cmd.new_render_command_encoder(pass);
                     Self::set_viewport(enc, swap_w, swap_h);
-                    glass.encode_blit(enc, &layers.backdrop_tex, uv_scale);
+                    for batch in self.backdrop_cache.iter_batches() {
+                        Self::encode_single_batch(
+                            device,
+                            enc,
+                            &self.quads,
+                            &self.gradients,
+                            self.images.as_ref(),
+                            &self.text_pipe,
+                            &self.ripples,
+                            &self.atlas_tex,
+                            &self.textures,
+                            &mut self.vertex_ring,
+                            batch,
+                            (swap_w, swap_h),
+                            None,
+                            1,
+                        );
+                    }
                     for batch in &self.overlay_plan.batches {
                         Self::encode_single_batch(
                             device,
@@ -256,20 +286,20 @@ pub(crate) mod native {
                             batch,
                             (swap_w, swap_h),
                             Some((glass, &layers.backdrop_tex, uv_scale)),
-                            None,
+                            1,
                         );
                     }
                     enc.end_encoding();
                 }
 
-                cmd.present_drawable(drawable);
-                cmd.commit();
-                Some(cmd.to_owned())
+                present_cmd.present_drawable(drawable);
+                present_cmd.commit();
+                Some((present_cmd.to_owned(), swap_w, swap_h))
             });
 
-            if let Some(cmd) = committed {
+            if let Some((cmd, swap_w, swap_h)) = committed {
                 self.vertex_ring.track_command_buffer(&cmd);
-                let total_px = u64::from(layer_w) * u64::from(layer_h);
+                let total_px = u64::from(swap_w) * u64::from(swap_h);
                 self.frames_presented += 1;
                 self.layers_backdrop_valid = true;
                 self.stats.last_path = "metal_full_glass";
@@ -292,53 +322,68 @@ pub(crate) mod native {
                 self.present_full_backdrop();
                 return;
             }
-            let (draw_w, draw_h) = match self.layers.as_ref() {
-                Some(l) => (self.drawable_size.0.min(l.width), self.drawable_size.1.min(l.height)),
-                None => return,
-            };
             let damage_px: u64 = damage_rects
                 .iter()
-                .filter_map(|r| self.clamp_rect(*r, (draw_w, draw_h)))
+                .filter_map(|r| self.clamp_rect(*r, self.drawable_size))
                 .map(|(_, _, sw, sh)| u64::from(sw) * u64::from(sh))
                 .sum();
             if damage_px == 0 {
                 return;
             }
+            let clear = self.clear_mtl_color();
+            let (half_w, half_h) = self.half_drawable_size();
             let (Some(layers), Some(glass)) = (self.layers.as_ref(), self.glass.as_mut()) else {
                 return;
             };
+            let blur_w = half_w.min(layers.width);
+            let blur_h = half_h.min(layers.height);
             let layer_w = layers.width;
             let layer_h = layers.height;
             let uv_scale = [
-                (draw_w as f32 / layer_w.max(1) as f32).clamp(0.0, 1.0),
-                (draw_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
+                (blur_w as f32 / layer_w.max(1) as f32).clamp(0.0, 1.0),
+                (blur_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
             ];
             self.vertex_ring.begin_frame();
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
                 let swap_tex = drawable.texture();
-                let swap_w = draw_w.min(swap_tex.width() as u32);
-                let swap_h = draw_h.min(swap_tex.height() as u32);
+                let swap_w = self.drawable_size.0.min(swap_tex.width() as u32);
+                let swap_h = self.drawable_size.1.min(swap_tex.height() as u32);
                 if swap_w == 0 || swap_h == 0 {
                     return None;
                 }
                 let cmd = self.backend.command_queue().new_command_buffer();
                 let device = self.backend.device();
 
-                // 0 backdrop renders, 0 blur rebuilds when backdrop cache is valid.
-                glass.rebuild_blur_if_needed(device, cmd, &layers.backdrop_tex, layer_w, layer_h);
-
-                // Single swapchain pass: blit cached `backdrop_tex` + composite overlay & Liquid Glass.
+                // Single swapchain pass (0 backdrop texture renders, 0 blur rebuilds).
                 {
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
                     att.set_texture(Some(swap_tex));
-                    att.set_load_action(MTLLoadAction::DontCare);
+                    att.set_load_action(MTLLoadAction::Clear);
                     att.set_store_action(MTLStoreAction::Store);
+                    att.set_clear_color(clear);
                     let enc = cmd.new_render_command_encoder(pass);
                     Self::set_viewport(enc, swap_w, swap_h);
-                    glass.encode_blit(enc, &layers.backdrop_tex, uv_scale);
+                    for batch in self.backdrop_cache.iter_batches() {
+                        Self::encode_single_batch(
+                            device,
+                            enc,
+                            &self.quads,
+                            &self.gradients,
+                            self.images.as_ref(),
+                            &self.text_pipe,
+                            &self.ripples,
+                            &self.atlas_tex,
+                            &self.textures,
+                            &mut self.vertex_ring,
+                            batch,
+                            (swap_w, swap_h),
+                            None,
+                            1,
+                        );
+                    }
                     for batch in &self.overlay_plan.batches {
                         Self::encode_single_batch(
                             device,
@@ -354,7 +399,7 @@ pub(crate) mod native {
                             batch,
                             (swap_w, swap_h),
                             Some((glass, &layers.backdrop_tex, uv_scale)),
-                            None,
+                            1,
                         );
                     }
                     enc.end_encoding();
@@ -362,16 +407,16 @@ pub(crate) mod native {
 
                 cmd.present_drawable(drawable);
                 cmd.commit();
-                Some(cmd.to_owned())
+                Some((cmd.to_owned(), swap_w, swap_h))
             });
 
-            if let Some(cmd) = committed {
+            if let Some((cmd, swap_w, swap_h)) = committed {
                 self.vertex_ring.track_command_buffer(&cmd);
                 self.frames_presented += 1;
                 self.stats.last_path = "metal_overlay_glass";
                 self.stats.backdrop_cache_hits += 1;
                 self.stats.damage_pixels = damage_px;
-                self.stats.total_pixels = u64::from(layer_w) * u64::from(layer_h);
+                self.stats.total_pixels = u64::from(swap_w) * u64::from(swap_h);
             }
         }
     }
