@@ -119,6 +119,7 @@ pub struct AstraApp {
     last_semantics_focus: Option<u64>,
     compose_dirty: bool,
     pub(crate) has_scroll_views: bool,
+    pub(crate) scroll_dirty: bool,
     pub(crate) last_reconcile: ReconcileStats,
     last_damage_rect: Option<Rect>,
     frame_index: u64,
@@ -191,6 +192,7 @@ impl AstraApp {
             last_semantics_focus: None,
             compose_dirty: true,
             has_scroll_views: false,
+            scroll_dirty: false,
             last_reconcile: ReconcileStats::default(),
             last_damage_rect: None,
             frame_index: 0,
@@ -238,6 +240,7 @@ impl AstraApp {
         self.nodes.clear();
         self.last_rects.clear();
         self.scratch_rects.clear();
+        self.scroll_dirty = false;
         self.last_display_list = DisplayList::new();
         self.last_reconcile = ReconcileStats::default();
         self.last_damage_rect = None;
@@ -326,19 +329,21 @@ impl AstraApp {
         self.compose_dirty = false;
         let pending_scrolls = astra_widgets::take_pending_scrolls();
         let has_pending_scrolls = !pending_scrolls.is_empty();
+        let scroll_dirty = std::mem::take(&mut self.scroll_dirty);
+        let geometry_dirty =
+            layout_stats.recomputed > 0 || was_dirty_compose || has_pending_scrolls;
         // Measure first, then apply programmatic scrolls: a request to scroll to the end of
         // content that grew this frame must clamp against the new extent, not last frame's.
-        if self.has_scroll_views {
-            self.measure_scroll_content();
+        if self.has_scroll_views && (geometry_dirty || scroll_dirty) {
+            if geometry_dirty {
+                self.measure_scroll_content();
+            }
             for (name, x, y) in pending_scrolls {
                 self.set_scroll_offset(&name, x, y);
             }
+            self.scroll_dirty = false;
         }
-        if layout_stats.recomputed > 0
-            || was_dirty_compose
-            || has_pending_scrolls
-            || self.has_scroll_views
-        {
+        if geometry_dirty || scroll_dirty {
             self.sync_scroll_geometry(was_dirty_compose);
         }
 

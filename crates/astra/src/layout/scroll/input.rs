@@ -283,6 +283,7 @@ impl AstraApp {
         let changed = (next.0 - prev.0).abs() > f32::EPSILON
             || (next.1 - prev.1).abs() > f32::EPSILON;
         if changed {
+            self.scroll_dirty = true;
             self.render.mark_paint_dirty(node_id);
         }
         changed

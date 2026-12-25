@@ -123,6 +123,7 @@ impl AstraApp {
         if (state.offset_x - prev.0).abs() > f32::EPSILON
             || (state.offset_y - prev.1).abs() > f32::EPSILON
         {
+            self.scroll_dirty = true;
             self.render.mark_paint_dirty(id);
             return true;
         }
@@ -171,6 +172,7 @@ impl AstraApp {
                     *retained = (state.offset_x, state.offset_y);
                 }
             }
+            self.scroll_dirty = true;
             self.render.mark_paint_dirty(id);
         }
     }
@@ -267,6 +269,7 @@ impl AstraApp {
                 let changed = (state.offset_x - prev.0).abs() > f32::EPSILON
                     || (state.offset_y - prev.1).abs() > f32::EPSILON;
                 if changed {
+                    self.scroll_dirty = true;
                     self.render.mark_paint_dirty(node_id);
                 }
                 EventOutcome {
@@ -308,6 +311,7 @@ impl AstraApp {
             || (state.offset_y - prev.1).abs() > f32::EPSILON;
         if changed {
             state.mark_activity(self.clock_secs);
+            self.scroll_dirty = true;
             self.render.mark_paint_dirty(node_id);
         }
         changed
@@ -361,6 +365,7 @@ impl AstraApp {
             state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
         if applied.abs() > f32::EPSILON {
             state.mark_activity(self.clock_secs);
+            self.scroll_dirty = true;
             self.render.mark_paint_dirty(id);
             return true;
         }

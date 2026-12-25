@@ -101,11 +101,18 @@ fn bench_scenario(n: usize) {
     }
 
     // Hover / pointer move sweep across viewport (including redraw when hover changes).
+    // Hover sweep directly across the right-aligned `Open` buttons so every step triggers
+    // a real hover-state change and redraw.
+    let btn_x = initial
+        .hit_targets
+        .iter()
+        .find(|t| t.action.as_deref().is_some_and(|a| a.starts_with("open_")))
+        .map_or(1220.0, |t| t.rect.x + t.rect.width * 0.5);
     let mut hover = Vec::with_capacity(40);
     for step in 0..40 {
         let y = 16.0 + ((step * 17) % 720) as f32;
         let t = Instant::now();
-        let outcome = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        let outcome = scene.dispatch(UiEvent::PointerMove { x: btn_x, y });
         if outcome.needs_redraw {
             let _ = scene.host.refresh(bounds);
         }
@@ -206,11 +213,18 @@ fn bench_lazy_million() {
         idle.push(t.elapsed().as_secs_f64() * 1000.0);
     }
 
+    // Hover sweep directly across the right-aligned `Open` buttons so every step triggers
+    // a real hover-state change and redraw.
+    let btn_x = initial
+        .hit_targets
+        .iter()
+        .find(|t| t.action.as_deref().is_some_and(|a| a.starts_with("open_")))
+        .map_or(1220.0, |t| t.rect.x + t.rect.width * 0.5);
     let mut hover = Vec::with_capacity(40);
     for step in 0..40 {
         let y = 16.0 + ((step * 17) % 720) as f32;
         let t = Instant::now();
-        let outcome = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        let outcome = scene.dispatch(UiEvent::PointerMove { x: btn_x, y });
         if outcome.needs_redraw {
             let _ = scene.host.refresh(bounds);
         }
