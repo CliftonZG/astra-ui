@@ -165,6 +165,27 @@ pub trait View {
     fn into_node(self, next_id: &mut u64) -> ViewNode;
 }
 
+/// A built [`ViewNode`] is itself a [`View`]: mounting it renumbers its id subtree from the
+/// parent's counter so embedded ids stay unique. This is the type-erasure path — returning a
+/// `ViewNode` lets a `match`/router yield heterogeneous view types from different arms through one
+/// concrete type, which an `impl View` return cannot express.
+impl View for ViewNode {
+    fn into_node(mut self, next_id: &mut u64) -> ViewNode {
+        renumber(&mut self, next_id);
+        self
+    }
+}
+
+/// Reassign `node` and its descendants from `next_id`, depth-first, so an already-built subtree
+/// embedded under a new parent cannot collide with the parent's own ids.
+fn renumber(node: &mut ViewNode, next_id: &mut u64) {
+    node.id = ViewId(*next_id);
+    *next_id += 1;
+    for child in &mut node.children {
+        renumber(child, next_id);
+    }
+}
+
 /// Retained widget registry keyed by [`ViewId`].
 #[derive(Debug, Default)]
 pub struct WidgetTree {
@@ -220,5 +241,69 @@ fn index_node(node: &ViewNode, index: &mut BTreeMap<ViewId, String>) {
     index.insert(node.id, node.kind.clone());
     for child in &node.children {
         index_node(child, index);
+    }
+}
+
+#[cfg(test)]
+mod view_node_as_view_tests {
+    use super::*;
+
+    fn leaf(kind: &str) -> ViewNode {
+        ViewNode {
+            id: ViewId(0),
+            kind: kind.into(),
+            label: None,
+            spacing: 0.0,
+            modifiers: ViewModifier::default(),
+            children: vec![leaf_child()],
+        }
+    }
+
+    fn leaf_child() -> ViewNode {
+        ViewNode {
+            id: ViewId(0),
+            kind: "child".into(),
+            label: None,
+            spacing: 0.0,
+            modifiers: ViewModifier::default(),
+            children: vec![],
+        }
+    }
+
+    fn collect_ids(node: &ViewNode, out: &mut Vec<u64>) {
+        out.push(node.id.0);
+        for c in &node.children {
+            collect_ids(c, out);
+        }
+    }
+
+    #[test]
+    fn view_node_is_a_view_and_renumbers_from_the_parent_counter() {
+        let mut next = 42;
+        let node = leaf("panel").into_node(&mut next);
+        let mut ids = Vec::new();
+        collect_ids(&node, &mut ids);
+        assert_eq!(
+            ids,
+            vec![42, 43],
+            "ids are assigned depth-first from the counter"
+        );
+        assert_eq!(next, 44, "the counter advances past every assigned id");
+    }
+
+    #[test]
+    fn two_embedded_nodes_get_disjoint_ids() {
+        let mut next = 0;
+        let a = leaf("a").into_node(&mut next);
+        let b = leaf("b").into_node(&mut next);
+        let mut ids = Vec::new();
+        collect_ids(&a, &mut ids);
+        collect_ids(&b, &mut ids);
+        let unique: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            ids.len(),
+            "embedded subtrees must not share ids"
+        );
     }
 }
