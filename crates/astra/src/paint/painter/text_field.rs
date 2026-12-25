@@ -49,6 +49,8 @@ pub(super) fn paint_text_field(ctx: TextFieldPaintCtx<'_>, dl: &mut DisplayList)
         color,
     });
     let (width, color) = match node.modifiers.border {
+        // A visible explicit border still turns into the focus ring; a transparent one opts out.
+        Some((width, [_, _, _, a])) if focused && a > 0.0 => (width.max(1.5), to_rgba(theme.accent)),
         Some((width, [r, g, b, a])) => (width, ColorRgba { r, g, b, a }),
         None if focused => (1.5, to_rgba(theme.accent)),
         None => (1.0, with_alpha(text_col, 0.25)),

@@ -218,17 +218,35 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
             if let Some(spec) = ScrollSpec::decode(label) {
                 let default_state = ScrollState2D::new();
                 let st = scroll_state.unwrap_or(&default_state);
-                dl.push(DrawCommand::RoundedRect {
-                    rect,
-                    radius,
-                    color: with_alpha(to_rgba(theme.surface), 0.72),
-                });
-                dl.push(DrawCommand::RoundedBorder {
-                    rect,
-                    radius,
-                    width: 1.0,
-                    color: with_alpha(text_col, 0.14),
-                });
+                // An explicit background (transparent included) replaces the default card look,
+                // so an app can lay a scroll view flush on its own surface.
+                if let Some(bg) = explicit_bg {
+                    if bg.a > 0.0 {
+                        dl.push(DrawCommand::RoundedRect { rect, radius, color: bg });
+                    }
+                    if let Some((bw, [r, g, b, a])) = node.modifiers.border {
+                        if bw > 0.0 && a > 0.0 {
+                            dl.push(DrawCommand::RoundedBorder {
+                                rect,
+                                radius,
+                                width: bw,
+                                color: ColorRgba { r, g, b, a },
+                            });
+                        }
+                    }
+                } else {
+                    dl.push(DrawCommand::RoundedRect {
+                        rect,
+                        radius,
+                        color: with_alpha(to_rgba(theme.surface), 0.72),
+                    });
+                    dl.push(DrawCommand::RoundedBorder {
+                        rect,
+                        radius,
+                        width: 1.0,
+                        color: with_alpha(text_col, 0.14),
+                    });
+                }
                 dl.push(DrawCommand::PushClip { rect });
                 paint_scroll_chrome_for_dir(rect, spec, st, theme, is_rtl, &mut dl);
                 dl.push(DrawCommand::PopClip);
