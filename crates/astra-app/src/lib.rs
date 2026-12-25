@@ -97,7 +97,7 @@ impl AppRenderer for WgpuBackend {
         self.begin_backdrop();
         self.begin_overlay();
         self.swap_text_engine(frame.text_engine);
-        self.submit_backdrop_styled(
+        self.submit_overlay_styled(
             frame.display_list,
             frame.width,
             frame.height,
