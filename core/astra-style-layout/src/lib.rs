@@ -229,4 +229,35 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn spacer_shrinks_when_sibling_grows_on_incremental_relayout() {
+        let mut tree = LayoutTree::new();
+        let mut row = LayoutNode::flex(1, FlexDirection::Row, 6.0);
+        row.width = Length::Px(220.0);
+        row.height = Length::Px(18.0);
+        tree.insert(row);
+        tree.insert(LayoutNode::leaf(2, 60.0, 14.0));
+        tree.insert(LayoutNode::spacer(3));
+        tree.insert(LayoutNode::leaf(4, 80.0, 14.0));
+        tree.attach_child(1, 2);
+        tree.attach_child(1, 3);
+        tree.attach_child(1, 4);
+
+        let c = Constraints {
+            max_width: 220.0,
+            max_height: 18.0,
+        };
+        tree.compute_layout(1, c);
+        let r4_initial = tree.rect(4).unwrap();
+        assert!((r4_initial.x + r4_initial.width - 220.0).abs() < 0.1);
+
+        // Grow trailing sibling; spacer must shrink so trailing edge stays pinned at 220.0.
+        tree.set_intrinsic_size(4, 136.0, 14.0);
+        tree.compute_layout(1, c);
+        let r3 = tree.rect(3).unwrap();
+        let r4 = tree.rect(4).unwrap();
+        assert!((r3.width - 12.0).abs() < 0.1, "spacer stayed ratcheted: {r3:?}");
+        assert!((r4.x + r4.width - 220.0).abs() < 0.1, "sibling overflowed row: {r4:?}");
+    }
 }

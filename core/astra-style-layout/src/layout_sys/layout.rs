@@ -269,10 +269,16 @@ impl LayoutTree {
         });
         if let Some(n) = self.nodes.get_mut(&id) {
             if n.children.is_empty() {
+                let prev = if is_row { n.rect.width } else { n.rect.height };
                 if is_row {
                     n.rect.width = clamped_extent;
                 } else {
                     n.rect.height = clamped_extent;
+                }
+                // A flex-grown/shrunk/basis extent no longer matches this leaf's intrinsic size;
+                // clear its cache so future parent flex passes re-measure its true base size.
+                if (clamped_extent - prev).abs() > f32::EPSILON {
+                    n.dirty = true;
                 }
                 return;
             }
@@ -281,22 +287,31 @@ impl LayoutTree {
         let (x, y, parent_rtl) = self.nodes.get(&id).map_or((0.0, 0.0, self.is_rtl), |n| {
             (n.rect.x, n.rect.y, n.cached_rtl)
         });
-        self.layout_node(id, x, y, constraints, parent_rtl, stats);
+        let (measured_w, measured_h) =
+            self.layout_node(id, x, y, constraints, parent_rtl, stats);
         if let Some(n) = self.nodes.get_mut(&id) {
+            let measured = if is_row { measured_w } else { measured_h };
             if is_row {
                 n.rect.width = clamped_extent;
             } else {
                 n.rect.height = clamped_extent;
+            }
+            if (clamped_extent - measured).abs() > f32::EPSILON {
+                n.dirty = true;
             }
         }
     }
 
     pub(crate) fn set_child_cross_extent(&mut self, id: u64, is_row: bool, extent: f32) {
         if let Some(n) = self.nodes.get_mut(&id) {
+            let prev = if is_row { n.rect.height } else { n.rect.width };
             if is_row {
                 n.rect.height = extent;
             } else {
                 n.rect.width = extent;
+            }
+            if (extent - prev).abs() > f32::EPSILON {
+                n.dirty = true;
             }
         }
     }
