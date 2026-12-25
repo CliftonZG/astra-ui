@@ -253,7 +253,8 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
             let (_, _, placeholder) = decode_editor_spec(label);
             paint_text_editor(rect, placeholder, text_state, flags.focused, theme, &mut dl);
         }
-        "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" => {
+        "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" | "Dock" | "DockPane"
+        | "DockTabBar" | "DockTabItem" => {
             let bg = explicit_bg.or_else(|| {
                 style
                     .filter(|s| s.background.a > 0.0)
@@ -342,12 +343,13 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 });
             }
         }
-        "Button" => {
+        "Button" | "DockTab" => {
             let preset = node
                 .modifiers
                 .button_style
                 .unwrap_or(ButtonStyle::Secondary);
-            let (bg, fg, border) = button_colors(preset, theme, flags.hovered);
+            let selected = node.modifiers.selected == Some(true);
+            let (bg, fg, border) = button_colors(preset, theme, flags.hovered || selected);
             if bg.a > 0.0 {
                 dl.push(DrawCommand::RoundedRect {
                     rect,

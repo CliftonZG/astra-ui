@@ -32,6 +32,18 @@ pub(crate) fn collect_rects(
         return;
     }
 
+    if node.kind == "Dock" {
+        crate::dock_geometry::collect_dock_rects(
+            node,
+            layout,
+            states,
+            offset,
+            out,
+            extents.as_deref_mut(),
+        );
+        return;
+    }
+
     if matches!(node.kind.as_str(), "LazyColumn" | "LazyRow") {
         let state = states.get(&node.id.0).copied().unwrap_or_default();
         let spec = node.label.as_deref().and_then(ScrollSpec::decode);

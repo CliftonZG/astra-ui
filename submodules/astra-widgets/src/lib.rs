@@ -46,7 +46,10 @@ pub use tree_table::{FlatTreeRow, TreeTableRow, VirtualTreeTableModel};
 pub use canvas::Canvas;
 pub use layout::pane_grid;
 pub use layout::dock;
-pub use dock::{DockLayout, DockPanel};
+pub use dock::{
+    dock as dock_view, dock_titled, BoundaryAxis, DockBoundary, DockLayout, DockPanel,
+    DockPaneRect, DockSpec, DockView,
+};
 pub use pane_grid::{PaneGrid, PaneId, PaneRect, SplitAxis};
 pub use widgets::{placeholders, wrappers};
 pub use placeholders::{Skeleton, SkeletonAnimation};

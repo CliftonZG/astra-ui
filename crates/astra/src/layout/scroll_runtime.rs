@@ -272,10 +272,13 @@ impl AstraApp {
             }
             AccessibilityAction::Increment | AccessibilityAction::Decrement => {
                 if node.kind == "SplitDivider" {
-                    if let Some(outcome) = self.split_divider_accessibility(
-                        node_id,
-                        matches!(action, AccessibilityAction::Increment),
-                    ) {
+                    let increment = matches!(action, AccessibilityAction::Increment);
+                    let outcome = if self.is_dock_divider(node_id) {
+                        self.dock_divider_accessibility(node_id, increment)
+                    } else {
+                        self.split_divider_accessibility(node_id, increment)
+                    };
+                    if let Some(outcome) = outcome {
                         return outcome;
                     }
                 }

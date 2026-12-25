@@ -104,6 +104,9 @@ impl AstraApp {
             self.dragging_split_id = None;
             self.split_drag_origin = None;
         }
+        if self.dragging_tab.as_ref().is_some_and(|d| d.tab_node_id == id) {
+            self.dragging_tab = None;
+        }
         self.hit_targets.forget(id);
     }
 }

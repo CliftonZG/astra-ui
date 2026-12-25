@@ -129,6 +129,7 @@ dependencies = [
  "astra-text",
  "astra-widgets",
  "objc",
+ "serde_json",
  "winit",
 ]
 

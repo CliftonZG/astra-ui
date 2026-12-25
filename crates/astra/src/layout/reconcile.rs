@@ -176,6 +176,11 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
             LayoutNode::grid(node.id.0, columns, node.spacing)
         }
         "ZStack" | "Container" | "Box" | "SplitPane" => LayoutNode::stack(node.id.0),
+        "Dock" | "DockPane" => LayoutNode::stack(node.id.0),
+        // A tab bar lays its items in a row; each item is a row of [tab, close].
+        "DockTabBar" | "DockTabItem" => {
+            LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing)
+        }
         _ => LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1),
     };
     apply_layout_modifiers(node, layout)
@@ -257,6 +262,8 @@ pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
         "Switch" => SemanticsRole::Switch,
         "Slider" => SemanticsRole::Slider,
         "LazyColumn" | "LazyRow" => SemanticsRole::List,
+        "DockTabBar" => SemanticsRole::List,
+        "DockTab" => SemanticsRole::ListItem,
         "SplitDivider" => SemanticsRole::Splitter,
         _ => SemanticsRole::Group,
     }

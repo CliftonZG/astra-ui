@@ -154,6 +154,7 @@ fn measure_view_node_inner(
             }
         }
         "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
+        "DockTab" => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
         "Slider" => (220.0, 24.0),
