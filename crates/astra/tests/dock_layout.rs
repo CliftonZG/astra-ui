@@ -60,7 +60,7 @@ fn dock_renders_pane_per_leaf_with_tabbar() {
     let tabs = snap.get_all_by_role(SemanticsRole::Tab);
     assert_eq!(tabs.len(), 2, "one tab per leaf pane");
     for tab in &tabs {
-        assert_eq!(tab.state.checked, Some(true), "active tab is checked");
+        assert_eq!(tab.state.selected, Some(true), "active tab reports aria-selected");
     }
     assert_eq!(snap.get_all_by_role(SemanticsRole::Splitter).len(), 1);
 
@@ -89,7 +89,7 @@ fn tab_click_activates_via_command_path() {
     let b = snap
         .get_by_role_and_label(SemanticsRole::Tab, "b.rs")
         .expect("b.rs tab");
-    assert_eq!(b.state.checked, Some(true));
+    assert_eq!(b.state.selected, Some(true));
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn preview_matrix_renders_dock_in_every_cell() {
             cell.env.label()
         );
         assert!(
-            tabs.iter().all(|t| t.state.checked == Some(true)),
+            tabs.iter().all(|t| t.state.selected == Some(true)),
             "the only tab per pane is active in {}",
             cell.env.label()
         );
@@ -595,7 +595,7 @@ fn dock_tab_reports_tab_role() {
     let tabs = snap.get_all_by_role(SemanticsRole::Tab);
     assert_eq!(tabs.len(), 2);
     for tab in &tabs {
-        assert_eq!(tab.state.checked, Some(true), "active tab is selected");
+        assert_eq!(tab.state.selected, Some(true), "active tab is selected");
     }
 }
 
