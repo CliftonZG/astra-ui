@@ -306,6 +306,36 @@ pub mod native {
         atlas_tex.replace_region(region, 0, pixels.as_ptr().cast(), width);
     }
 
+    /// Uploads only the minimal dirty bounding box of `text_engine.atlas()` to `atlas_tex`
+    /// (typically 1–2 KB instead of the full 1 MB atlas) and clears the dirty flag.
+    pub fn upload_atlas_r8_dirty(atlas_tex: &Texture, text_engine: &mut TextEngine) {
+        let Some(rect) = text_engine.atlas().dirty_rect() else {
+            return;
+        };
+        let atlas = text_engine.atlas();
+        let w = atlas.width();
+        let start = (rect.y as usize) * (w as usize) + (rect.x as usize);
+        let pixels = atlas.pixels();
+        if start >= pixels.len() {
+            text_engine.atlas_mut().clear_dirty();
+            return;
+        }
+        let region = MTLRegion {
+            origin: MTLOrigin {
+                x: u64::from(rect.x),
+                y: u64::from(rect.y),
+                z: 0,
+            },
+            size: MTLSize {
+                width: u64::from(rect.width),
+                height: u64::from(rect.height),
+                depth: 1,
+            },
+        };
+        atlas_tex.replace_region(region, 0, pixels[start..].as_ptr().cast(), u64::from(w));
+        text_engine.atlas_mut().clear_dirty();
+    }
+
     /// Uploads `vertices` into a shared Metal buffer and encodes a textured glyph draw call.
     pub fn encode_text_draw(
         device: &Device,

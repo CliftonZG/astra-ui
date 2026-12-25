@@ -25,6 +25,7 @@ pub mod native {
             layer.set_device(device);
             layer.set_pixel_format(pixel_format);
             layer.set_presents_with_transaction(false);
+            layer.set_maximum_drawable_count(2);
             let w = width.max(1);
             let h = height.max(1);
             layer.set_drawable_size(CGSize::new(f64::from(w), f64::from(h)));
@@ -32,6 +33,13 @@ pub mod native {
                 layer,
                 pixel_format,
                 drawable_size: (w, h),
+            }
+        }
+
+        /// Sets the `CAMetalLayer` backing scale factor (e.g. `2.0` on Retina displays).
+        pub fn set_contents_scale(&self, scale: f64) {
+            if scale.is_finite() && scale > 0.0 {
+                self.layer.set_contents_scale(scale);
             }
         }
 

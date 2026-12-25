@@ -1,13 +1,16 @@
 //! Single-pass painter-order Metal frame planner eliminating Z-order leaks across pipelines.
 
 use super::color_to_linear;
-use super::primitives::{encode_backdrop, encode_gradient, encode_image, encode_ripple};
+use super::primitives::{
+    encode_backdrop, encode_gradient, encode_image, encode_ripple, try_encode_glass_backdrop,
+};
 use super::vector::{
     push_metal_circle, push_metal_cubic_bezier, push_metal_hairline, push_metal_line_segment,
     push_metal_wavy_underline,
 };
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
 use crate::encoders::text::{map_text_style, push_metal_glyph_quad};
+use crate::pipelines::glass::MetalGlassVertex;
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
 use crate::pipelines::quad::MetalQuadVertex;
@@ -15,8 +18,8 @@ use crate::pipelines::ripple::MetalRippleVertex;
 use crate::pipelines::text::MetalTextVertex;
 use crate::scissor::{ClipStack, ScissorBounds};
 use astra_render::{
-    resolve_rich_segments, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, RichSpan,
-    TextAlign, TextDecoration, TextWeightStyle,
+    resolve_rich_segments, BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality,
+    Rect, RichSpan, TextAlign, TextDecoration, TextWeightStyle,
 };
 use astra_text::{FontStyle, TextEngine, VectorIcon};
 
@@ -44,6 +47,10 @@ pub enum OrderedDrawBatch {
         scissor: ScissorBounds,
         vertices: Vec<MetalRippleVertex>,
     },
+    Glass {
+        scissor: ScissorBounds,
+        vertices: Vec<MetalGlassVertex>,
+    },
 }
 
 /// Complete painter-order draw plan produced for a single Metal frame.
@@ -52,6 +59,16 @@ pub struct UnifiedFramePlan {
     pub batches: Vec<OrderedDrawBatch>,
     /// Number of times the planner retried due to a mid-frame glyph-atlas epoch recycle.
     pub atlas_retries: u32,
+}
+
+impl UnifiedFramePlan {
+    /// Returns `true` if any batch in this plan requires the Dual Kawase Liquid Glass pass.
+    #[must_use]
+    pub fn has_glass(&self) -> bool {
+        self.batches
+            .iter()
+            .any(|b| matches!(b, OrderedDrawBatch::Glass { vertices, .. } if !vertices.is_empty()))
+    }
 }
 
 /// Configuration for [`build_unified_frame_plan`].
@@ -179,6 +196,22 @@ impl PlanBuilder {
             _ => unreachable!(),
         }
     }
+
+    fn glass(&mut self, scissor: ScissorBounds) -> &mut Vec<MetalGlassVertex> {
+        if !matches!(
+            self.batches.last(),
+            Some(OrderedDrawBatch::Glass { scissor: s, .. }) if *s == scissor
+        ) {
+            self.batches.push(OrderedDrawBatch::Glass {
+                scissor,
+                vertices: Vec::new(),
+            });
+        }
+        match self.batches.last_mut().expect("glass batch") {
+            OrderedDrawBatch::Glass { vertices, .. } => vertices,
+            _ => unreachable!(),
+        }
+    }
 }
 
 fn build_once(
@@ -292,7 +325,12 @@ fn encode_command(
             );
         }
         DrawCommand::BackdropSurface { rect, radius, material, policy } => {
-            encode_backdrop(plan.quads(scissor), *rect, *radius, material.resolve_for(cfg.effect_quality, *policy), opacity, vp);
+            let resolved = material.resolve_for(cfg.effect_quality, *policy);
+            if matches!(resolved, BackdropMaterial::Frosted { .. } | BackdropMaterial::LiquidGlass { .. }) {
+                try_encode_glass_backdrop(plan.glass(scissor), *rect, *radius, resolved, opacity, dpi, vp);
+            } else {
+                encode_backdrop(plan.quads(scissor), *rect, *radius, resolved, opacity, vp);
+            }
         }
         DrawCommand::Ripple { rect, radius, center, ripple_radius, color } => {
             encode_ripple(plan.ripples(scissor), *rect, *radius, *center, *ripple_radius, color_to_linear(*color, opacity), vp);

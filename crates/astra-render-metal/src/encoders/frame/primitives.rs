@@ -2,11 +2,65 @@
 
 use super::color_to_linear;
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
+use crate::pipelines::glass::{push_metal_glass_quad, MetalGlassVertex};
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
 use crate::pipelines::quad::MetalQuadVertex;
 use crate::pipelines::ripple::MetalRippleVertex;
 use astra_render::{BackdropMaterial, ColorRgba, Rect};
+
+/// Emits a `MetalGlassVertex` quad if `resolved` is `Frosted` or `LiquidGlass`; returns `false`
+/// for non-glass materials so callers fall back to [`encode_backdrop`].
+pub(crate) fn try_encode_glass_backdrop(
+    out: &mut Vec<MetalGlassVertex>,
+    rect: Rect,
+    radius: f32,
+    resolved: BackdropMaterial,
+    opacity: f32,
+    dpi: f32,
+    viewport: (f32, f32),
+) -> bool {
+    match resolved {
+        BackdropMaterial::Frosted {
+            tint,
+            blur_radius,
+            saturation,
+            rim_light,
+        } => {
+            let c = color_to_linear(tint, opacity);
+            push_metal_glass_quad(
+                out,
+                rect,
+                viewport,
+                [c.r, c.g, c.b, c.a],
+                [radius, 0.0, 0.0, rim_light],
+                [12.0, saturation, 0.0, blur_radius * dpi],
+            );
+            true
+        }
+        BackdropMaterial::LiquidGlass {
+            tint,
+            blur_radius,
+            refraction,
+            dispersion,
+            saturation,
+            rim_light,
+            thickness,
+        } => {
+            let c = color_to_linear(tint, opacity);
+            push_metal_glass_quad(
+                out,
+                rect,
+                viewport,
+                [c.r, c.g, c.b, c.a],
+                [radius, refraction * dpi, dispersion * dpi, rim_light],
+                [thickness, saturation, 1.0, blur_radius * dpi],
+            );
+            true
+        }
+        _ => false,
+    }
+}
 
 #[inline]
 fn to_ndc(x: f32, y: f32, viewport: (f32, f32)) -> [f32; 2] {

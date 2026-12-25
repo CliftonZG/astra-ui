@@ -1,5 +1,6 @@
 //! Direct native Metal Shading Language (MSL) render pipeline states.
 
+pub mod glass;
 pub mod gradient;
 pub mod image;
 pub mod quad;

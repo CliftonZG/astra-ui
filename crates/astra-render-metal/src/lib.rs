@@ -5,6 +5,7 @@
 
 pub mod encoders;
 pub mod pipelines;
+pub mod retained;
 pub mod scissor;
 pub mod surface;
 pub mod svg;
@@ -34,6 +35,9 @@ pub use encoders::text::native::{
 };
 pub use encoders::text::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use pipelines::glass::native::GlassPipeline;
+pub use pipelines::glass::{push_metal_glass_quad, MetalGlassVertex};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::gradient::native::GradientPipeline;
 pub use pipelines::gradient::MetalGradientVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -51,6 +55,9 @@ pub use pipelines::text::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use scissor::apply_scissor;
 pub use scissor::{ClipStack, ScissorBounds};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use retained::{MetalRetainedBackend, ThreadedMetalRenderer};
+pub use retained::MetalFrameStats;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use surface::native::MetalSurface;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
