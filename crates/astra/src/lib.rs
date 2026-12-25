@@ -280,6 +280,7 @@ impl AstraApp {
     /// Executes the incremental Style -> Layout -> SyncBounds -> Paint -> Composite -> Present pass.
     pub fn render_frame(&mut self, root_id: u64, constraints: Constraints) -> FrameProfile {
         self.frame_index += 1;
+        self.apply_pending_field_writes();
         self.sync_resource_env();
         let style_stats = self.styles.recalculate_dirty(&self.theme, &self.stylesheet);
         let layout_stats = self.layout.compute_layout(root_id, constraints);
@@ -336,6 +337,9 @@ impl AstraApp {
             paint_stats.reused,
             self.resources.estimated_bytes(),
         );
+        // Publish named field values so click (and other) handlers can read live input they don't
+        // own, e.g. a Send button reading the composer. Cheap: only named fields, once per frame.
+        self.publish_field_snapshot();
         *self.devtools.last_frame().expect("frame recorded")
     }
 

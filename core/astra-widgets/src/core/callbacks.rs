@@ -26,6 +26,13 @@ struct WindowCallbacks {
     handlers: HashMap<HandlerKey, ClickHandler>,
     sliders: HashMap<HandlerKey, SliderHandler>,
     texts: HashMap<HandlerKey, TextHandler>,
+    /// A snapshot of named text-field values the host publishes each frame, so a click handler
+    /// (which has no reference to the host) can read "the current composer text". Keyed by
+    /// `field_id`. See [`publish_field_values`] / [`current_field_value`].
+    field_values: HashMap<String, String>,
+    /// Field writes requested by handlers, applied by the host next frame (the symmetric write
+    /// path). See [`request_set_field_value`] / [`take_pending_field_writes`].
+    pending_writes: Vec<(String, String)>,
 }
 
 impl WindowCallbacks {
@@ -35,6 +42,8 @@ impl WindowCallbacks {
             handlers: HashMap::new(),
             sliders: HashMap::new(),
             texts: HashMap::new(),
+            field_values: HashMap::new(),
+            pending_writes: Vec::new(),
         }
     }
 
@@ -196,6 +205,47 @@ pub fn is_text_action(action_id: &str) -> bool {
     action_id.starts_with(TEXT_PREFIX)
 }
 
+/// Publishes the current named text-field values for the active window scope. The host calls this
+/// after each frame so a click handler can read a field it does not own (e.g. a Send button
+/// reading the composer). Replaces the previous snapshot wholesale.
+pub fn publish_field_values(values: HashMap<String, String>) {
+    CLICK_REGISTRY.with(|cell| {
+        cell.borrow_mut().current_mut().field_values = values;
+    });
+}
+
+/// Reads a published field value by `field_id` from the active window scope, or `None` when no
+/// field with that id was present in the last published snapshot. Lets a click (or any) handler
+/// read live input text through the `run_app` model. Returns an owned `String` because the handler
+/// runs outside the host borrow.
+#[must_use]
+pub fn current_field_value(field_id: &str) -> Option<String> {
+    CLICK_REGISTRY.with(|cell| {
+        let reg = cell.borrow();
+        reg.windows
+            .get(&reg.active_window)
+            .and_then(|w| w.field_values.get(field_id).cloned())
+    })
+}
+
+/// Requests that the host set `field_id`'s text to `value` on its next frame. Lets a handler write
+/// a field it does not own — the symmetric write path to [`current_field_value`] (e.g. clearing
+/// the composer after Send). The host drains these via [`take_pending_field_writes`].
+pub fn request_set_field_value(field_id: impl Into<String>, value: impl Into<String>) {
+    CLICK_REGISTRY.with(|cell| {
+        cell.borrow_mut()
+            .current_mut()
+            .pending_writes
+            .push((field_id.into(), value.into()));
+    });
+}
+
+/// Drains the queued field writes for the active window (host-only; applied each frame).
+#[must_use]
+pub fn take_pending_field_writes() -> Vec<(String, String)> {
+    CLICK_REGISTRY.with(|cell| std::mem::take(&mut cell.borrow_mut().current_mut().pending_writes))
+}
+
 /// Invokes the closure handler associated with `action_id`, returning `true` if found.
 pub fn invoke_click_handler(action_id: &str) -> bool {
     let Some(key) = parse_key(action_id, CB_PREFIX) else {
@@ -278,6 +328,31 @@ mod tests {
         assert!(!invoke_text_handler("not_a_text_action", "x"));
         clear_click_handlers();
         assert!(!invoke_text_handler(&id, "after clear"));
+    }
+
+    #[test]
+    fn field_value_bus_publishes_reads_and_queues_writes() {
+        set_active_callback_window("fields_test");
+        clear_click_handlers();
+        let mut snapshot = HashMap::new();
+        snapshot.insert("composer".to_string(), "hello".to_string());
+        publish_field_values(snapshot);
+        assert_eq!(current_field_value("composer").as_deref(), Some("hello"));
+        assert_eq!(current_field_value("missing"), None);
+
+        request_set_field_value("composer", "");
+        request_set_field_value("title", "Draft");
+        let writes = take_pending_field_writes();
+        assert_eq!(
+            writes,
+            vec![
+                ("composer".to_string(), String::new()),
+                ("title".to_string(), "Draft".to_string()),
+            ]
+        );
+        // Drained: a second take yields nothing.
+        assert!(take_pending_field_writes().is_empty());
+        set_active_callback_window("default");
     }
 
     #[test]

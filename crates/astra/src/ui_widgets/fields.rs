@@ -35,6 +35,30 @@ impl AstraApp {
         true
     }
 
+    /// Apply field writes a handler queued via `astra_widgets::request_set_field_value` (e.g.
+    /// clearing the composer after Send). Called by the host at the start of each frame. Unknown
+    /// field ids are ignored.
+    pub(crate) fn apply_pending_field_writes(&mut self) {
+        for (name, value) in astra_widgets::take_pending_field_writes() {
+            self.set_field_value(&name, value);
+        }
+    }
+
+    /// Publish every named field's current value to the callback bus, so a click (or any) handler
+    /// can read live input text it does not own (e.g. a Send button reading the composer). The
+    /// host calls this after each frame; app code reads via `astra_widgets::current_field_value`.
+    pub(crate) fn publish_field_snapshot(&self) {
+        let snapshot = self
+            .named_fields
+            .iter()
+            .filter_map(|(name, &id)| {
+                self.text_field_value(id)
+                    .map(|v| (name.clone(), v.to_owned()))
+            })
+            .collect();
+        astra_widgets::publish_field_values(snapshot);
+    }
+
     /// Release keyboard focus without changing the current selection.
     pub fn clear_focus(&mut self) {
         self.change_focus(None);

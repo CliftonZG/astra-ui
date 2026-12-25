@@ -59,10 +59,10 @@ pub use value_controls::{ColorPicker, DragValue, RangeSlider};
 
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{
-    clear_click_handlers, clear_window_click_handlers, invoke_click_handler,
+    clear_click_handlers, clear_window_click_handlers, current_field_value, invoke_click_handler,
     invoke_slider_handler, invoke_text_handler, is_slider_action, is_text_action,
-    register_click_handler, register_slider_handler, register_text_handler,
-    set_active_callback_window,
+    publish_field_values, register_click_handler, register_slider_handler, register_text_handler,
+    request_set_field_value, set_active_callback_window, take_pending_field_writes,
 };
 pub use code_metrics::CodeEditorMetrics;
 pub use controls::{Button, HStack, Text, TextField, VStack, ZStack};

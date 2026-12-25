@@ -162,3 +162,73 @@ fn single_line_field_submits_its_text_on_enter() {
         "submit delivers the current text"
     );
 }
+
+#[test]
+fn a_button_click_handler_can_read_a_field_value() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // A Send button whose on_click reads the composer field via current_field_value — the path a
+    // click handler needs because it has no reference to the host. The host publishes field values
+    // each frame; the handler reads the snapshot.
+    let sent: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&sent);
+    let mut scene = TestScene::new(Constraints {
+        max_width: 400.,
+        max_height: 120.,
+    });
+
+    let build = move || {
+        let sink = Rc::clone(&sink);
+        col![8.0;
+            text_field("Message").field_id("composer"),
+            button("Send").a11y_label("Send").on_click(move || {
+                if let Some(text) = astra::widgets::current_field_value("composer") {
+                    sink.borrow_mut().push(text);
+                }
+            }),
+        ]
+    };
+
+    scene.render_with(build.clone());
+    assert!(scene.set_field_value("composer", "hi there"), "field set");
+    // A frame must publish the new value before the click reads it.
+    scene.render_with(build);
+    assert!(scene.click_label_action("Send"), "Send handler runs");
+    assert_eq!(
+        &*sent.borrow(),
+        &["hi there".to_string()],
+        "button read the live field value"
+    );
+}
+
+#[test]
+fn a_handler_can_clear_a_field_via_request_set_field_value() {
+    // The symmetric write path: a Send handler clears the composer after reading it. The host
+    // applies the queued write at the start of the next frame.
+    let mut scene = TestScene::new(Constraints {
+        max_width: 400.,
+        max_height: 120.,
+    });
+    let build = || {
+        col![8.0;
+            text_field("Message").field_id("composer"),
+            button("Send").a11y_label("Send").on_click(|| {
+                let _ = astra::widgets::current_field_value("composer");
+                astra::widgets::request_set_field_value("composer", "");
+            }),
+        ]
+    };
+    scene.render_with(build);
+    scene.set_field_value("composer", "draft text");
+    scene.render_with(build);
+    assert_eq!(scene.field_value("composer").as_deref(), Some("draft text"));
+    assert!(scene.click_label_action("Send"));
+    // click_label_action refreshes once; the queued write applies at that frame's start.
+    scene.render_with(build);
+    assert_eq!(
+        scene.field_value("composer").as_deref(),
+        Some(""),
+        "composer cleared after send"
+    );
+}
