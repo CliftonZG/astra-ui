@@ -20,5 +20,12 @@ astra-app = { path = "../astra-app" }
 raw-window-handle = "0.6"
 winit = "0.30"
 
+# FFI crate: direct Metal/ObjC bindings require `unsafe`, so it cannot adopt the
+# workspace `unsafe_code = "forbid"`. It still enforces the workspace clippy rules
+# (including `cognitive_complexity = "deny"` at threshold 30) via [lints.clippy] below.
 [lints.rust]
+unsafe_code = "allow"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
+
+[lints.clippy]
+cognitive_complexity = "deny"

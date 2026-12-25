@@ -23,5 +23,12 @@ astra-render-software = { path = "../astra-render-software" }
 # Lets the COOKBOOK serializable-dock recipe (a doctest compiled here) round-trip a layout to JSON.
 serde_json = "1"
 
+# FFI crate: macOS menu/ObjC bindings require `unsafe`, so it cannot adopt the
+# workspace `unsafe_code = "forbid"`. It still enforces the workspace clippy rules
+# (including `cognitive_complexity = "deny"` at threshold 30) via [lints.clippy] below.
 [lints.rust]
+unsafe_code = "allow"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
+
+[lints.clippy]
+cognitive_complexity = "deny"

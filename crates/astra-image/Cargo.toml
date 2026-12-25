@@ -7,3 +7,6 @@ description = "Non-blocking image decoding and byte-budget LRU cache for Astra U
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[lints]
+workspace = true

@@ -26,3 +26,12 @@ astra = { path = "../astra" }
 astra-devtools = { path = "../astra-devtools" }
 astra-reactive = { path = "../../submodules/astra-reactive" }
 astra-style-layout = { path = "../../submodules/astra-style-layout" }
+
+# FFI crate: it needs `unsafe` for platform/dynamic-dispatch, so it cannot adopt the
+# workspace `unsafe_code = "forbid"`. It still enforces the workspace clippy rules
+# (including `cognitive_complexity = "deny"` at threshold 30) by listing them here.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+cognitive_complexity = "deny"
