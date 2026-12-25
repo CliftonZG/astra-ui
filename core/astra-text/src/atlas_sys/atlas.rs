@@ -50,12 +50,30 @@ impl AtlasDirtyRect {
     }
 }
 
-/// Single-channel (`R8`) shelf-packed texture atlas storing anti-aliased glyph coverage masks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SlotRect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AtlasEntry {
+    region: AtlasRegion,
+    slot: Option<SlotRect>,
+    last_used: u64,
+}
+
+/// Single-channel (`R8`) shelf-packed texture atlas storing anti-aliased glyph coverage masks
+/// with per-glyph LRU batch eviction and free-slot reuse.
 pub struct GlyphAtlas {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
-    regions: HashMap<GlyphKey, AtlasRegion>,
+    regions: HashMap<GlyphKey, AtlasEntry>,
+    free_slots: Vec<SlotRect>,
+    stamp: u64,
     cursor_x: u32,
     cursor_y: u32,
     shelf_h: u32,
@@ -80,6 +98,8 @@ impl GlyphAtlas {
             height: h,
             pixels: Vec::new(),
             regions: HashMap::new(),
+            free_slots: Vec::new(),
+            stamp: 0,
             cursor_x: 1,
             cursor_y: 1,
             shelf_h: 0,
@@ -123,6 +143,7 @@ impl GlyphAtlas {
     /// Resets the atlas shelf cursor, clears all packed regions and pixels, and marks it dirty.
     pub fn clear(&mut self) {
         self.regions.clear();
+        self.free_slots.clear();
         self.cursor_x = 1;
         self.cursor_y = 1;
         self.shelf_h = 0;
@@ -145,10 +166,71 @@ impl GlyphAtlas {
         self.regions.len()
     }
 
+    /// Returns the number of reclaimed LRU slots available for reuse without bumping epoch.
+    #[must_use]
+    pub fn free_slot_count(&self) -> usize {
+        self.free_slots.len()
+    }
+
     /// Looks up a previously packed glyph region.
     #[must_use]
     pub fn get(&self, key: &GlyphKey) -> Option<AtlasRegion> {
-        self.regions.get(key).copied()
+        self.regions.get(key).map(|e| e.region)
+    }
+
+    /// Looks up a previously packed glyph region and refreshes its LRU recency stamp.
+    pub fn touch_and_get(&mut self, key: &GlyphKey) -> Option<AtlasRegion> {
+        let stamp = self.next_stamp();
+        let entry = self.regions.get_mut(key)?;
+        entry.last_used = stamp;
+        Some(entry.region)
+    }
+
+    /// Evicts the least-recently-used batch of non-empty glyphs (`fraction` clamped to `0.05..=0.9`),
+    /// returning the number of evicted slots. Reclaimed slots become reusable via [`Self::insert`]
+    /// while hot glyphs stay intact in the atlas.
+    ///
+    /// If evicting leaves the atlas empty, the shelf cursor is also reset cleanly.
+    pub fn evict_lru_batch(&mut self, fraction: f32) -> usize {
+        let mut candidates: Vec<(GlyphKey, u64, SlotRect)> = self
+            .regions
+            .iter()
+            .filter_map(|(&k, e)| e.slot.map(|slot| (k, e.last_used, slot)))
+            .collect();
+        if candidates.is_empty() {
+            return 0;
+        }
+        let f = fraction.clamp(0.05, 0.9);
+        let evict_n = ((candidates.len() as f32) * f).ceil() as usize;
+        let evict_n = evict_n.clamp(1, candidates.len());
+        candidates.sort_by_key(|&(_, used, _)| used);
+
+        let total_area = u64::from(self.width) * u64::from(self.height);
+        let mut evicted = 0usize;
+        let mut evicted_giant = false;
+        for (key, _, slot) in candidates.into_iter().take(evict_n) {
+            let slot_area = u64::from(slot.width) * u64::from(slot.height);
+            if slot_area * 4 >= total_area {
+                evicted_giant = true;
+            }
+            self.regions.remove(&key);
+            self.zero_slot(slot);
+            self.mark_dirty(AtlasDirtyRect {
+                x: slot.x,
+                y: slot.y,
+                width: slot.width,
+                height: slot.height,
+            });
+            self.free_slots.push(slot);
+            evicted += 1;
+        }
+
+        // If a giant slot (>= 25% of atlas) was evicted or no packed glyphs remain,
+        // reset the whole shelf so subsequent small glyphs don't waste the freed area.
+        if evicted_giant || self.regions.values().all(|e| e.slot.is_none()) {
+            self.clear();
+        }
+        evicted
     }
 
     /// Inserts an alpha bitmap mask into the atlas, returning its UV region or `None` if full.
@@ -161,9 +243,10 @@ impl GlyphAtlas {
         top: i32,
         mask: &[u8],
     ) -> Option<AtlasRegion> {
-        if let Some(&existing) = self.regions.get(&key) {
-            return Some(existing);
+        if self.regions.contains_key(&key) {
+            return self.touch_and_get(&key);
         }
+        let stamp = self.next_stamp();
         if gw == 0 || gh == 0 {
             let empty = AtlasRegion {
                 u0: 0.0,
@@ -175,22 +258,46 @@ impl GlyphAtlas {
                 left,
                 top,
             };
-            self.regions.insert(key, empty);
+            self.regions.insert(
+                key,
+                AtlasEntry {
+                    region: empty,
+                    slot: None,
+                    last_used: stamp,
+                },
+            );
             return Some(empty);
         }
 
-        let pad = 1;
-        if self.cursor_x + gw + pad >= self.width {
-            self.cursor_x = 1;
-            self.cursor_y += self.shelf_h + pad;
-            self.shelf_h = 0;
-        }
-        if self.cursor_y + gh + pad >= self.height {
-            return None;
-        }
+        // Prefer a tightly fitting reclaimed LRU slot before advancing the shelf cursor.
+        let (ox, oy, slot) = if let Some(reused) = self.take_best_free_slot(gw, gh) {
+            (reused.x, reused.y, reused)
+        } else {
+            let pad = 1;
+            if self.cursor_x + gw + pad >= self.width {
+                self.cursor_x = 1;
+                self.cursor_y += self.shelf_h + pad;
+                self.shelf_h = 0;
+            }
+            if self.cursor_y + gh + pad >= self.height {
+                return None;
+            }
+            let ox = self.cursor_x;
+            let oy = self.cursor_y;
+            self.cursor_x += gw + pad;
+            self.shelf_h = self.shelf_h.max(gh);
+            (
+                ox,
+                oy,
+                SlotRect {
+                    x: ox,
+                    y: oy,
+                    width: gw,
+                    height: gh,
+                },
+            )
+        };
 
-        let ox = self.cursor_x;
-        let oy = self.cursor_y;
         let newly_allocated = self.pixels.is_empty();
         if newly_allocated {
             self.pixels
@@ -206,8 +313,6 @@ impl GlyphAtlas {
             }
         }
 
-        self.cursor_x += gw + pad;
-        self.shelf_h = self.shelf_h.max(gh);
         let inserted = if newly_allocated {
             // First allocation must clear the full GPU texture so untouched texels start at zero.
             AtlasDirtyRect {
@@ -224,10 +329,7 @@ impl GlyphAtlas {
                 height: gh,
             }
         };
-        self.dirty_rect = Some(match self.dirty_rect {
-            Some(prev) => prev.union(inserted),
-            None => inserted,
-        });
+        self.mark_dirty(inserted);
 
         let region = AtlasRegion {
             u0: ox as f32 / self.width as f32,
@@ -239,8 +341,56 @@ impl GlyphAtlas {
             left,
             top,
         };
-        self.regions.insert(key, region);
+        self.regions.insert(
+            key,
+            AtlasEntry {
+                region,
+                slot: Some(slot),
+                last_used: stamp,
+            },
+        );
         Some(region)
+    }
+
+    fn next_stamp(&mut self) -> u64 {
+        self.stamp = self.stamp.wrapping_add(1);
+        self.stamp
+    }
+
+    fn mark_dirty(&mut self, rect: AtlasDirtyRect) {
+        self.dirty_rect = Some(match self.dirty_rect {
+            Some(prev) => prev.union(rect),
+            None => rect,
+        });
+    }
+
+    fn zero_slot(&mut self, slot: SlotRect) {
+        if self.pixels.is_empty() {
+            return;
+        }
+        for row in 0..slot.height {
+            let start = ((slot.y + row) * self.width + slot.x) as usize;
+            let end = (start + slot.width as usize).min(self.pixels.len());
+            if end > start {
+                self.pixels[start..end].fill(0);
+            }
+        }
+    }
+
+    fn take_best_free_slot(&mut self, gw: u32, gh: u32) -> Option<SlotRect> {
+        let mut best: Option<(usize, u32)> = None;
+        let need_area = gw.saturating_mul(gh);
+        let max_area = need_area.saturating_mul(4).max(256);
+        for (idx, slot) in self.free_slots.iter().enumerate() {
+            let slot_area = slot.width.saturating_mul(slot.height);
+            if slot.width >= gw && slot.height >= gh && slot_area <= max_area {
+                let waste = slot_area.saturating_sub(need_area);
+                if best.is_none_or(|(_, best_waste)| waste < best_waste) {
+                    best = Some((idx, waste));
+                }
+            }
+        }
+        best.map(|(idx, _)| self.free_slots.swap_remove(idx))
     }
 }
 

@@ -155,7 +155,7 @@ impl TextEngine {
             glyph_id: icon as u16,
             size_tenths: (px * 10).min(u16::MAX as u32) as u16,
         };
-        if let Some(cached) = self.atlas.get(&key) {
+        if let Some(cached) = self.atlas.touch_and_get(&key) {
             return cached;
         }
 

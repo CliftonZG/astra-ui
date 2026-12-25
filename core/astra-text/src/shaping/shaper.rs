@@ -637,7 +637,7 @@ impl TextEngine {
             glyph_id,
             size_tenths,
         };
-        if let Some(cached) = self.atlas.get(&key) {
+        if let Some(cached) = self.atlas.touch_and_get(&key) {
             return Some(cached);
         }
         let sf = swash_font?;
@@ -740,9 +740,17 @@ impl TextEngine {
         if let Some(region) = self.atlas.insert(key, gw, gh, left, top, mask) {
             return region;
         }
-        self.atlas.clear();
+        // Evict the coldest 25% batch first so hot UI/ASCII glyphs stay resident in the atlas.
+        let evicted = self.atlas.evict_lru_batch(0.25);
         self.cache.clear_lines();
         self.atlas_epoch = self.atlas_epoch.saturating_add(1);
+        if evicted > 0 {
+            if let Some(region) = self.atlas.insert(key, gw, gh, left, top, mask) {
+                return region;
+            }
+        }
+        // Fall back to a full clear when cold slots are too fragmented or the glyph is oversized.
+        self.atlas.clear();
         self.atlas
             .insert(key, gw, gh, left, top, mask)
             .unwrap_or(EMPTY_REGION)

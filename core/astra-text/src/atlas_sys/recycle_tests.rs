@@ -87,3 +87,36 @@ fn icon_recycles_full_atlas_instead_of_disappearing() {
     assert!(mask(engine.atlas(), region).iter().any(|&pixel| pixel > 0));
     assert_eq!(engine.atlas_epoch(), 1);
 }
+
+#[test]
+fn lru_batch_eviction_keeps_hot_glyphs_and_reuses_cold_slots() {
+    let mut atlas = GlyphAtlas::new(128, 128);
+    let mk = |id: u16| GlyphKey {
+        font_slot: 0,
+        glyph_id: id,
+        size_tenths: 140,
+    };
+    // Pack 4 glyphs of equal size (each < 25% of atlas area).
+    for id in 0..4 {
+        assert!(atlas.insert(mk(id), 20, 20, 0, 20, &[id as u8 + 1; 400]).is_some());
+    }
+    // Touch glyphs 0 and 1 so glyphs 2 and 3 become the least-recently-used.
+    assert!(atlas.touch_and_get(&mk(0)).is_some());
+    assert!(atlas.touch_and_get(&mk(1)).is_some());
+    atlas.clear_dirty();
+
+    let evicted = atlas.evict_lru_batch(0.5);
+    assert_eq!(evicted, 2);
+    assert!(atlas.get(&mk(0)).is_some(), "hot glyph 0 must stay cached");
+    assert!(atlas.get(&mk(1)).is_some(), "hot glyph 1 must stay cached");
+    assert!(atlas.get(&mk(2)).is_none(), "cold glyph 2 must be evicted");
+    assert!(atlas.get(&mk(3)).is_none(), "cold glyph 3 must be evicted");
+    assert_eq!(atlas.free_slot_count(), 2);
+
+    // Inserting a new glyph reuses a reclaimed slot without clearing hot entries.
+    let reused = atlas.insert(mk(99), 20, 20, 0, 20, &[77; 400]).expect("reuse slot");
+    assert_eq!(reused.width, 20);
+    assert_eq!(atlas.free_slot_count(), 1);
+    assert!(atlas.get(&mk(0)).is_some());
+    assert!(atlas.get(&mk(1)).is_some());
+}
