@@ -28,7 +28,7 @@ review)** so it can be changed without reopening the design.
 
 ### 0.1 The model already exists and is tested
 
-- `submodules/astra-widgets/src/layout/dock.rs` - `DockLayout<T>` over a `PaneGrid`, with a
+- `core/astra-widgets/src/layout/dock.rs` - `DockLayout<T>` over a `PaneGrid`, with a
   `BTreeMap<PaneId, DockPanel<T>>`. `DockPanel<T> { tabs: Vec<T>, active: Option<T> }`.
   Methods: `new(tabs) -> (Self, PaneId)`, `panel(id)`, `panel_count()`, `find_tab(&T)`,
   `add_tab(panel, T) -> bool`, `activate(&T) -> bool`, `close_tab(&T) -> bool`,
@@ -37,7 +37,7 @@ review)** so it can be changed without reopening the design.
   `dock_splits_moves_reorders_and_closes_empty_panels`): tabs are unique across the whole layout;
   closing/moving-out the last tab closes its pane unless it is the only pane; `split_with_tab`
   needs a panel with ≥2 tabs. **Bound: `impl<T: Clone + PartialEq>`.**
-- `submodules/astra-widgets/src/layout/pane_grid.rs` - `PaneGrid` (private binary-tree `Node`
+- `core/astra-widgets/src/layout/pane_grid.rs` - `PaneGrid` (private binary-tree `Node`
   with `Pane`/`Split { axis, ratio, a, b }`), `next_id: u64`, `maximized: Option<PaneId>`.
   Methods: `new() -> (Self, PaneId)` (first id = `PaneId(1)`, `next_id = 2`), `split(pane, axis)
   -> Option<PaneId>` (new pane placed second, ratio `0.5`), `close(pane) -> bool` (sibling
@@ -47,22 +47,22 @@ review)** so it can be changed without reopening the design.
   Vertical }`, `PaneRect { x, y, width, height }` (all `f32`). **`Horizontal` places panes side
   by side; `Vertical` stacks them** - the opposite naming convention from `SplitOrientation`,
   noted below as a mapping hazard.
-- `submodules/astra-widgets/src/layout/navigation.rs` - `TabBar { tabs: Vec<String>,
+- `core/astra-widgets/src/layout/navigation.rs` - `TabBar { tabs: Vec<String>,
   active_index: usize }` (already `Serialize`/`Deserialize`). A descriptor only; not wired to the
   dock. We will **not** reuse `TabBar` for rendering (the dock tab bar carries per-tab identity,
   close actions, and selected state that `TabBar` does not model); it stays as-is.
 - **Serialization gap (verified):** none of `DockLayout`, `DockPanel`, `PaneGrid`, the private
   `Node`, `PaneId`, `SplitAxis`, or `PaneRect` derive `Serialize`/`Deserialize` today. The crate
-  already depends on `serde` (derive) and `serde_json` (`submodules/astra-widgets/Cargo.toml`),
+  already depends on `serde` (derive) and `serde_json` (`core/astra-widgets/Cargo.toml`),
   and sibling models (`SplitPane`, `TabBar`, `NavRoute`, `ViewNode`, `ViewModifier`, `ViewId`)
   already derive both. So the feature wiring is present; only the derives are missing.
-- Re-exported from `submodules/astra-widgets/src/lib.rs`: `DockLayout`, `DockPanel`, `PaneGrid`,
+- Re-exported from `core/astra-widgets/src/lib.rs`: `DockLayout`, `DockPanel`, `PaneGrid`,
   `PaneId`, `PaneRect`, `SplitAxis`. The `astra` prelude re-exports `astra_widgets`
   (`crates/astra/src/prelude.rs`), so new public items surface automatically.
 
 ### 0.2 P0 SplitPane - the resizable-divider machinery to REUSE (not reinvent)
 
-- `submodules/astra-widgets/src/layout/split_pane.rs`: `SplitOrientation { Horizontal, Vertical }`
+- `core/astra-widgets/src/layout/split_pane.rs`: `SplitOrientation { Horizontal, Vertical }`
   (**`Horizontal` = side-by-side panes, left/right** - note: same word, consistent with
   `SplitAxis::Horizontal`), `DividerStyle { thickness, handle }`, `SplitSpec` (compact,
   byte-stable `encode()`/`decode()` string carried on a node `label`), and the `SplitPaneView`
@@ -96,7 +96,7 @@ review)** so it can be changed without reopening the design.
   `Enter`/`Space`, and `AccessibilityAction::Press` (`scroll_runtime.rs
   dispatch_accessibility_action`) all converge here. **Every dock interaction that is "activate a
   command" (tab click, tab close) must carry an `on_click` action id and flow through this path.**
-- P1 modifiers on `ViewModifier` (`submodules/astra-widgets/src/core/view.rs`): `role:
+- P1 modifiers on `ViewModifier` (`core/astra-widgets/src/core/view.rs`): `role:
   Option<SemanticsRoleTag>`, `a11y_label: Option<String>`, `selected: Option<bool>`, `enabled:
   Option<bool>`, plus `key: Option<String>` (stable child identity) and `on_click`. The fluent
   `ViewExt` modifiers `.role()/.a11y_label()/.selected()/.disabled()/.key()/.on_click_id()` set
@@ -168,14 +168,14 @@ preserving every pane, its tab list, its active tab, and the full split tree wit
 **Approach - derive, do not hand-author, wherever possible.** Add `#[derive(Serialize,
 Deserialize)]` to:
 
-- `PaneId` (newtype `u64`) - `submodules/astra-widgets/src/layout/pane_grid.rs`.
+- `PaneId` (newtype `u64`) - `core/astra-widgets/src/layout/pane_grid.rs`.
 - `SplitAxis` - same file.
 - `PaneRect` - same file (useful for debugging/snapshotting; it is a plain POD).
 - `PaneGrid` and its private `Node` enum - same file. `Node` is `#[derive(Serialize,
   Deserialize)]` too; it stays private, so the serialized shape is an implementation detail of
   `PaneGrid`'s own derived representation (a nested object tree). `next_id` and `maximized`
   serialize as plain fields.
-- `DockPanel<T>` - `submodules/astra-widgets/src/layout/dock.rs`. Derive with the standard serde
+- `DockPanel<T>` - `core/astra-widgets/src/layout/dock.rs`. Derive with the standard serde
   bound (`T: Serialize` / `T: Deserialize<'de>`), which serde infers.
 - `DockLayout<T>` - same file. `grid` and `panels` are private; `#[derive(Serialize,
   Deserialize)]` on the struct serializes private fields by field name, which is fine because the
@@ -231,7 +231,7 @@ mirrors P0, where the serializable `SplitPane` model is separate from the `Split
 direction (children/config via a builder, free-function entry point):
 
 ```rust,ignore
-// submodules/astra-widgets/src/layout/dock/view.rs (new; see §2)
+// core/astra-widgets/src/layout/dock/view.rs (new; see §2)
 // `tabs` closures and `content` closure are the non-serializable rendering inputs.
 
 pub fn dock<T, F, V>(layout: &DockLayout<T>, content: F) -> DockView<'_, T, F>
@@ -434,14 +434,14 @@ in `hit_test.rs` and mapped to `SemanticsRole::ListItem` in `semantics_role_for`
 piled into it. **Create a `dock/` module folder** in `astra-widgets` and dedicated files in
 `astra`, keeping every file well under 500 lines.
 
-### 2.1 `submodules/astra-platform`
+### 2.1 `core/astra-platform`
 - **No change required.** `SemanticsRole` already has `List`, `ListItem`, `Button`, `Splitter`.
   Tabs map to `ListItem`, the tab strip to `List`, close buttons to `Button`, dividers to
   `Splitter`. `AccessibilityAction` already has `Press`, `Focus`, `Increment`, `Decrement` -   enough for tab activate/close and divider resize. **Decision D-PLAT (RESOLVED): no new
   `SemanticsRole` or `AccessibilityAction` in v1.** (A dedicated `Tab`/`TabList` role could be
   added later for richer AT; flagged as P5.1, not needed to be correct now.)
 
-### 2.2 `submodules/astra-widgets`
+### 2.2 `core/astra-widgets`
 - `src/layout/dock.rs` (model): add `#[derive(Serialize, Deserialize)]` and `PartialEq` to
   `DockLayout<T>` and `DockPanel<T>`; keep all existing methods and the existing test unchanged.
   Convert the module into a folder if it would exceed 500 lines after adding a small
@@ -463,7 +463,7 @@ piled into it. **Create a `dock/` module folder** in `astra-widgets` and dedicat
   `PaneRect`, `PaneGrid`, and the private `Node`. No behavioral change.
 - `src/lib.rs`: extend re-exports as above.
 
-### 2.3 `submodules/astra-style-layout`
+### 2.3 `core/astra-style-layout`
 - **No new API required.** `"Dock"`, `"DockPane"`, `"DockTabBar"` lower to the existing `stack`
   layout; `"DockTab"` to a leaf/stack; `astra` overrides concrete rects in the geometry pass
   (same approach P0 uses for `SplitPane`). Document this so a reviewer does not expect a new flex
@@ -525,7 +525,7 @@ implementation, then the four-command gate.
 
 **FEAT-A - Environment baseline + serialization.**
 - Confirm the pinned-toolchain gate is green before any change (record baseline).
-- Red: `submodules/astra-widgets/tests/` (or an in-`dock/model.rs` test) `dock_round_trips_json`:
+- Red: `core/astra-widgets/tests/` (or an in-`dock/model.rs` test) `dock_round_trips_json`:
   build a non-trivial `DockLayout<String>`, `to_string`→`from_str`, assert `==` and that
   `layout(bounds)` matches on both; assert active tab/order/`next_id` preserved.
 - Green: add `Serialize`/`Deserialize` derives to `PaneId`, `SplitAxis`, `PaneRect`, `PaneGrid`,

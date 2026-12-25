@@ -10,21 +10,21 @@ in that doc's "Remaining implementation order".
 
 ## 0. Verified current state
 
-- `SplitPane` lives in `submodules/astra-widgets/src/layout/layout_widgets.rs` (the
+- `SplitPane` lives in `core/astra-widgets/src/layout/layout_widgets.rs` (the
   `FRAMEWORK_LESSONS.md` link to `src/layout_widgets.rs` is stale; the file moved under
   `layout/`). It has `orientation`, `ratio`, `min_ratio`/`max_ratio`, `collapsed`, plus
   `new`, `bounds`, `set_ratio`, `drag_by(delta_px, total_px)`, `reset`. Its `View::into_node`
   returns a leaf (`leaf_node(next_id, "SplitPane", Some(ratio_string), modifiers)`) with no
   children, so it cannot host panes today.
-- Re-exported from `submodules/astra-widgets/src/lib.rs` (`SplitOrientation`, `SplitPane`) and
+- Re-exported from `core/astra-widgets/src/lib.rs` (`SplitOrientation`, `SplitPane`) and
   surfaced through `astra::prelude` (`crates/astra/src/prelude.rs` re-exports `astra_widgets`).
 - Only consumer today: a pure-model unit test in
-  `submodules/astra-widgets/tests/material_widgets.rs` (lines ~173-178). No example uses it.
+  `core/astra-widgets/tests/material_widgets.rs` (lines ~173-178). No example uses it.
 
 ### How containers with real children already work (the patterns to copy)
 
 - **Builder that stores child closures and lowers them** — `VStack`/`HStack`/`ZStack` in
-  `submodules/astra-widgets/src/widgets/controls.rs`. Each stores
+  `core/astra-widgets/src/widgets/controls.rs`. Each stores
   `Vec<Box<dyn FnOnce(&mut u64) -> ViewNode>>`, `push`es a child builder, and in `into_node`
   allocates its own id first, then calls each child builder with the shared `next_id`.
 - **Container that emits children and encodes layout metadata in `label`** — `LazyColumn` in
@@ -32,7 +32,7 @@ in that doc's "Remaining implementation order".
   compact `ScrollSpec`/`LazyMeta` string in `label` that the `astra` crate decodes.
 - **Overlap/zero-extra-extent layout** — `LayoutNode::stack` lowered by
   `build_layout` in `crates/astra/src/layout/reconcile.rs` for `ZStack`/`Container`/`Box`.
-  `layout_stack` in `submodules/astra-style-layout/src/layout_sys/layout.rs` places every child
+  `layout_stack` in `core/astra-style-layout/src/layout_sys/layout.rs` places every child
   at the same origin and sizes the parent to the max child, so an overlaid child adds no space.
 - **RTL** — `LayoutTree::set_rtl`/`effective_rtl`, `dir_override`, `LogicalEdges`, and
   `.ltr()`/`.rtl()` from Batch 4; `collect_rects` in
@@ -49,7 +49,7 @@ in that doc's "Remaining implementation order".
   `dragging_text_id` is the only existing drag capture.
 - **Paint** — `crates/astra/src/paint/painter.rs` already has `"Divider"` (horizontal hairline)
   and `"VDivider"` (vertical hairline) kinds we can reuse for the visible divider.
-- **Accessibility types** — `submodules/astra-platform/src/os_services/accessibility.rs`:
+- **Accessibility types** — `core/astra-platform/src/os_services/accessibility.rs`:
   `SemanticsRole` has no splitter/separator variant yet; `AccessibilityAction` already has
   `Increment`/`Decrement` (natural fit for divider resize) plus `Focus`.
 - **Headless harness** — `crates/astra/src/testing.rs` (`TestScene`) and
@@ -96,7 +96,7 @@ options, and implements `View`.
 Primary constructors (free functions, prelude-exported):
 
 ```rust
-// submodules/astra-widgets/src/layout/split_pane.rs (new file; see section 2)
+// core/astra-widgets/src/layout/split_pane.rs (new file; see section 2)
 
 /// Horizontal split: `leading` is the logical-start pane (left in LTR), `trailing` is the
 /// logical-end pane (right in LTR). Both panes are required and passed by value.
@@ -296,7 +296,7 @@ an unchanged `label` is byte-identical across frames (format with fixed precisio
 `SplitPaneView` would push it over 500 and mix concerns. **Extract split-pane code into a new
 file** and keep the folder-grouping rule.
 
-### 2.1 `submodules/astra-platform`
+### 2.1 `core/astra-platform`
 - `src/os_services/accessibility.rs`: add a single `SemanticsRole::Splitter` variant to the
   existing enum (currently `Window`, `Group`, `Text`, `Button`, `TextField`, `Checkbox`,
   `Switch`, `Slider`, `List`, `ListItem`). **Do not add `Separator`** (RESOLVED).
@@ -306,7 +306,7 @@ file** and keep the folder-grouping rule.
   `Separator` variant is introduced. This is the only platform change. No new drag type is
   needed — `Increment`/`Decrement` already exist.
 
-### 2.2 `submodules/astra-widgets`
+### 2.2 `core/astra-widgets`
 - **New** `src/layout/split_pane.rs`: move `SplitOrientation` + `SplitPane` out of
   `layout_widgets.rs`; add `DividerStyle`, `SplitPaneView`, the `hsplit()`/`vsplit()`/
   `split_pane()` free-fn constructors, the chained `ratio/min_extents/divider/keyboard_step/
@@ -322,7 +322,7 @@ file** and keep the folder-grouping rule.
   SplitPaneView, hsplit, split_pane, vsplit};`. Keep the crate-root re-export names stable
   (per AGENTS.md).
 
-### 2.3 `submodules/astra-style-layout`
+### 2.3 `core/astra-style-layout`
 - No new API strictly required: `SplitPane` lowers to the existing `stack` layout, and the
   divider to a `leaf`. If a cleaner dedicated layout is wanted later, that is a follow-up; v1
   uses stack + per-child rect override to keep the change small. (Document this explicitly so a
@@ -460,7 +460,7 @@ New file **`crates/astra/tests/split_pane.rs`** (headless, `TestScene`/`Declarat
 - `divider_accessibility`: semantics node for the divider has `SemanticsRole::Splitter`, a
   label, and reflects ratio/state; `Increment`/`Decrement` step the ratio.
 
-Extend **`submodules/astra-widgets/tests/material_widgets.rs`**: keep the existing model test;
+Extend **`core/astra-widgets/tests/material_widgets.rs`**: keep the existing model test;
 add `DividerStyle` default, `.ratio(..)` default of `0.5` + clamping, and `hsplit`/`vsplit`
 child-count/round-trip assertions at the model level (no `astra` runtime).
 

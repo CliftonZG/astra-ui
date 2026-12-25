@@ -28,8 +28,8 @@ None of them consult any enabled/disabled flag, because no such flag reaches the
 runtime. Widgets like `Switch`, `Checkbox`, `Slider`, `Chip` carry an `enabled:
 bool` struct field, but it only gates their local `.toggle()` / `.set_value()`
 helpers and is **never written into `ViewModifier` or the lowered `ViewNode`**
-(`submodules/astra-widgets/src/widgets/form_controls.rs`). `ViewModifier` has no
-`enabled`/`disabled` field at all (`submodules/astra-widgets/src/core/view.rs`),
+(`core/astra-widgets/src/widgets/form_controls.rs`). `ViewModifier` has no
+`enabled`/`disabled` field at all (`core/astra-widgets/src/core/view.rs`),
 and `SemanticsState.disabled` is always `false` in practice.
 
 `semantics_role_for(kind)` (`crates/astra/src/layout/reconcile.rs`) maps only
@@ -87,7 +87,7 @@ existing `on_click: Option<String>` action identifier and add a single
 - The whole input/callback system is already string-action based end to end:
   `ViewModifier.on_click` (`view.rs`), `HitTarget.action` (`hit_test.rs`),
   `EventOutcome.action` (`events.rs`), and the thread-local closure registry
-  keyed by action string (`submodules/astra-widgets/src/core/callbacks.rs`).
+  keyed by action string (`core/astra-widgets/src/core/callbacks.rs`).
   `ShortcutRegistry` also resolves to action strings. A typed command enum would
   either sit *beside* this (two parallel systems, the exact scatter we are
   removing) or force a churny rewrite of `HitTarget`, `EventOutcome`, the
@@ -174,7 +174,7 @@ reasonable people differ.
 
 ### 4.1 New `ViewModifier` fields
 
-Add to `ViewModifier` (`submodules/astra-widgets/src/core/view.rs`), each
+Add to `ViewModifier` (`core/astra-widgets/src/core/view.rs`), each
 `#[serde(default, skip_serializing_if = "Option::is_none")]` to keep serialized
 nodes and `PartialEq` stable:
 
@@ -305,21 +305,21 @@ introduced. Current line counts are noted.
 
 ### astra-platform
 
-- `submodules/astra-platform/src/os_services/accessibility.rs` (297 lines):
+- `core/astra-platform/src/os_services/accessibility.rs` (297 lines):
   add the few missing `SemanticsRole` variants used by v1 (at minimum `Link`;
   D4). `SemanticsState` already has `disabled` and `checked` — no struct change
   needed. Update the module's unit tests to cover a disabled node round-trip.
 
 ### astra-widgets
 
-- `submodules/astra-widgets/src/core/view.rs` (211 lines): add four optional
+- `core/astra-widgets/src/core/view.rs` (211 lines): add four optional
   fields to `ViewModifier` (`role`, `a11y_label`, `selected`, `enabled`) with
   `#[serde(default, skip_serializing_if = "Option::is_none")]`. +~8 lines, well
   under limit.
-- `submodules/astra-widgets/src/core/semantics.rs` (**new**): define
+- `core/astra-widgets/src/core/semantics.rs` (**new**): define
   `SemanticsRoleTag` (D3) + a helper to classify interactive roles
   (`SemanticsRoleTag::is_interactive`). Small file.
-- `submodules/astra-widgets/src/core/modifiers/a11y.rs` (**new**): the
+- `core/astra-widgets/src/core/modifiers/a11y.rs` (**new**): the
   `.role` / `.a11y_label` / `.selected` / `.disabled` / `.enabled` methods.
   `modifiers.rs` is 466 lines; adding ~45 lines would breach 500, so the new
   methods live in a submodule. Convert `core/modifiers.rs` into
@@ -337,12 +337,12 @@ introduced. Current line counts are noted.
   with the new a11y methods added in place. The implementing coder picks
   whichever split keeps `ViewExt` a single coherent trait and every file ≤ 500;
   both satisfy the constraints. Record the chosen split in the PR description.
-- `submodules/astra-widgets/src/core/mod.rs`: `pub mod semantics;` and re-export
+- `core/astra-widgets/src/core/mod.rs`: `pub mod semantics;` and re-export
   `SemanticsRoleTag`.
-- `submodules/astra-widgets/src/lib.rs`: re-export `SemanticsRoleTag` at crate
+- `core/astra-widgets/src/lib.rs`: re-export `SemanticsRoleTag` at crate
   root (so `astra-widgets::SemanticsRoleTag` resolves, matching how
   `ButtonStyle`, `CrossAlign`, etc. are surfaced).
-- `submodules/astra-widgets/src/widgets/form_controls.rs` (377 lines): make the
+- `core/astra-widgets/src/widgets/form_controls.rs` (377 lines): make the
   existing `enabled` field actually propagate — in each `impl View for {Switch,
   Checkbox, RadioGroup, Slider, Chip, SegmentedControl, DropdownSelect}`, set
   `modifiers.enabled = Some(false)` when `!self.enabled` before building the
