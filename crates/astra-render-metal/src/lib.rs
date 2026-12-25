@@ -45,7 +45,7 @@ pub use pipelines::image::native::ImagePipeline;
 pub use pipelines::image::MetalImageVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::quad::native::QuadPipeline;
-pub use pipelines::quad::MetalQuadVertex;
+pub use pipelines::quad::{MetalQuadInstance, MetalQuadVertex};
 pub use pipelines::ripple::MetalRippleVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::ripple::native::RipplePipeline;

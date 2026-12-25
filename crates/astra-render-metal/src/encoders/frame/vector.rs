@@ -1,7 +1,7 @@
 //! Vector graph and physical-pixel hairline tessellation helpers for `astra-render-metal`.
 
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
-use crate::pipelines::quad::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadInstance;
 use astra_render::{ColorRgba, Rect};
 
 #[inline]
@@ -13,7 +13,7 @@ fn to_ndc(x: f32, y: f32, viewport: (f32, f32)) -> [f32; 2] {
 
 /// Pushes a crisp physical-1px-snapped `Hairline` quad (`1.0 / scale_factor`).
 pub fn push_metal_hairline(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     start: (f32, f32),
     end: (f32, f32),
     viewport: (f32, f32),
@@ -43,9 +43,9 @@ pub fn push_metal_hairline(
     push_metal_quad(out, rect, viewport, color, 0.0);
 }
 
-/// Tessellates an anti-aliased line segment as an oriented SDF capsule quad.
+/// Tessellates an anti-aliased line segment as an oriented instanced SDF capsule quad.
 pub fn push_metal_line_segment(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     start: (f32, f32),
     end: (f32, f32),
     width: f32,
@@ -71,46 +71,28 @@ pub fn push_metal_line_segment(
     let half_w = r + pad;
     let mx = (start.0 + end.0) * 0.5;
     let my = (start.1 + end.1) * 0.5;
-
-    let corner = |along: f32, across: f32| {
-        to_ndc(
-            mx + ux * along + nx * across,
-            my + uy * along + ny * across,
-            viewport,
-        )
-    };
-    let tl = corner(-half_l, -half_w);
-    let tr = corner(half_l, -half_w);
-    let br = corner(half_l, half_w);
-    let bl = corner(-half_l, half_w);
+    let vw = viewport.0.max(1.0);
+    let vh = viewport.1.max(1.0);
     let half_size = [len * 0.5 + r, r];
-    let uv_x = half_l / half_size[0].max(1e-4);
-    let uv_y = half_w / half_size[1].max(1e-4);
-    let (u0, u1) = (0.5 - 0.5 * uv_x, 0.5 + 0.5 * uv_x);
-    let (v0, v1) = (0.5 - 0.5 * uv_y, 0.5 + 0.5 * uv_y);
-    let rgba = [color.r, color.g, color.b, color.a];
-    let mk = |pos, local_uv| MetalQuadVertex {
-        pos,
-        local_uv,
-        color: rgba,
+    out.push(MetalQuadInstance {
+        center_ndc: to_ndc(mx, my, viewport),
+        axis_x_ndc: [(ux * half_l / vw) * 2.0, -(uy * half_l / vh) * 2.0],
+        axis_y_ndc: [(nx * half_w / vw) * 2.0, -(ny * half_w / vh) * 2.0],
+        uv_pad: [
+            0.5 * half_l / half_size[0].max(1e-4),
+            0.5 * half_w / half_size[1].max(1e-4),
+        ],
+        color: [color.r, color.g, color.b, color.a],
         half_size,
         radius: r,
         border_width: 0.0,
-    };
-    out.extend_from_slice(&[
-        mk(tl, [u0, v0]),
-        mk(tr, [u1, v0]),
-        mk(bl, [u0, v1]),
-        mk(tr, [u1, v0]),
-        mk(br, [u1, v1]),
-        mk(bl, [u0, v1]),
-    ]);
+    });
 }
 
 /// Adaptive cubic Bézier tessellation into smooth AA round-capped capsule segments.
 #[allow(clippy::too_many_arguments)]
 pub fn push_metal_cubic_bezier(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     p0: (f32, f32),
     p1: (f32, f32),
     p2: (f32, f32),
@@ -140,7 +122,7 @@ pub fn push_metal_cubic_bezier(
 
 /// Tessellates an anti-aliased circle with optional fill and/or stroke ring.
 pub fn push_metal_circle(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     center: (f32, f32),
     radius: f32,
     fill: Option<ColorRgba>,
@@ -168,7 +150,7 @@ pub fn push_metal_circle(
 
 /// Tessellates a crisp diagnostic wavy squiggle underline beneath a text span.
 pub fn push_metal_wavy_underline(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     x0: f32,
     y: f32,
     width: f32,

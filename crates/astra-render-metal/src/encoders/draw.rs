@@ -1,11 +1,11 @@
 //! Direct Metal tessellation and draw encoding for Astra [`DisplayList`] commands.
 
-use crate::pipelines::quad::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadInstance;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 
-/// Appends 6 vertices (2 triangles) for a rounded/solid quad in clip-space NDC.
+/// Appends 1 instanced descriptor for a rounded/solid quad in clip-space NDC.
 pub fn push_metal_quad(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     rect: Rect,
     viewport: (f32, f32),
     color: ColorRgba,
@@ -14,9 +14,9 @@ pub fn push_metal_quad(
     push_metal_quad_styled(out, rect, viewport, color, radius, 0.0);
 }
 
-/// Appends 6 vertices (2 triangles) for a filled (`border_width == 0.0`) or stroked SDF rounded quad.
+/// Appends 1 instanced descriptor for a filled (`border_width == 0.0`) or stroked SDF rounded quad.
 pub fn push_metal_quad_styled(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     rect: Rect,
     viewport: (f32, f32),
     color: ColorRgba,
@@ -25,42 +25,26 @@ pub fn push_metal_quad_styled(
 ) {
     let vw = viewport.0.max(1.0);
     let vh = viewport.1.max(1.0);
-    let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
+    let cx = ((rect.x + rect.width * 0.5) / vw) * 2.0 - 1.0;
+    let cy = 1.0 - ((rect.y + rect.height * 0.5) / vh) * 2.0;
+    let ax = (rect.width * 0.5 / vw) * 2.0;
+    let ay = -(rect.height * 0.5 / vh) * 2.0;
 
-    let x0 = rect.x;
-    let y0 = rect.y;
-    let x1 = rect.x + rect.width;
-    let y1 = rect.y + rect.height;
-    let half_size = [rect.width * 0.5, rect.height * 0.5];
-    let rgba = [color.r, color.g, color.b, color.a];
-
-    let tl = to_ndc(x0, y0);
-    let tr = to_ndc(x1, y0);
-    let bl = to_ndc(x0, y1);
-    let br = to_ndc(x1, y1);
-
-    let v = |pos, local_uv| MetalQuadVertex {
-        pos,
-        local_uv,
-        color: rgba,
-        half_size,
+    out.push(MetalQuadInstance {
+        center_ndc: [cx, cy],
+        axis_x_ndc: [ax, 0.0],
+        axis_y_ndc: [0.0, ay],
+        uv_pad: [0.5, 0.5],
+        color: [color.r, color.g, color.b, color.a],
+        half_size: [rect.width * 0.5, rect.height * 0.5],
         radius,
         border_width,
-    };
-
-    out.extend_from_slice(&[
-        v(tl, [0.0, 0.0]),
-        v(tr, [1.0, 0.0]),
-        v(bl, [0.0, 1.0]),
-        v(tr, [1.0, 0.0]),
-        v(br, [1.0, 1.0]),
-        v(bl, [0.0, 1.0]),
-    ]);
+    });
 }
 
-/// Tessellates supported [`DrawCommand`] entries from `list` into [`MetalQuadVertex`] triangles.
+/// Tessellates supported [`DrawCommand`] entries from `list` into [`MetalQuadInstance`] entries.
 #[must_use]
-pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQuadVertex> {
+pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQuadInstance> {
     let mut out = Vec::new();
     for cmd in &list.commands {
         match *cmd {
@@ -126,7 +110,7 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
-    use crate::pipelines::quad::{native::QuadPipeline, MetalQuadVertex};
+    use crate::pipelines::quad::{native::QuadPipeline, MetalQuadInstance};
     use metal::{
         Buffer, CommandBuffer, CommandBufferRef, Device, MTLCommandBufferStatus, MTLPrimitiveType,
         MTLResourceOptions, RenderCommandEncoderRef,
@@ -243,40 +227,50 @@ pub mod native {
         }
     }
 
-    /// Uploads `vertices` into a shared Metal buffer and encodes a triangle draw call.
+    /// Uploads `instances` into a shared Metal buffer and encodes an instanced quad draw call.
     pub fn encode_quad_draw(
         device: &Device,
         encoder: &RenderCommandEncoderRef,
         pipeline: &QuadPipeline,
-        vertices: &[MetalQuadVertex],
+        instances: &[MetalQuadInstance],
     ) {
-        if vertices.is_empty() {
+        if instances.is_empty() {
             return;
         }
-        let byte_len = std::mem::size_of_val(vertices) as u64;
-        let ptr = vertices.as_ptr().cast::<std::ffi::c_void>();
+        let byte_len = std::mem::size_of_val(instances) as u64;
+        let ptr = instances.as_ptr().cast::<std::ffi::c_void>();
         let buffer =
             device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
         encoder.set_render_pipeline_state(&pipeline.state);
         encoder.set_vertex_buffer(0, Some(&buffer), 0);
-        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+        encoder.draw_primitives_instanced(
+            MTLPrimitiveType::TriangleStrip,
+            0,
+            4,
+            instances.len() as u64,
+        );
     }
 
-    /// Uploads `vertices` into `ring` and encodes a triangle draw call without allocating a new buffer.
+    /// Uploads `instances` into `ring` and encodes an instanced quad draw call without allocating.
     pub fn encode_quad_draw_ring(
         device: &Device,
         encoder: &RenderCommandEncoderRef,
         pipeline: &QuadPipeline,
         ring: &mut MetalBufferRing,
-        vertices: &[MetalQuadVertex],
+        instances: &[MetalQuadInstance],
     ) {
-        if vertices.is_empty() {
+        if instances.is_empty() {
             return;
         }
-        let (buffer, offset) = ring.upload(device, vertices);
+        let (buffer, offset) = ring.upload(device, instances);
         encoder.set_render_pipeline_state(&pipeline.state);
         encoder.set_vertex_buffer(0, Some(buffer), offset);
-        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+        encoder.draw_primitives_instanced(
+            MTLPrimitiveType::TriangleStrip,
+            0,
+            4,
+            instances.len() as u64,
+        );
     }
 }
 
@@ -308,10 +302,12 @@ mod tests {
         });
 
         let verts = tessellate_quads(&dl, (200.0, 100.0));
-        assert_eq!(verts.len(), 12);
-        assert!((verts[0].pos[0] - (-1.0)).abs() < 1e-5);
-        assert!((verts[0].pos[1] - 1.0).abs() < 1e-5);
-        assert!((verts[6].radius - 8.0).abs() < 1e-5);
+        assert_eq!(verts.len(), 2);
+        assert!((verts[0].center_ndc[0] - (-0.5)).abs() < 1e-5);
+        assert!((verts[0].center_ndc[1] - 0.5).abs() < 1e-5);
+        assert!((verts[0].axis_x_ndc[0] - 0.5).abs() < 1e-5);
+        assert!((verts[0].axis_y_ndc[1] - (-0.5)).abs() < 1e-5);
+        assert!((verts[1].radius - 8.0).abs() < 1e-5);
 
         let mut stroke_dl = DisplayList::new();
         stroke_dl.push(DrawCommand::StrokeRect {
@@ -324,7 +320,7 @@ mod tests {
                 a: 1.0,
             },
         });
-        assert_eq!(tessellate_quads(&stroke_dl, (200.0, 100.0)).len(), 24);
+        assert_eq!(tessellate_quads(&stroke_dl, (200.0, 100.0)).len(), 4);
 
         let mut hairline_dl = DisplayList::new();
         hairline_dl.push(DrawCommand::Hairline {
@@ -339,6 +335,6 @@ mod tests {
                 a: 1.0,
             },
         });
-        assert_eq!(tessellate_quads(&hairline_dl, (200.0, 100.0)).len(), 6);
+        assert_eq!(tessellate_quads(&hairline_dl, (200.0, 100.0)).len(), 1);
     }
 }

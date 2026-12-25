@@ -2,13 +2,14 @@
 
 use astra_render::Rect;
 
-/// Interleaved vertex layout matching `shaders/glass.metal` (80 bytes).
+/// Instanced Frosted / Liquid Glass layout matching `shaders/glass.metal` (88 bytes vs 480 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalGlassVertex {
-    pub pos: [f32; 2],
-    pub uv: [f32; 2],
-    pub screen_uv: [f32; 2],
+    /// `[x0, y0, x1, y1]` in clip-space NDC (top-left to bottom-right).
+    pub rect_ndc: [f32; 4],
+    /// `[su0, sv0, su1, sv1]` screen-space backdrop UV rect (`0..=1`).
+    pub screen_uv_rect: [f32; 4],
     pub tint: [f32; 4],
     pub rect_half_size: [f32; 2],
     /// `(radius, refraction, dispersion, rim_light)`
@@ -17,7 +18,7 @@ pub struct MetalGlassVertex {
     pub params1: [f32; 4],
 }
 
-/// Appends 6 vertices (2 triangles) for a rounded Frosted / Liquid Glass quad.
+/// Appends 1 instanced descriptor for a rounded Frosted / Liquid Glass panel.
 pub fn push_metal_glass_quad(
     out: &mut Vec<MetalGlassVertex>,
     rect: Rect,
@@ -36,25 +37,14 @@ pub fn push_metal_glass_quad(
     let su1 = (rect.x + rect.width) / vw;
     let sv0 = rect.y / vh;
     let sv1 = (rect.y + rect.height) / vh;
-    let half = [rect.width * 0.5, rect.height * 0.5];
-
-    let v = |px, py, ux, uy, sx, sy| MetalGlassVertex {
-        pos: [px, py],
-        uv: [ux, uy],
-        screen_uv: [sx, sy],
+    out.push(MetalGlassVertex {
+        rect_ndc: [x0, y0, x1, y1],
+        screen_uv_rect: [su0, sv0, su1, sv1],
         tint,
-        rect_half_size: half,
+        rect_half_size: [rect.width * 0.5, rect.height * 0.5],
         params0,
         params1,
-    };
-    out.extend_from_slice(&[
-        v(x0, y0, 0.0, 0.0, su0, sv0),
-        v(x0, y1, 0.0, 1.0, su0, sv1),
-        v(x1, y0, 1.0, 0.0, su1, sv0),
-        v(x1, y0, 1.0, 0.0, su1, sv0),
-        v(x0, y1, 0.0, 1.0, su0, sv1),
-        v(x1, y1, 1.0, 1.0, su1, sv1),
-    ]);
+    });
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -64,9 +54,10 @@ pub mod native {
     use metal::{
         CommandBufferRef, Device, MTLBlendFactor, MTLBlendOperation, MTLLoadAction,
         MTLPixelFormat, MTLPrimitiveType, MTLSamplerAddressMode, MTLSamplerMinMagFilter,
-        MTLStorageMode, MTLStoreAction, MTLTextureUsage, MTLVertexFormat, RenderCommandEncoderRef,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor,
-        SamplerState, Texture, TextureDescriptor, VertexDescriptor,
+        MTLStorageMode, MTLStoreAction, MTLTextureUsage, MTLVertexFormat, MTLVertexStepFunction,
+        RenderCommandEncoderRef, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, SamplerDescriptor, SamplerState, Texture, TextureDescriptor,
+        VertexDescriptor,
     };
 
     const KAWASE_MSL: &str = include_str!("../shaders/kawase.metal");
@@ -136,18 +127,16 @@ pub mod native {
                 a.set_offset(offset);
                 a.set_buffer_index(0);
             };
-            set_attr(0, MTLVertexFormat::Float2, 0);
-            set_attr(1, MTLVertexFormat::Float2, 8);
-            set_attr(2, MTLVertexFormat::Float2, 16);
-            set_attr(3, MTLVertexFormat::Float4, 24);
-            set_attr(4, MTLVertexFormat::Float2, 40);
-            set_attr(5, MTLVertexFormat::Float4, 48);
-            set_attr(6, MTLVertexFormat::Float4, 64);
-            vdesc
-                .layouts()
-                .object_at(0)
-                .expect("glass layout 0")
-                .set_stride(std::mem::size_of::<MetalGlassVertex>() as u64);
+            set_attr(0, MTLVertexFormat::Float4, 0);
+            set_attr(1, MTLVertexFormat::Float4, 16);
+            set_attr(2, MTLVertexFormat::Float4, 32);
+            set_attr(3, MTLVertexFormat::Float2, 48);
+            set_attr(4, MTLVertexFormat::Float4, 56);
+            set_attr(5, MTLVertexFormat::Float4, 72);
+            let layout = vdesc.layouts().object_at(0).expect("glass layout 0");
+            layout.set_stride(std::mem::size_of::<MetalGlassVertex>() as u64);
+            layout.set_step_function(MTLVertexStepFunction::PerInstance);
+            layout.set_step_rate(1);
 
             let gd = RenderPipelineDescriptor::new();
             gd.set_label("astra-metal-glass-pipeline");
@@ -288,7 +277,12 @@ pub mod native {
                 std::mem::size_of_val(&scale_vec) as u64,
                 scale_vec.as_ptr().cast(),
             );
-            encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+            encoder.draw_primitives_instanced(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+                vertices.len() as u64,
+            );
         }
 
         /// Blits `composed` texture to the current swapchain render encoder with UV scaling.
@@ -329,6 +323,7 @@ pub mod native {
 
         #[test]
         fn msl_glass_and_kawase_pipelines_compile_on_native_metal() {
+            assert_eq!(std::mem::size_of::<MetalGlassVertex>(), 88);
             let device = Device::system_default().expect("Metal device");
             let mut pipe = GlassPipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL glass + kawase pipelines");

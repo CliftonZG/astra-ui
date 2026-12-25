@@ -124,8 +124,8 @@ fn unified_plan_handles_physical_hairline_backdrop_ripple_vector_and_rich_text()
         OrderedDrawBatch::Ripples { vertices, .. } => Some(vertices.len()),
         _ => None,
     }).sum();
-    assert!(quad_verts >= 60, "expected hairline + backdrop + line + bezier + circle + rich-text pill/wavy quads, got {quad_verts}");
-    assert_eq!(ripple_verts, 6, "expected 1 ripple quad (6 verts)");
+    assert!(quad_verts >= 10, "expected hairline + backdrop + line + bezier + circle + rich-text pill/wavy quad instances, got {quad_verts}");
+    assert_eq!(ripple_verts, 1, "expected 1 ripple instance");
 
     // Verify physical 1px hairline at 2x scale has half_size.y == 0.25 logical px (0.5 logical px height = 1 physical px).
     if let OrderedDrawBatch::Quads { vertices, .. } = &plan.batches[0] {

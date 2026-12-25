@@ -444,7 +444,12 @@ pub mod native {
                         let (buffer, offset) = ring.upload(device, vertices);
                         encoder.set_render_pipeline_state(&gradients.state);
                         encoder.set_vertex_buffer(0, Some(buffer), offset);
-                        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                        encoder.draw_primitives_instanced(
+                            MTLPrimitiveType::TriangleStrip,
+                            0,
+                            4,
+                            vertices.len() as u64,
+                        );
                     }
                 }
                 OrderedDrawBatch::Image { scissor, texture_id, vertices }
@@ -459,7 +464,12 @@ pub mod native {
                         encoder.set_vertex_buffer(0, Some(buffer), offset);
                         encoder.set_fragment_texture(0, Some(tex));
                         encoder.set_fragment_sampler_state(0, Some(&img_pipe.sampler));
-                        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                        encoder.draw_primitives_instanced(
+                            MTLPrimitiveType::TriangleStrip,
+                            0,
+                            4,
+                            vertices.len() as u64,
+                        );
                     }
                 }
                 OrderedDrawBatch::Text { scissor, vertices } if !vertices.is_empty() => {
@@ -474,7 +484,12 @@ pub mod native {
                         let (buffer, offset) = ring.upload(device, vertices);
                         encoder.set_render_pipeline_state(&ripples.state);
                         encoder.set_vertex_buffer(0, Some(buffer), offset);
-                        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                        encoder.draw_primitives_instanced(
+                            MTLPrimitiveType::TriangleStrip,
+                            0,
+                            4,
+                            vertices.len() as u64,
+                        );
                     }
                 }
                 OrderedDrawBatch::Glass { scissor, vertices } if !vertices.is_empty() => {

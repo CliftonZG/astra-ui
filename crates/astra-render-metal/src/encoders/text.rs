@@ -25,7 +25,7 @@ pub(crate) fn map_text_style(style: TextWeightStyle) -> FontStyle {
     }
 }
 
-/// Appends 6 vertices (2 triangles) for a single glyph quad in clip-space NDC.
+/// Appends 1 instanced glyph descriptor in clip-space NDC.
 pub fn push_metal_glyph_quad(
     out: &mut Vec<MetalTextVertex>,
     rect: Rect,
@@ -35,29 +35,16 @@ pub fn push_metal_glyph_quad(
 ) {
     let vw = viewport.0.max(1.0);
     let vh = viewport.1.max(1.0);
-    let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
+    let x0 = (rect.x / vw) * 2.0 - 1.0;
+    let y0 = 1.0 - (rect.y / vh) * 2.0;
+    let x1 = ((rect.x + rect.width) / vw) * 2.0 - 1.0;
+    let y1 = 1.0 - ((rect.y + rect.height) / vh) * 2.0;
 
-    let (u0, v0, u1, v1) = uv;
-    let rgba = [color.r, color.g, color.b, color.a];
-    let tl = to_ndc(rect.x, rect.y);
-    let tr = to_ndc(rect.x + rect.width, rect.y);
-    let bl = to_ndc(rect.x, rect.y + rect.height);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height);
-
-    let v = |pos, uv| MetalTextVertex {
-        pos,
-        uv,
-        color: rgba,
-    };
-
-    out.extend_from_slice(&[
-        v(tl, [u0, v0]),
-        v(tr, [u1, v0]),
-        v(bl, [u0, v1]),
-        v(tr, [u1, v0]),
-        v(br, [u1, v1]),
-        v(bl, [u0, v1]),
-    ]);
+    out.push(MetalTextVertex {
+        rect_ndc: [x0, y0, x1, y1],
+        uv_rect: [uv.0, uv.1, uv.2, uv.3],
+        color: [color.r, color.g, color.b, color.a],
+    });
 }
 
 /// Shapes and batches all `TextRun`, `StyledTextRun`, `AlignedTextRun`, and `Icon` commands in `list`.
@@ -355,7 +342,12 @@ pub mod native {
         encoder.set_vertex_buffer(0, Some(&buffer), 0);
         encoder.set_fragment_texture(0, Some(atlas_tex));
         encoder.set_fragment_sampler_state(0, Some(&pipeline.sampler));
-        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+        encoder.draw_primitives_instanced(
+            MTLPrimitiveType::TriangleStrip,
+            0,
+            4,
+            vertices.len() as u64,
+        );
     }
 
     /// Per-frame parameters for [`encode_display_list_text`].
@@ -385,7 +377,12 @@ pub mod native {
         encoder.set_vertex_buffer(0, Some(buffer), offset);
         encoder.set_fragment_texture(0, Some(atlas_tex));
         encoder.set_fragment_sampler_state(0, Some(&pipeline.sampler));
-        encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+        encoder.draw_primitives_instanced(
+            MTLPrimitiveType::TriangleStrip,
+            0,
+            4,
+            vertices.len() as u64,
+        );
     }
 
     /// Shapes all text/icon commands in `frame.list`, syncs the `R8Unorm` atlas if dirty, and encodes via `ring`.
@@ -479,7 +476,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn push_metal_glyph_quad_emits_six_textured_vertices() {
+    fn push_metal_glyph_quad_emits_one_instanced_glyph() {
         let mut verts = Vec::new();
         push_metal_glyph_quad(
             &mut verts,
@@ -493,8 +490,7 @@ mod tests {
                 a: 1.0,
             },
         );
-        assert_eq!(verts.len(), 6);
-        assert_eq!(verts[0].uv, [0.0, 0.0]);
-        assert_eq!(verts[4].uv, [0.25, 0.5]);
+        assert_eq!(verts.len(), 1);
+        assert_eq!(verts[0].uv_rect, [0.0, 0.0, 0.25, 0.5]);
     }
 }

@@ -1,13 +1,15 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct QuadVertex {
-    float2 pos [[attribute(0)]];
-    float2 local_uv [[attribute(1)]];
-    float4 color [[attribute(2)]];
-    float2 half_size [[attribute(3)]];
-    float radius [[attribute(4)]];
-    float border_width [[attribute(5)]];
+struct QuadInstance {
+    float2 center_ndc [[attribute(0)]];
+    float2 axis_x_ndc [[attribute(1)]];
+    float2 axis_y_ndc [[attribute(2)]];
+    float2 uv_pad [[attribute(3)]];
+    float4 color [[attribute(4)]];
+    float2 half_size [[attribute(5)]];
+    float radius [[attribute(6)]];
+    float border_width [[attribute(7)]];
 };
 
 struct Varying {
@@ -19,14 +21,15 @@ struct Varying {
     float border_width;
 };
 
-vertex Varying vs_quad(QuadVertex v [[stage_in]]) {
+vertex Varying vs_quad(QuadInstance inst [[stage_in]], uint vid [[vertex_id]]) {
+    float2 corner = float2((vid & 1) ? 1.0 : -1.0, (vid & 2) ? 1.0 : -1.0);
     Varying out;
-    out.position = float4(v.pos, 0.0, 1.0);
-    out.local_uv = v.local_uv;
-    out.color = v.color;
-    out.half_size = v.half_size;
-    out.radius = v.radius;
-    out.border_width = v.border_width;
+    out.position = float4(inst.center_ndc + inst.axis_x_ndc * corner.x + inst.axis_y_ndc * corner.y, 0.0, 1.0);
+    out.local_uv = float2(0.5, 0.5) + corner * inst.uv_pad;
+    out.color = inst.color;
+    out.half_size = inst.half_size;
+    out.radius = inst.radius;
+    out.border_width = inst.border_width;
     return out;
 }
 

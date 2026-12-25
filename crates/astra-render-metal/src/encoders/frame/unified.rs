@@ -13,7 +13,7 @@ use crate::encoders::text::{map_text_style, push_metal_glyph_quad};
 use crate::pipelines::glass::MetalGlassVertex;
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
-use crate::pipelines::quad::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadInstance;
 use crate::pipelines::ripple::MetalRippleVertex;
 use crate::pipelines::text::MetalTextVertex;
 use crate::scissor::{ClipStack, ScissorBounds};
@@ -28,7 +28,7 @@ use astra_text::{FontStyle, TextEngine, VectorIcon};
 pub enum OrderedDrawBatch {
     Quads {
         scissor: ScissorBounds,
-        vertices: Vec<MetalQuadVertex>,
+        vertices: Vec<MetalQuadInstance>,
     },
     Gradients {
         scissor: ScissorBounds,
@@ -115,7 +115,7 @@ impl PlanBuilder {
         }
     }
 
-    fn quads(&mut self, scissor: ScissorBounds) -> &mut Vec<MetalQuadVertex> {
+    fn quads(&mut self, scissor: ScissorBounds) -> &mut Vec<MetalQuadInstance> {
         if !matches!(
             self.batches.last(),
             Some(OrderedDrawBatch::Quads { scissor: s, .. }) if *s == scissor

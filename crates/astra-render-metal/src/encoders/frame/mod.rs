@@ -17,7 +17,7 @@ pub use vector::{
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
-use crate::pipelines::quad::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadInstance;
 use crate::scissor::ClipStack;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 
@@ -47,7 +47,7 @@ pub fn color_to_linear(color: ColorRgba, opacity: f32) -> ColorRgba {
 /// Batched quad draw slice paired with an active clip stack state.
 #[derive(Debug, Clone)]
 pub struct ScissoredQuadBatch {
-    pub vertices: Vec<MetalQuadVertex>,
+    pub vertices: Vec<MetalQuadInstance>,
     pub scissor: crate::scissor::ScissorBounds,
 }
 
@@ -64,10 +64,10 @@ pub fn build_scissored_quad_batches(
     let mut clips = ClipStack::new();
     let mut opacity_stack = vec![1.0_f32];
     let mut batches: Vec<ScissoredQuadBatch> = Vec::new();
-    let mut current: Vec<MetalQuadVertex> = Vec::new();
+    let mut current: Vec<MetalQuadInstance> = Vec::new();
 
     let flush = |clips: &ClipStack,
-                 current: &mut Vec<MetalQuadVertex>,
+                 current: &mut Vec<MetalQuadInstance>,
                  batches: &mut Vec<ScissoredQuadBatch>| {
         if current.is_empty() {
             return;
@@ -415,7 +415,12 @@ pub mod native {
                     let (buffer, offset) = ring.upload(device, &vertices);
                     encoder.set_render_pipeline_state(&pipelines.gradient.state);
                     encoder.set_vertex_buffer(0, Some(buffer), offset);
-                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    encoder.draw_primitives_instanced(
+                        MTLPrimitiveType::TriangleStrip,
+                        0,
+                        4,
+                        vertices.len() as u64,
+                    );
                     draws += 1;
                 }
                 OrderedDrawBatch::Image { scissor, texture_id, vertices } if !vertices.is_empty() => {
@@ -428,7 +433,12 @@ pub mod native {
                     encoder.set_vertex_buffer(0, Some(buffer), offset);
                     encoder.set_fragment_texture(0, Some(tex));
                     encoder.set_fragment_sampler_state(0, Some(&pipelines.image.sampler));
-                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    encoder.draw_primitives_instanced(
+                        MTLPrimitiveType::TriangleStrip,
+                        0,
+                        4,
+                        vertices.len() as u64,
+                    );
                     draws += 1;
                 }
                 OrderedDrawBatch::Text { scissor, vertices } if !vertices.is_empty() => {
@@ -441,7 +451,12 @@ pub mod native {
                     let (buffer, offset) = ring.upload(device, &vertices);
                     encoder.set_render_pipeline_state(&pipelines.ripple.state);
                     encoder.set_vertex_buffer(0, Some(buffer), offset);
-                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    encoder.draw_primitives_instanced(
+                        MTLPrimitiveType::TriangleStrip,
+                        0,
+                        4,
+                        vertices.len() as u64,
+                    );
                     draws += 1;
                 }
                 _ => {}
@@ -482,7 +497,12 @@ pub mod native {
             let (buffer, offset) = ring.upload(device, &batch.vertices);
             encoder.set_render_pipeline_state(&pipeline.state);
             encoder.set_vertex_buffer(0, Some(buffer), offset);
-            encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, batch.vertices.len() as u64);
+            encoder.draw_primitives_instanced(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+                batch.vertices.len() as u64,
+            );
         }
         count
     }
@@ -508,7 +528,12 @@ pub mod native {
             encoder.set_vertex_buffer(0, Some(buffer), offset);
             encoder.set_fragment_texture(0, Some(tex));
             encoder.set_fragment_sampler_state(0, Some(&pipeline.sampler));
-            encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, batch.vertices.len() as u64);
+            encoder.draw_primitives_instanced(
+                MTLPrimitiveType::TriangleStrip,
+                0,
+                4,
+                batch.vertices.len() as u64,
+            );
             drawn += 1;
         }
         drawn

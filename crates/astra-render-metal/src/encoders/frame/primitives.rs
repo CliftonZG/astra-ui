@@ -5,7 +5,7 @@ use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
 use crate::pipelines::glass::{push_metal_glass_quad, MetalGlassVertex};
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
-use crate::pipelines::quad::MetalQuadVertex;
+use crate::pipelines::quad::MetalQuadInstance;
 use crate::pipelines::ripple::MetalRippleVertex;
 use astra_render::{BackdropMaterial, ColorRgba, Rect};
 
@@ -63,15 +63,20 @@ pub(crate) fn try_encode_glass_backdrop(
 }
 
 #[inline]
-fn to_ndc(x: f32, y: f32, viewport: (f32, f32)) -> [f32; 2] {
+fn rect_to_ndc(rect: Rect, viewport: (f32, f32)) -> [f32; 4] {
     let vw = viewport.0.max(1.0);
     let vh = viewport.1.max(1.0);
-    [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0]
+    [
+        (rect.x / vw) * 2.0 - 1.0,
+        1.0 - (rect.y / vh) * 2.0,
+        ((rect.x + rect.width) / vw) * 2.0 - 1.0,
+        1.0 - ((rect.y + rect.height) / vh) * 2.0,
+    ]
 }
 
 /// Emits resolved [`BackdropMaterial`] quads (solid, tinted + rim, frosted/liquid glass + rim).
 pub(crate) fn encode_backdrop(
-    out: &mut Vec<MetalQuadVertex>,
+    out: &mut Vec<MetalQuadInstance>,
     rect: Rect,
     radius: f32,
     resolved: BackdropMaterial,
@@ -103,7 +108,7 @@ pub(crate) fn encode_backdrop(
     }
 }
 
-/// Emits 6 vertices for an SDF-clipped radial ripple inside `rect`.
+/// Emits 1 instanced descriptor for an SDF-clipped radial ripple inside `rect`.
 pub(crate) fn encode_ripple(
     out: &mut Vec<MetalRippleVertex>,
     rect: Rect,
@@ -120,28 +125,16 @@ pub(crate) fn encode_ripple(
         ((center.0 - rect.x) / rect.width).clamp(0.0, 1.0),
         ((center.1 - rect.y) / rect.height).clamp(0.0, 1.0),
     ];
-    let hs = [rect.width * 0.5, rect.height * 0.5];
-    let rgba = [color.r, color.g, color.b, color.a];
-    let params = [radius, ripple_radius];
-    let mk = |pos, local_uv| MetalRippleVertex {
-        pos,
-        local_uv,
-        color: rgba,
-        half_size: hs,
+    out.push(MetalRippleVertex {
+        rect_ndc: rect_to_ndc(rect, viewport),
+        color: [color.r, color.g, color.b, color.a],
+        half_size: [rect.width * 0.5, rect.height * 0.5],
         center_uv,
-        params,
-    };
-    let tl = to_ndc(rect.x, rect.y, viewport);
-    let tr = to_ndc(rect.x + rect.width, rect.y, viewport);
-    let bl = to_ndc(rect.x, rect.y + rect.height, viewport);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, viewport);
-    out.extend_from_slice(&[
-        mk(tl, [0.0, 0.0]), mk(tr, [1.0, 0.0]), mk(bl, [0.0, 1.0]),
-        mk(tr, [1.0, 0.0]), mk(br, [1.0, 1.0]), mk(bl, [0.0, 1.0]),
-    ]);
+        params: [radius, ripple_radius],
+    });
 }
 
-/// Emits 6 vertices for a rounded linear gradient quad.
+/// Emits 1 instanced descriptor for a rounded linear gradient quad.
 pub(crate) fn encode_gradient(
     out: &mut Vec<MetalGradientVertex>,
     rect: Rect,
@@ -151,27 +144,16 @@ pub(crate) fn encode_gradient(
     e: ColorRgba,
     viewport: (f32, f32),
 ) {
-    let hs = [rect.width * 0.5, rect.height * 0.5];
-    let params = [radius, angle_deg.to_radians()];
-    let mk = |pos, local_uv| MetalGradientVertex {
-        pos,
-        local_uv,
+    out.push(MetalGradientVertex {
+        rect_ndc: rect_to_ndc(rect, viewport),
         start_color: [s.r, s.g, s.b, s.a],
         end_color: [e.r, e.g, e.b, e.a],
-        half_size: hs,
-        params,
-    };
-    let tl = to_ndc(rect.x, rect.y, viewport);
-    let tr = to_ndc(rect.x + rect.width, rect.y, viewport);
-    let bl = to_ndc(rect.x, rect.y + rect.height, viewport);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, viewport);
-    out.extend_from_slice(&[
-        mk(tl, [0.0, 0.0]), mk(tr, [1.0, 0.0]), mk(bl, [0.0, 1.0]),
-        mk(tr, [1.0, 0.0]), mk(br, [1.0, 1.0]), mk(bl, [0.0, 1.0]),
-    ]);
+        half_size: [rect.width * 0.5, rect.height * 0.5],
+        params: [radius, angle_deg.to_radians()],
+    });
 }
 
-/// Emits 6 vertices for a rounded/solid image blit quad.
+/// Emits 1 instanced descriptor for a rounded/solid image blit quad.
 pub(crate) fn encode_image(
     out: &mut Vec<MetalImageVertex>,
     rect: Rect,
@@ -179,21 +161,10 @@ pub(crate) fn encode_image(
     c: ColorRgba,
     viewport: (f32, f32),
 ) {
-    let hs = [rect.width * 0.5, rect.height * 0.5];
-    let mk = |pos, uv| MetalImageVertex {
-        pos,
-        uv,
-        local_uv: uv,
+    out.push(MetalImageVertex {
+        rect_ndc: rect_to_ndc(rect, viewport),
         tint: [c.r, c.g, c.b, c.a],
-        half_size: hs,
+        half_size: [rect.width * 0.5, rect.height * 0.5],
         radius,
-    };
-    let tl = to_ndc(rect.x, rect.y, viewport);
-    let tr = to_ndc(rect.x + rect.width, rect.y, viewport);
-    let bl = to_ndc(rect.x, rect.y + rect.height, viewport);
-    let br = to_ndc(rect.x + rect.width, rect.y + rect.height, viewport);
-    out.extend_from_slice(&[
-        mk(tl, [0.0, 0.0]), mk(tr, [1.0, 0.0]), mk(bl, [0.0, 1.0]),
-        mk(tr, [1.0, 0.0]), mk(br, [1.0, 1.0]), mk(bl, [0.0, 1.0]),
-    ]);
+    });
 }

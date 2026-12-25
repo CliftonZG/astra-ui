@@ -1,13 +1,11 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct ImageVertex {
-    float2 pos [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-    float2 local_uv [[attribute(2)]];
-    float4 tint [[attribute(3)]];
-    float2 half_size [[attribute(4)]];
-    float radius [[attribute(5)]];
+struct ImageInstance {
+    float4 rect_ndc [[attribute(0)]];
+    float4 tint [[attribute(1)]];
+    float2 half_size [[attribute(2)]];
+    float radius [[attribute(3)]];
 };
 
 struct Varying {
@@ -19,14 +17,15 @@ struct Varying {
     float radius;
 };
 
-vertex Varying vs_image(ImageVertex v [[stage_in]]) {
+vertex Varying vs_image(ImageInstance inst [[stage_in]], uint vid [[vertex_id]]) {
+    float2 t = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
     Varying out;
-    out.position = float4(v.pos, 0.0, 1.0);
-    out.uv = v.uv;
-    out.local_uv = v.local_uv;
-    out.tint = v.tint;
-    out.half_size = v.half_size;
-    out.radius = v.radius;
+    out.position = float4(mix(inst.rect_ndc.xy, inst.rect_ndc.zw, t), 0.0, 1.0);
+    out.uv = t;
+    out.local_uv = t;
+    out.tint = inst.tint;
+    out.half_size = inst.half_size;
+    out.radius = inst.radius;
     return out;
 }
 

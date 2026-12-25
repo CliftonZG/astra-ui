@@ -1,13 +1,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct GradVertex {
-    float2 pos [[attribute(0)]];
-    float2 local_uv [[attribute(1)]];
-    float4 start_color [[attribute(2)]];
-    float4 end_color [[attribute(3)]];
-    float2 half_size [[attribute(4)]];
-    float2 params [[attribute(5)]]; // x = radius, y = angle_rad
+struct GradInstance {
+    float4 rect_ndc [[attribute(0)]]; // x0, y0 (top-left), x1, y1 (bottom-right)
+    float4 start_color [[attribute(1)]];
+    float4 end_color [[attribute(2)]];
+    float2 half_size [[attribute(3)]];
+    float2 params [[attribute(4)]]; // x = radius, y = angle_rad
 };
 
 struct Varying {
@@ -19,14 +18,16 @@ struct Varying {
     float2 params;
 };
 
-vertex Varying vs_grad(GradVertex v [[stage_in]]) {
+vertex Varying vs_grad(GradInstance inst [[stage_in]], uint vid [[vertex_id]]) {
+    float2 t = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
+    float2 pos = mix(inst.rect_ndc.xy, inst.rect_ndc.zw, t);
     Varying out;
-    out.position = float4(v.pos, 0.0, 1.0);
-    out.local_uv = v.local_uv;
-    out.start_color = v.start_color;
-    out.end_color = v.end_color;
-    out.half_size = v.half_size;
-    out.params = v.params;
+    out.position = float4(pos, 0.0, 1.0);
+    out.local_uv = t;
+    out.start_color = inst.start_color;
+    out.end_color = inst.end_color;
+    out.half_size = inst.half_size;
+    out.params = inst.params;
     return out;
 }
 

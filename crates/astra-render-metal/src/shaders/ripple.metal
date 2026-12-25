@@ -1,13 +1,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct RippleVertex {
-    float2 pos [[attribute(0)]];
-    float2 local_uv [[attribute(1)]];
-    float4 color [[attribute(2)]];
-    float2 half_size [[attribute(3)]];
-    float2 center_uv [[attribute(4)]];
-    float2 params [[attribute(5)]]; // x = corner_radius, y = ripple_radius
+struct RippleInstance {
+    float4 rect_ndc [[attribute(0)]];
+    float4 color [[attribute(1)]];
+    float2 half_size [[attribute(2)]];
+    float2 center_uv [[attribute(3)]];
+    float2 params [[attribute(4)]]; // x = corner_radius, y = ripple_radius
 };
 
 struct Varying {
@@ -19,14 +18,15 @@ struct Varying {
     float2 params;
 };
 
-vertex Varying vs_ripple(RippleVertex v [[stage_in]]) {
+vertex Varying vs_ripple(RippleInstance inst [[stage_in]], uint vid [[vertex_id]]) {
+    float2 t = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
     Varying out;
-    out.position = float4(v.pos, 0.0, 1.0);
-    out.local_uv = v.local_uv;
-    out.color = v.color;
-    out.half_size = v.half_size;
-    out.center_uv = v.center_uv;
-    out.params = v.params;
+    out.position = float4(mix(inst.rect_ndc.xy, inst.rect_ndc.zw, t), 0.0, 1.0);
+    out.local_uv = t;
+    out.color = inst.color;
+    out.half_size = inst.half_size;
+    out.center_uv = inst.center_uv;
+    out.params = inst.params;
     return out;
 }
 

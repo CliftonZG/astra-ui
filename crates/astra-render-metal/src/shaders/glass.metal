@@ -1,14 +1,13 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct GlassVertexIn {
-    float2 pos [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-    float2 screen_uv [[attribute(2)]];
-    float4 tint [[attribute(3)]];
-    float2 rect_half_size [[attribute(4)]];
-    float4 params0 [[attribute(5)]]; // radius, refraction, dispersion, rim_light
-    float4 params1 [[attribute(6)]]; // thickness, saturation, mode, blur radius in pixels
+struct GlassInstanceIn {
+    float4 rect_ndc [[attribute(0)]];       // x0, y0, x1, y1
+    float4 screen_uv_rect [[attribute(1)]]; // u0, v0, u1, v1
+    float4 tint [[attribute(2)]];
+    float2 rect_half_size [[attribute(3)]];
+    float4 params0 [[attribute(4)]];        // radius, refraction, dispersion, rim_light
+    float4 params1 [[attribute(5)]];        // thickness, saturation, mode, blur radius in pixels
 };
 
 struct GlassVertexOut {
@@ -44,11 +43,12 @@ static inline float hash12(float2 p) {
     return fract(sin(h) * 43758.5453123);
 }
 
-vertex GlassVertexOut vs_glass(GlassVertexIn in [[stage_in]]) {
+vertex GlassVertexOut vs_glass(GlassInstanceIn in [[stage_in]], uint vid [[vertex_id]]) {
+    float2 t = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
     GlassVertexOut out;
-    out.clip_pos = float4(in.pos, 0.0, 1.0);
-    out.uv = in.uv;
-    out.screen_uv = in.screen_uv;
+    out.clip_pos = float4(mix(in.rect_ndc.xy, in.rect_ndc.zw, t), 0.0, 1.0);
+    out.uv = t;
+    out.screen_uv = mix(in.screen_uv_rect.xy, in.screen_uv_rect.zw, t);
     out.tint = in.tint;
     out.rect_half_size = in.rect_half_size;
     out.params0 = in.params0;

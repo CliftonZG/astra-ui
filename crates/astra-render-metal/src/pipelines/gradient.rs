@@ -1,11 +1,11 @@
-//! Direct native Metal rounded linear-gradient pipeline (`shaders/gradient.metal`).
+//! Direct native Metal instanced rounded linear-gradient pipeline (`shaders/gradient.metal`).
 
-/// Interleaved vertex layout matching `shaders/gradient.metal`.
+/// Instanced gradient layout matching `shaders/gradient.metal` (64 bytes/quad vs 384 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalGradientVertex {
-    pub pos: [f32; 2],
-    pub local_uv: [f32; 2],
+    /// `[x0, y0, x1, y1]` in clip-space NDC (top-left to bottom-right).
+    pub rect_ndc: [f32; 4],
     pub start_color: [f32; 4],
     pub end_color: [f32; 4],
     pub half_size: [f32; 2],
@@ -18,12 +18,12 @@ pub mod native {
     use super::MetalGradientVertex;
     use metal::{
         Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
-        RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
+        MTLVertexStepFunction, RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
     };
 
     const GRAD_MSL: &str = include_str!("../shaders/gradient.metal");
 
-    /// Compiled native Metal SDF rounded linear-gradient pipeline.
+    /// Compiled native Metal instanced SDF rounded linear-gradient pipeline.
     pub struct GradientPipeline {
         pub state: RenderPipelineState,
     }
@@ -42,23 +42,24 @@ pub mod native {
             let vdesc = VertexDescriptor::new();
             let attrs = vdesc.attributes();
             let set_attr = |idx: u64, fmt: MTLVertexFormat, offset: u64| {
-                let a = attrs.object_at(idx).expect("gradient vertex attr slot");
+                let a = attrs.object_at(idx).expect("gradient instance attr slot");
                 a.set_format(fmt);
                 a.set_offset(offset);
                 a.set_buffer_index(0);
             };
-            set_attr(0, MTLVertexFormat::Float2, 0);
-            set_attr(1, MTLVertexFormat::Float2, 8);
-            set_attr(2, MTLVertexFormat::Float4, 16);
-            set_attr(3, MTLVertexFormat::Float4, 32);
-            set_attr(4, MTLVertexFormat::Float2, 48);
-            set_attr(5, MTLVertexFormat::Float2, 56);
+            set_attr(0, MTLVertexFormat::Float4, 0);
+            set_attr(1, MTLVertexFormat::Float4, 16);
+            set_attr(2, MTLVertexFormat::Float4, 32);
+            set_attr(3, MTLVertexFormat::Float2, 48);
+            set_attr(4, MTLVertexFormat::Float2, 56);
 
             let layout = vdesc
                 .layouts()
                 .object_at(0)
-                .expect("gradient vertex layout 0");
+                .expect("gradient instance layout 0");
             layout.set_stride(std::mem::size_of::<MetalGradientVertex>() as u64);
+            layout.set_step_function(MTLVertexStepFunction::PerInstance);
+            layout.set_step_rate(1);
 
             let desc = RenderPipelineDescriptor::new();
             desc.set_label("astra-metal-gradient-pipeline");
@@ -92,6 +93,7 @@ pub mod native {
 
         #[test]
         fn msl_gradient_pipeline_compiles_on_native_metal() {
+            assert_eq!(std::mem::size_of::<MetalGradientVertex>(), 64);
             let device = Device::system_default().expect("Metal device");
             let pipeline = GradientPipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL gradient pipeline");

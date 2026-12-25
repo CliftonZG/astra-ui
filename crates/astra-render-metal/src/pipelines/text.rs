@@ -1,13 +1,13 @@
-//! Direct native Metal glyph-atlas text pipeline (`shaders/text.metal`).
+//! Direct native Metal instanced glyph-atlas text pipeline (`shaders/text.metal`).
 
-/// Interleaved vertex layout matching `shaders/text.metal`.
+/// Instanced glyph layout matching `shaders/text.metal` (48 bytes/glyph vs 192 bytes previously).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalTextVertex {
-    /// Clip-space NDC position (`-1..=1`).
-    pub pos: [f32; 2],
-    /// Normalized glyph atlas UV (`0..=1`).
-    pub uv: [f32; 2],
+    /// `[x0, y0, x1, y1]` in clip-space NDC (top-left to bottom-right).
+    pub rect_ndc: [f32; 4],
+    /// `[u0, v0, u1, v1]` normalized glyph atlas UV rect (`0..=1`).
+    pub uv_rect: [f32; 4],
     /// Linear RGBA tint color.
     pub color: [f32; 4],
 }
@@ -16,15 +16,15 @@ pub struct MetalTextVertex {
 pub mod native {
     use super::MetalTextVertex;
     use metal::{
-        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
-        MTLSamplerAddressMode, MTLSamplerMinMagFilter, MTLTextureUsage, MTLVertexFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLSamplerAddressMode,
+        MTLSamplerMinMagFilter, MTLTextureUsage, MTLVertexFormat, MTLVertexStepFunction,
         RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerState, Texture,
         TextureDescriptor, VertexDescriptor,
     };
 
     const TEXT_MSL: &str = include_str!("../shaders/text.metal");
 
-    /// Compiled native Metal glyph-atlas text pipeline with linear sampler.
+    /// Compiled native Metal instanced glyph-atlas text pipeline with linear sampler.
     pub struct TextPipeline {
         pub state: RenderPipelineState,
         pub sampler: SamplerState,
@@ -44,17 +44,19 @@ pub mod native {
             let vdesc = VertexDescriptor::new();
             let attrs = vdesc.attributes();
             let set_attr = |idx: u64, fmt: MTLVertexFormat, offset: u64| {
-                let a = attrs.object_at(idx).expect("text vertex attr slot");
+                let a = attrs.object_at(idx).expect("text instance attr slot");
                 a.set_format(fmt);
                 a.set_offset(offset);
                 a.set_buffer_index(0);
             };
-            set_attr(0, MTLVertexFormat::Float2, 0);
-            set_attr(1, MTLVertexFormat::Float2, 8);
-            set_attr(2, MTLVertexFormat::Float4, 16);
+            set_attr(0, MTLVertexFormat::Float4, 0);
+            set_attr(1, MTLVertexFormat::Float4, 16);
+            set_attr(2, MTLVertexFormat::Float4, 32);
 
-            let layout = vdesc.layouts().object_at(0).expect("text vertex layout 0");
+            let layout = vdesc.layouts().object_at(0).expect("text instance layout 0");
             layout.set_stride(std::mem::size_of::<MetalTextVertex>() as u64);
+            layout.set_step_function(MTLVertexStepFunction::PerInstance);
+            layout.set_step_rate(1);
 
             let desc = RenderPipelineDescriptor::new();
             desc.set_label("astra-metal-text-pipeline");
@@ -107,6 +109,7 @@ pub mod native {
 
         #[test]
         fn msl_text_pipeline_and_atlas_compile_on_native_metal() {
+            assert_eq!(std::mem::size_of::<MetalTextVertex>(), 48);
             let device = Device::system_default().expect("Metal device");
             let pipeline = TextPipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL text pipeline");

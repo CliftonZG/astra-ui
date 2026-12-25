@@ -1,12 +1,11 @@
-//! Direct native Metal SDF rounded-image pipeline (`shaders/rounded_image.metal`).
+//! Direct native Metal instanced SDF rounded-image pipeline (`shaders/rounded_image.metal`).
 
-/// Interleaved vertex layout matching `shaders/rounded_image.metal`.
+/// Instanced rounded-image layout matching `shaders/rounded_image.metal` (44 bytes vs 312 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalImageVertex {
-    pub pos: [f32; 2],
-    pub uv: [f32; 2],
-    pub local_uv: [f32; 2],
+    /// `[x0, y0, x1, y1]` in clip-space NDC (top-left to bottom-right).
+    pub rect_ndc: [f32; 4],
     pub tint: [f32; 4],
     pub half_size: [f32; 2],
     pub radius: f32,
@@ -16,14 +15,14 @@ pub struct MetalImageVertex {
 pub mod native {
     use super::MetalImageVertex;
     use metal::{
-        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
-        MTLSamplerAddressMode, MTLSamplerMinMagFilter, MTLVertexFormat, RenderPipelineDescriptor,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLSamplerAddressMode,
+        MTLSamplerMinMagFilter, MTLVertexFormat, MTLVertexStepFunction, RenderPipelineDescriptor,
         RenderPipelineState, SamplerDescriptor, SamplerState, VertexDescriptor,
     };
 
     const IMG_MSL: &str = include_str!("../shaders/rounded_image.metal");
 
-    /// Compiled native Metal SDF rounded-image pipeline state with linear clamping sampler.
+    /// Compiled native Metal instanced SDF rounded-image pipeline state with linear clamping sampler.
     pub struct ImagePipeline {
         pub state: RenderPipelineState,
         pub sampler: SamplerState,
@@ -43,20 +42,20 @@ pub mod native {
             let vdesc = VertexDescriptor::new();
             let attrs = vdesc.attributes();
             let set_attr = |idx: u64, fmt: MTLVertexFormat, offset: u64| {
-                let a = attrs.object_at(idx).expect("image vertex attr slot");
+                let a = attrs.object_at(idx).expect("image instance attr slot");
                 a.set_format(fmt);
                 a.set_offset(offset);
                 a.set_buffer_index(0);
             };
-            set_attr(0, MTLVertexFormat::Float2, 0);
-            set_attr(1, MTLVertexFormat::Float2, 8);
-            set_attr(2, MTLVertexFormat::Float2, 16);
-            set_attr(3, MTLVertexFormat::Float4, 24);
-            set_attr(4, MTLVertexFormat::Float2, 40);
-            set_attr(5, MTLVertexFormat::Float, 48);
+            set_attr(0, MTLVertexFormat::Float4, 0);
+            set_attr(1, MTLVertexFormat::Float4, 16);
+            set_attr(2, MTLVertexFormat::Float2, 32);
+            set_attr(3, MTLVertexFormat::Float, 40);
 
-            let layout = vdesc.layouts().object_at(0).expect("image vertex layout 0");
+            let layout = vdesc.layouts().object_at(0).expect("image instance layout 0");
             layout.set_stride(std::mem::size_of::<MetalImageVertex>() as u64);
+            layout.set_step_function(MTLVertexStepFunction::PerInstance);
+            layout.set_step_rate(1);
 
             let desc = RenderPipelineDescriptor::new();
             desc.set_label("astra-metal-image-pipeline");
@@ -98,6 +97,7 @@ pub mod native {
 
         #[test]
         fn msl_image_pipeline_compiles_on_native_metal() {
+            assert_eq!(std::mem::size_of::<MetalImageVertex>(), 44);
             let device = Device::system_default().expect("Metal device");
             let pipeline = ImagePipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL image pipeline");
