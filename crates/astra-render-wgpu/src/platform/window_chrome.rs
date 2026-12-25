@@ -72,6 +72,126 @@ pub fn apply_cursor_style(window: &Window, cursor: impl Into<CursorIcon>) {
     window.set_cursor(cursor.into());
 }
 
+static FULLSCREEN_TRANSITIONING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Returns `true` while macOS is executing a native Fullscreen Space transition.
+///
+/// Calling `CAMetalLayer::nextDrawable` (`wgpu::Surface::get_current_texture`) during
+/// this window stalls the AppKit main thread for Metal's 1.0-second timeout.
+#[must_use]
+pub fn is_in_fullscreen_transition() -> bool {
+    FULLSCREEN_TRANSITIONING.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Subscribes to macOS `NSWindow` fullscreen transition notifications on the local
+/// `CFNotificationCenter` so render loops can skip `get_current_texture()` while
+/// WindowServer holds the compositor drawable pool, then wakes via `on_finish`.
+pub fn install_fullscreen_transition_observer(on_finish: impl Fn() + Send + Sync + 'static) {
+    install_fullscreen_observer_inner(Box::new(on_finish));
+}
+
+#[cfg(target_os = "macos")]
+fn install_fullscreen_observer_inner(on_finish: Box<dyn Fn() + Send + Sync + 'static>) {
+    use std::ffi::{c_char, c_void};
+    use std::sync::atomic::Ordering;
+    use std::sync::OnceLock;
+
+    static CALLBACK: OnceLock<Box<dyn Fn() + Send + Sync + 'static>> = OnceLock::new();
+    let _ = CALLBACK.set(on_finish);
+
+    type Id = *mut c_void;
+    type Sel = *mut c_void;
+    type Cls = *mut c_void;
+    type Imp = extern "C" fn(Id, Sel, Id);
+
+    #[link(name = "objc", kind = "dylib")]
+    #[link(name = "Foundation", kind = "framework")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Cls;
+        fn objc_allocateClassPair(superclass: Cls, name: *const c_char, extra_bytes: usize) -> Cls;
+        fn objc_registerClassPair(cls: Cls);
+        fn class_addMethod(cls: Cls, sel: Sel, imp: Imp, types: *const c_char) -> bool;
+        fn sel_registerName(name: *const c_char) -> Sel;
+        fn objc_msgSend();
+    }
+
+    extern "C" fn on_begin(_this: Id, _cmd: Sel, _notif: Id) {
+        FULLSCREEN_TRANSITIONING.store(true, Ordering::Release);
+    }
+
+    extern "C" fn on_end(_this: Id, _cmd: Sel, _notif: Id) {
+        FULLSCREEN_TRANSITIONING.store(false, Ordering::Release);
+        if let Some(cb) = CALLBACK.get() {
+            cb();
+        }
+    }
+
+    // `NSWindow*FullScreenNotification` is posted on Cocoa's `[NSNotificationCenter defaultCenter]`
+    // (NOT CoreFoundation's `CFNotificationCenterGetLocalCenter()`).
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| unsafe {
+        let msg_id_0: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+        let msg_str: extern "C" fn(Id, Sel, *const c_char) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_add_obs: extern "C" fn(Id, Sel, Id, Sel, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+
+        let ns_object = objc_getClass(c"NSObject".as_ptr());
+        let ns_center_cls = objc_getClass(c"NSNotificationCenter".as_ptr());
+        let ns_string_cls = objc_getClass(c"NSString".as_ptr());
+        if ns_object.is_null() || ns_center_cls.is_null() || ns_string_cls.is_null() {
+            return;
+        }
+
+        let obs_cls_name = c"AstraFullscreenObserver";
+        let mut obs_cls = objc_getClass(obs_cls_name.as_ptr());
+        let sel_begin = sel_registerName(c"astraOnWillFS:".as_ptr());
+        let sel_end = sel_registerName(c"astraOnDidFS:".as_ptr());
+        if obs_cls.is_null() {
+            obs_cls = objc_allocateClassPair(ns_object, obs_cls_name.as_ptr(), 0);
+            if obs_cls.is_null() {
+                return;
+            }
+            let _ = class_addMethod(obs_cls, sel_begin, on_begin, c"v@:@".as_ptr());
+            let _ = class_addMethod(obs_cls, sel_end, on_end, c"v@:@".as_ptr());
+            objc_registerClassPair(obs_cls);
+        }
+
+        let obs = msg_id_0(msg_id_0(obs_cls, sel_registerName(c"alloc".as_ptr())), sel_registerName(c"init".as_ptr()));
+        let center = msg_id_0(ns_center_cls, sel_registerName(c"defaultCenter".as_ptr()));
+        let sel_str = sel_registerName(c"stringWithUTF8String:".as_ptr());
+        let sel_add = sel_registerName(c"addObserver:selector:name:object:".as_ptr());
+        if obs.is_null() || center.is_null() {
+            return;
+        }
+
+        for name in [
+            c"NSWindowWillEnterFullScreenNotification",
+            c"NSWindowWillExitFullScreenNotification",
+        ] {
+            let ns_name = msg_str(ns_string_cls, sel_str, name.as_ptr());
+            if !ns_name.is_null() {
+                msg_add_obs(center, sel_add, obs, sel_begin, ns_name, std::ptr::null_mut());
+            }
+        }
+        for name in [
+            c"NSWindowDidEnterFullScreenNotification",
+            c"NSWindowDidExitFullScreenNotification",
+            c"NSWindowDidFailToEnterFullScreenNotification",
+            c"NSWindowDidFailToExitFullScreenNotification",
+        ] {
+            let ns_name = msg_str(ns_string_cls, sel_str, name.as_ptr());
+            if !ns_name.is_null() {
+                msg_add_obs(center, sel_add, obs, sel_end, ns_name, std::ptr::null_mut());
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn install_fullscreen_observer_inner(_on_finish: Box<dyn Fn() + Send + Sync + 'static>) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

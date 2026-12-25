@@ -372,8 +372,8 @@ fn push_shaped_glyphs(
         let rect = Rect::new(
             origin.0 + g.x,
             origin.1 + g.y,
-            r.width as f32 / dpi,
-            r.height as f32 / dpi,
+            r.width as f32 * g.scale / dpi,
+            r.height as f32 * g.scale / dpi,
         );
         push_metal_glyph_quad(out, rect, (r.u0, r.v0, r.u1, r.v1), viewport, color);
     }

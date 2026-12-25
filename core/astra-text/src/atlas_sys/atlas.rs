@@ -26,6 +26,30 @@ pub struct AtlasRegion {
     pub top: i32,
 }
 
+/// Bounding rectangle of texels modified since the last [`GlyphAtlas::clear_dirty`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtlasDirtyRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl AtlasDirtyRect {
+    fn union(self, other: Self) -> Self {
+        let x0 = self.x.min(other.x);
+        let y0 = self.y.min(other.y);
+        let x1 = (self.x + self.width).max(other.x + other.width);
+        let y1 = (self.y + self.height).max(other.y + other.height);
+        Self {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        }
+    }
+}
+
 /// Single-channel (`R8`) shelf-packed texture atlas storing anti-aliased glyph coverage masks.
 pub struct GlyphAtlas {
     width: u32,
@@ -35,7 +59,7 @@ pub struct GlyphAtlas {
     cursor_x: u32,
     cursor_y: u32,
     shelf_h: u32,
-    dirty: bool,
+    dirty_rect: Option<AtlasDirtyRect>,
 }
 
 impl Default for GlyphAtlas {
@@ -58,7 +82,12 @@ impl GlyphAtlas {
             cursor_x: 1,
             cursor_y: 1,
             shelf_h: 0,
-            dirty: true,
+            dirty_rect: Some(AtlasDirtyRect {
+                x: 0,
+                y: 0,
+                width: w,
+                height: h,
+            }),
         }
     }
 
@@ -81,12 +110,18 @@ impl GlyphAtlas {
     /// Returns `true` when new glyphs were packed since the last [`Self::clear_dirty`].
     #[must_use]
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.dirty_rect.is_some()
+    }
+
+    /// Returns the dirty bounding rectangle that needs GPU upload, if any.
+    #[must_use]
+    pub fn dirty_rect(&self) -> Option<AtlasDirtyRect> {
+        self.dirty_rect
     }
 
     /// Clears the dirty flag after uploading the atlas to the GPU.
     pub fn clear_dirty(&mut self) {
-        self.dirty = false;
+        self.dirty_rect = None;
     }
 
     /// Resets the atlas shelf cursor, clears all packed regions and pixels, and marks it dirty.
@@ -96,7 +131,12 @@ impl GlyphAtlas {
         self.cursor_x = 1;
         self.cursor_y = 1;
         self.shelf_h = 0;
-        self.dirty = true;
+        self.dirty_rect = Some(AtlasDirtyRect {
+            x: 0,
+            y: 0,
+            width: self.width,
+            height: self.height,
+        });
     }
 
     /// Returns the number of distinct cached glyphs currently packed in the atlas.
@@ -163,7 +203,16 @@ impl GlyphAtlas {
 
         self.cursor_x += gw + pad;
         self.shelf_h = self.shelf_h.max(gh);
-        self.dirty = true;
+        let inserted = AtlasDirtyRect {
+            x: ox,
+            y: oy,
+            width: gw,
+            height: gh,
+        };
+        self.dirty_rect = Some(match self.dirty_rect {
+            Some(prev) => prev.union(inserted),
+            None => inserted,
+        });
 
         let region = AtlasRegion {
             u0: ox as f32 / self.width as f32,
@@ -177,5 +226,79 @@ impl GlyphAtlas {
         };
         self.regions.insert(key, region);
         Some(region)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirty_rect_tracks_minimal_union_and_resets_on_clear() {
+        let mut atlas = GlyphAtlas::new(128, 128);
+        assert_eq!(
+            atlas.dirty_rect(),
+            Some(AtlasDirtyRect {
+                x: 0,
+                y: 0,
+                width: 128,
+                height: 128
+            })
+        );
+        atlas.clear_dirty();
+        assert_eq!(atlas.dirty_rect(), None);
+        assert!(!atlas.is_dirty());
+
+        let k1 = GlyphKey {
+            font_slot: 0,
+            glyph_id: 1,
+            size_tenths: 140,
+        };
+        let _ = atlas.insert(k1, 6, 8, 0, 8, &[255; 48]);
+        assert_eq!(
+            atlas.dirty_rect(),
+            Some(AtlasDirtyRect {
+                x: 1,
+                y: 1,
+                width: 6,
+                height: 8
+            })
+        );
+
+        let k2 = GlyphKey {
+            font_slot: 0,
+            glyph_id: 2,
+            size_tenths: 140,
+        };
+        let _ = atlas.insert(k2, 4, 10, 0, 10, &[255; 40]);
+        assert_eq!(
+            atlas.dirty_rect(),
+            Some(AtlasDirtyRect {
+                x: 1,
+                y: 1,
+                width: 11,
+                height: 10
+            })
+        );
+
+        atlas.clear_dirty();
+        let k_empty = GlyphKey {
+            font_slot: 0,
+            glyph_id: 3,
+            size_tenths: 140,
+        };
+        let _ = atlas.insert(k_empty, 0, 0, 0, 0, &[]);
+        assert_eq!(atlas.dirty_rect(), None);
+
+        atlas.clear();
+        assert_eq!(
+            atlas.dirty_rect(),
+            Some(AtlasDirtyRect {
+                x: 0,
+                y: 0,
+                width: 128,
+                height: 128
+            })
+        );
     }
 }

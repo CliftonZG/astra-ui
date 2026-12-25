@@ -28,7 +28,7 @@ pub use shaping::{markdown, metrics, paragraph, shaper, styled_text};
 pub use metrics::{FontMetrics, MonoCellMetrics, ShapeFeatures, ShapedCluster};
 pub use styled_text::{SpanStyle, StyledSpan, StyledText};
 
-pub use atlas::{AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
+pub use atlas::{AtlasDirtyRect, AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
 pub use bidi::{
     has_rtl, is_rtl_char, reorder_visual_runs, resolve_base_direction, split_bidi_runs, BidiRun,
     TextDirection,
@@ -276,7 +276,6 @@ mod tests {
         }
         assert_eq!(engine.atlas_epoch(), 0);
         let sample = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        let mut recycled = false;
         let mut size_px = 18.0_f32;
         while size_px <= 54.0 {
             let shaped = engine.shape_line(sample, FontStyle::Sans, size_px, 2.0);
@@ -293,15 +292,18 @@ mod tests {
                     g.region.u1 > g.region.u0 && g.region.v1 > g.region.v0,
                     "invalid UV region at size_px={size_px}"
                 );
-            }
-            if engine.atlas_epoch() > 0 {
-                recycled = true;
+                assert!(
+                    g.scale.is_finite() && g.scale > 0.0,
+                    "invalid glyph scale at size_px={size_px}: {}",
+                    g.scale
+                );
             }
             size_px += 0.5;
         }
-        assert!(
-            recycled,
-            "expected atlas recycling to increment atlas_epoch during continuous zoom"
+        assert_eq!(
+            engine.atlas_epoch(),
+            0,
+            "logarithmic glyph bucketing should prevent atlas thrashing during 18..54px zoom"
         );
         assert!(engine.atlas().is_dirty());
         assert!(engine.atlas().glyph_count() > 0);

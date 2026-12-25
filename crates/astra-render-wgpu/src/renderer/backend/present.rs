@@ -2,25 +2,87 @@
 
 use super::WgpuBackend;
 use crate::glass::GlassPassTargets;
+use crate::gpu_cache::LayerSurfaceCache;
 use crate::tessellator::{DrawBatch, Vertex};
 use astra_render::Rect;
 
 type ClipRange = (Option<Rect>, u32, u32);
 
+/// Reusable per-layer flatten scratch buffers so steady-state frames avoid heap allocations.
+#[derive(Default)]
+pub(super) struct BatchScratch {
+    pub(super) verts: Vec<Vertex>,
+    pub(super) ranges: Vec<ClipRange>,
+}
+
+impl BatchScratch {
+    fn flatten(&mut self, batches: &[DrawBatch]) {
+        self.verts.clear();
+        self.ranges.clear();
+        for batch in batches {
+            let start = self.verts.len() as u32;
+            let count = batch.vertices.len() as u32;
+            self.verts.extend_from_slice(&batch.vertices);
+            self.ranges.push((batch.clip, start, count));
+        }
+    }
+}
+
 impl WgpuBackend {
+    fn sync_surface_if_dirty(&mut self) {
+        if !self.surface_dirty {
+            return;
+        }
+        self.surface_dirty = false;
+        let (width, height) = (self.config.width, self.config.height);
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.surface.configure(&self.gpu.device, &self.config);
+        // Grow-only offscreen layer textures rounded up to 256px steps avoid reallocating
+        // tens of MB of Metal/Vulkan VRAM on every intermediate maximize/unmaximize frame.
+        if width > self.layers.width || height > self.layers.height {
+            let next_w = width.max(self.layers.width).div_ceil(256) * 256;
+            let next_h = height.max(self.layers.height).div_ceil(256) * 256;
+            self.layers = LayerSurfaceCache::new(
+                &self.gpu.device,
+                &self.layer_bgl,
+                &self.layer_sampler,
+                next_w,
+                next_h,
+                self.config.format,
+            );
+            self.glass
+                .resize(&self.gpu.device, self.config.format, next_w, next_h);
+        }
+        let u_max = (width as f32 / self.layers.width.max(1) as f32).clamp(0.0, 1.0);
+        let v_max = (height as f32 / self.layers.height.max(1) as f32).clamp(0.0, 1.0);
+        let verts = super::init::fullscreen_blit_vertices(u_max, v_max);
+        self.gpu
+            .queue
+            .write_buffer(&self.blit_vbuf, 0, bytemuck::cast_slice(&verts));
+    }
+
     /// Full frame path: rebuilds `backdrop_tex`, copies to `composed_tex`, renders overlay, presents.
     pub fn present_full_backdrop(&mut self) {
+        if crate::window_chrome::is_in_fullscreen_transition() {
+            return;
+        }
+        self.sync_surface_if_dirty();
         self.upload_atlas_if_dirty();
-        let (bd_verts, bd_ranges) = flatten_batches(&self.backdrop_batches);
-        let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
-        let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
+        self.bd_scratch.flatten(&self.backdrop_batches);
+        self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
+        self.ov_scratch.flatten(&self.overlay_batches);
         self.backdrop_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &bd_verts);
+            .upload(&self.gpu.device, &self.gpu.queue, &self.bd_scratch.verts);
         self.overlay_pre_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
         self.overlay_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
-        self.last_quad_count = (bd_verts.len() + pre_verts.len() + ov_verts.len()) / 6;
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
+        self.last_quad_count = (self.bd_scratch.verts.len()
+            + self.ov_pre_scratch.verts.len()
+            + self.ov_scratch.verts.len())
+            / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
@@ -56,7 +118,7 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_ranges(&mut pass, self.backdrop_vbuf.buffer(), &bd_ranges);
+            self.draw_ranges(&mut pass, self.backdrop_vbuf.buffer(), &self.bd_scratch.ranges);
         }
 
         // 2. Copy retained backdrop -> composed layer & mark cached glass blur pyramid dirty.
@@ -65,14 +127,14 @@ impl WgpuBackend {
             self.layers.backdrop_tex.as_image_copy(),
             self.layers.composed_tex.as_image_copy(),
             wgpu::Extent3d {
-                width: self.layers.width,
-                height: self.layers.height,
+                width: self.config.width.min(self.layers.width),
+                height: self.config.height.min(self.layers.height),
                 depth_or_array_layers: 1,
             },
         );
 
         // 3. Draw pre-glass overlay UI (e.g., soft shadows underneath glass cards).
-        if !pre_verts.is_empty() {
+        if !self.ov_pre_scratch.verts.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-overlay-pre-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -87,7 +149,7 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_ranges(&mut pass, self.overlay_pre_vbuf.buffer(), &pre_ranges);
+            self.draw_ranges(&mut pass, self.overlay_pre_vbuf.buffer(), &self.ov_pre_scratch.ranges);
         }
 
         // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
@@ -114,7 +176,7 @@ impl WgpuBackend {
         }
 
         // 5. Draw overlay UI text/controls and images on top of composed layer.
-        if !ov_verts.is_empty() {
+        if !self.ov_scratch.verts.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-overlay-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -129,7 +191,7 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &ov_ranges);
+            self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &self.ov_scratch.ranges);
         }
         if !self.overlay_image_batches.is_empty() {
             let draws = self.image_pipeline.upload_batches(
@@ -182,7 +244,7 @@ impl WgpuBackend {
         self.frames_presented += 1;
         self.stats.last_path = "full_backdrop";
         self.stats.full_backdrop_renders += 1;
-        self.stats.overlay_vertices = ov_verts.len();
+        self.stats.overlay_vertices = self.ov_scratch.verts.len();
         self.stats.damage_pixels = total_px;
         self.stats.total_pixels = total_px;
     }
@@ -195,18 +257,20 @@ impl WgpuBackend {
             .iter()
             .filter_map(|r| self.clamp_scissor(*r))
             .collect();
-        if physical_rects.is_empty() {
+        if physical_rects.is_empty() || crate::window_chrome::is_in_fullscreen_transition() {
             return;
         }
 
+        self.sync_surface_if_dirty();
         self.upload_atlas_if_dirty();
-        let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
-        let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
+        self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
+        self.ov_scratch.flatten(&self.overlay_batches);
         self.overlay_pre_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
         self.overlay_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
-        self.last_quad_count = (pre_verts.len() + ov_verts.len()) / 6;
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
+        self.last_quad_count =
+            (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
@@ -245,7 +309,7 @@ impl WgpuBackend {
         }
 
         // 2a. Draw pre-glass overlay UI (shadows underneath glass), strictly scissored.
-        if !pre_verts.is_empty() {
+        if !self.ov_pre_scratch.verts.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-partial-overlay-pre-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -263,7 +327,7 @@ impl WgpuBackend {
             self.draw_damaged_ranges(
                 &mut pass,
                 self.overlay_pre_vbuf.buffer(),
-                &pre_ranges,
+                &self.ov_pre_scratch.ranges,
                 damage_rects,
             );
         }
@@ -295,7 +359,7 @@ impl WgpuBackend {
         }
 
         // 3. Redraw only overlay vertices, scissored strictly to (damage_rect ∩ batch_clip).
-        if !ov_verts.is_empty() {
+        if !self.ov_scratch.verts.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-partial-overlay-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -313,7 +377,7 @@ impl WgpuBackend {
             self.draw_damaged_ranges(
                 &mut pass,
                 self.overlay_vbuf.buffer(),
-                &ov_ranges,
+                &self.ov_scratch.ranges,
                 damage_rects,
             );
         }
@@ -329,7 +393,7 @@ impl WgpuBackend {
         self.frames_presented += 1;
         self.stats.last_path = "overlay_partial";
         self.stats.backdrop_cache_hits += 1;
-        self.stats.overlay_vertices = ov_verts.len();
+        self.stats.overlay_vertices = self.ov_scratch.verts.len();
         self.stats.damage_pixels = damage_px;
         self.stats.total_pixels = total_px;
     }
@@ -341,6 +405,14 @@ impl WgpuBackend {
         ranges: &[ClipRange],
         damage_rects: &[Rect],
     ) {
+        pass.set_viewport(
+            0.0,
+            0.0,
+            self.config.width.min(self.layers.width) as f32,
+            self.config.height.min(self.layers.height) as f32,
+            0.0,
+            1.0,
+        );
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.atlas_bind_group, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
@@ -373,6 +445,14 @@ impl WgpuBackend {
         if ranges.is_empty() {
             return;
         }
+        pass.set_viewport(
+            0.0,
+            0.0,
+            self.config.width.min(self.layers.width) as f32,
+            self.config.height.min(self.layers.height) as f32,
+            0.0,
+            1.0,
+        );
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.atlas_bind_group, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
@@ -419,26 +499,33 @@ impl WgpuBackend {
     }
 
     fn upload_atlas_if_dirty(&mut self) {
-        if !self.text_engine.atlas().is_dirty() {
+        let Some(rect) = self.text_engine.atlas().dirty_rect() else {
             return;
-        }
+        };
         let atlas = self.text_engine.atlas();
+        let w = atlas.width();
+        let start = (rect.y as usize) * (w as usize) + (rect.x as usize);
+        let slice = &atlas.pixels()[start..];
         self.gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.atlas_texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
+                origin: wgpu::Origin3d {
+                    x: rect.x,
+                    y: rect.y,
+                    z: 0,
+                },
                 aspect: wgpu::TextureAspect::All,
             },
-            atlas.pixels(),
+            slice,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(atlas.width()),
-                rows_per_image: Some(atlas.height()),
+                bytes_per_row: Some(w),
+                rows_per_image: Some(rect.height),
             },
             wgpu::Extent3d {
-                width: atlas.width(),
-                height: atlas.height(),
+                width: rect.width,
+                height: rect.height,
                 depth_or_array_layers: 1,
             },
         );
@@ -462,16 +549,4 @@ impl WgpuBackend {
             Some((x0, y0, w, h))
         }
     }
-}
-
-fn flatten_batches(batches: &[DrawBatch]) -> (Vec<Vertex>, Vec<ClipRange>) {
-    let mut verts = Vec::new();
-    let mut ranges = Vec::with_capacity(batches.len());
-    for batch in batches {
-        let start = verts.len() as u32;
-        let count = batch.vertices.len() as u32;
-        verts.extend_from_slice(&batch.vertices);
-        ranges.push((batch.clip, start, count));
-    }
-    (verts, ranges)
 }

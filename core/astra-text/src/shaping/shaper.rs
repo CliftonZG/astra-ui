@@ -4,6 +4,7 @@ use crate::atlas::{AtlasRegion, GlyphAtlas, GlyphKey};
 use crate::cache::ShapeCache;
 use crate::font_loader::{self, LoadedFont, PRIMARY_FONT_COUNT};
 use crate::metrics::{fallback_heuristic_line, push_cluster, ShapedCluster};
+use crate::shaping::mono_lut::{is_printable_ascii, AsciiMonoLut};
 use rustybuzz::{Face as HbFace, Feature, UnicodeBuffer, Variation};
 use std::sync::Arc;
 use swash::scale::{Render, ScaleContext, Source as SwashSource};
@@ -82,6 +83,10 @@ pub struct PositionedGlyph {
     pub region: AtlasRegion,
     pub x: f32,
     pub y: f32,
+    /// Scale factor applied to the cached atlas bitmap (`raster_px / baked_px`) for smooth zoom.
+    pub scale: f32,
+    /// UTF-8 byte offset of this glyph's cluster in the source line.
+    pub byte_index: usize,
 }
 
 /// Result of shaping a single line of text.
@@ -97,6 +102,7 @@ pub struct ShapedLine {
 pub struct TextEngine {
     fonts: [Option<LoadedFont>; PRIMARY_FONT_COUNT],
     fallbacks: Vec<(u8, LoadedFont)>,
+    mono_luts: [Option<AsciiMonoLut>; PRIMARY_FONT_COUNT],
     scale_ctx: ScaleContext,
     pub(crate) atlas: GlyphAtlas,
     atlas_epoch: u64,
@@ -117,6 +123,7 @@ impl TextEngine {
         Self {
             fonts,
             fallbacks,
+            mono_luts: std::array::from_fn(|_| None),
             scale_ctx: ScaleContext::new(),
             atlas: GlyphAtlas::default(),
             atlas_epoch: 0,
@@ -211,6 +218,7 @@ impl TextEngine {
     }
 
     fn invalidate_font_caches(&mut self) {
+        self.mono_luts = std::array::from_fn(|_| None);
         self.cache.clear_lines();
         self.atlas.clear();
         self.atlas_epoch = self.atlas_epoch.wrapping_add(1);
@@ -288,6 +296,24 @@ impl TextEngine {
             return fallback_heuristic_line(text, font_size_px, line_height);
         };
 
+        // Fast path: printable ASCII monospace lines skip `rustybuzz` shaping & `HbFace` parsing.
+        if features.is_empty()
+            && matches!(style, FontStyle::Mono | FontStyle::MonoBold | FontStyle::MonoItalic)
+            && (primary_slot as usize) < PRIMARY_FONT_COUNT
+            && is_printable_ascii(text)
+        {
+            if let Some(fast) = self.shape_ascii_mono_fast(
+                text,
+                primary_slot,
+                &primary_data,
+                primary_index,
+                font_size_px,
+                dpi,
+            ) {
+                return fast;
+            }
+        }
+
         let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
             return ShapedLine { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, line_height };
         };
@@ -296,7 +322,9 @@ impl TextEngine {
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
         let raster_px = (font_size_px * dpi).max(6.0);
-        let size_tenths = quantize_size_tenths(raster_px);
+        let baked_px = quantize_baked_px(raster_px);
+        let glyph_scale = raster_px / baked_px;
+        let size_tenths = (baked_px * 10.0).round() as u16;
         // The baseline and line box come from the font's vertical metrics, not fixed ratios, so a
         // font whose ascent/descent differ from the system sans (Mona Sans, Oswald) centers on its
         // real cap height instead of sitting high or low in a button or row.
@@ -345,10 +373,12 @@ impl TextEngine {
                         FallbackShapeParams {
                             skip_slot: primary_slot,
                             font_size_px,
-                            raster_px,
+                            raster_px: baked_px,
+                            glyph_scale,
                             dpi,
                             size_tenths,
                             baseline_logical,
+                            cluster_start,
                         },
                         &mut cursor_x,
                         &mut glyphs,
@@ -362,16 +392,21 @@ impl TextEngine {
 
             let gid = info.glyph_id as u16;
             if let Some(region) =
-                self.rasterize_glyph(primary_slot, primary_swash, gid, raster_px, size_tenths)
+                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, size_tenths)
             {
-                let gx = cursor_x + pos.x_offset as f32 * px_scale + region.left as f32 / dpi;
-                let gy =
-                    baseline_logical - pos.y_offset as f32 * px_scale - region.top as f32 / dpi;
+                let gx = cursor_x
+                    + pos.x_offset as f32 * px_scale
+                    + (region.left as f32 * glyph_scale) / dpi;
+                let gy = baseline_logical
+                    - pos.y_offset as f32 * px_scale
+                    - (region.top as f32 * glyph_scale) / dpi;
                 if region.width > 0 && region.height > 0 {
                     glyphs.push(PositionedGlyph {
                         region,
                         x: gx,
                         y: gy,
+                        scale: glyph_scale,
+                        byte_index: cluster_start,
                     });
                 }
             }
@@ -442,9 +477,11 @@ impl TextEngine {
             skip_slot,
             font_size_px,
             raster_px,
+            glyph_scale,
             dpi,
             size_tenths,
             baseline_logical,
+            cluster_start,
         } = params;
         let Some(first_ch) = cluster_text.chars().next() else {
             return false;
@@ -504,16 +541,19 @@ impl TextEngine {
                 if let Some(region) =
                     self.rasterize_glyph(slot, fb_swash, gid, raster_px, size_tenths)
                 {
-                    let gx =
-                        *cursor_x + pos.x_offset as f32 * fb_px_scale + region.left as f32 / dpi;
+                    let gx = *cursor_x
+                        + pos.x_offset as f32 * fb_px_scale
+                        + (region.left as f32 * glyph_scale) / dpi;
                     let gy = baseline_logical
                         - pos.y_offset as f32 * fb_px_scale
-                        - region.top as f32 / dpi;
+                        - (region.top as f32 * glyph_scale) / dpi;
                     if region.width > 0 && region.height > 0 {
                         glyphs.push(PositionedGlyph {
                             region,
                             x: gx,
                             y: gy,
+                            scale: glyph_scale,
+                            byte_index: cluster_start,
                         });
                     }
                 }
@@ -572,6 +612,61 @@ impl TextEngine {
         Some(region)
     }
 
+    fn shape_ascii_mono_fast(
+        &mut self,
+        text: &str,
+        primary_slot: u8,
+        primary_data: &[u8],
+        primary_index: u32,
+        font_size_px: f32,
+        dpi: f32,
+    ) -> Option<ShapedLine> {
+        let slot_idx = primary_slot as usize;
+        if self.mono_luts[slot_idx].is_none() {
+            let weight = self.slot_weight(primary_slot);
+            self.mono_luts[slot_idx] = AsciiMonoLut::build(primary_data, primary_index, weight);
+        }
+        let lut = self.mono_luts[slot_idx].clone()?;
+        let (baseline_logical, line_height) = lut.vertical_metrics(font_size_px);
+        let px_scale = lut.px_scale(font_size_px);
+        let raster_px = (font_size_px * dpi).max(6.0);
+        let baked_px = quantize_baked_px(raster_px);
+        let glyph_scale = raster_px / baked_px;
+        let size_tenths = (baked_px * 10.0).round() as u16;
+        let primary_swash = FontRef::from_index(primary_data, primary_index as usize);
+
+        let mut glyphs = Vec::with_capacity(text.len());
+        let mut clusters = Vec::with_capacity(text.len());
+        let mut cursor_x = 0.0_f32;
+        for (idx, b) in text.bytes().enumerate() {
+            let (gid, adv_upem) = lut.lookup(b)?;
+            let x_before = cursor_x;
+            if let Some(region) =
+                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, size_tenths)
+            {
+                if region.width > 0 && region.height > 0 {
+                    let gx = cursor_x + (region.left as f32 * glyph_scale) / dpi;
+                    let gy = baseline_logical - (region.top as f32 * glyph_scale) / dpi;
+                    glyphs.push(PositionedGlyph {
+                        region,
+                        x: gx,
+                        y: gy,
+                        scale: glyph_scale,
+                        byte_index: idx,
+                    });
+                }
+            }
+            cursor_x += adv_upem * px_scale;
+            push_cluster(&mut clusters, idx, idx + 1, x_before, cursor_x);
+        }
+        Some(ShapedLine {
+            glyphs,
+            clusters,
+            width: cursor_x,
+            line_height,
+        })
+    }
+
     pub(crate) fn insert_glyph_with_recycle(
         &mut self,
         key: GlyphKey,
@@ -598,14 +693,27 @@ struct FallbackShapeParams {
     skip_slot: u8,
     font_size_px: f32,
     raster_px: f32,
+    glyph_scale: f32,
     dpi: f32,
     size_tenths: u16,
     baseline_logical: f32,
+    cluster_start: usize,
 }
 
-/// Quantizes raster pixel size into 5-tenth (`0.5px`) buckets to curb atlas churn during pinch zoom.
-fn quantize_size_tenths(raster_px: f32) -> u16 {
-    ((raster_px * 2.0).round() as u16).saturating_mul(5)
+/// Quantizes raster pixel size into coarse logarithmic steps so continuous pinch zoom
+/// shares a small set of atlas bitmaps while `glyph_scale` preserves exact smooth sizing.
+fn quantize_baked_px(raster_px: f32) -> f32 {
+    let px = raster_px.max(6.0);
+    let step = if px < 32.0 {
+        2.0
+    } else if px < 64.0 {
+        4.0
+    } else if px < 128.0 {
+        8.0
+    } else {
+        16.0
+    };
+    ((px / step).round() * step).max(6.0)
 }
 
 const EMPTY_REGION: AtlasRegion = AtlasRegion {

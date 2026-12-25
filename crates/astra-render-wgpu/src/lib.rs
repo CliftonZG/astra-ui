@@ -39,7 +39,10 @@ pub use tessellator::{
     srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
     TessellatedLayer, Vertex,
 };
-pub use window_chrome::{apply_cursor_style, apply_unified_titlebar, ChromeCursor};
+pub use window_chrome::{
+    apply_cursor_style, apply_unified_titlebar, install_fullscreen_transition_observer,
+    is_in_fullscreen_transition, ChromeCursor,
+};
 
 #[cfg(test)]
 mod tests {

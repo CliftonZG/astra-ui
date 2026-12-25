@@ -37,6 +37,7 @@ pub struct WgpuBackend {
     blit_vbuf: wgpu::Buffer,
     text_engine: TextEngine,
     scale_factor: f32,
+    surface_dirty: bool,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
     backdrop_cache: BackdropNodeCache,
@@ -44,6 +45,9 @@ pub struct WgpuBackend {
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
     overlay_image_batches: Vec<ImageDrawBatch>,
+    bd_scratch: present::BatchScratch,
+    ov_pre_scratch: present::BatchScratch,
+    ov_scratch: present::BatchScratch,
     pub stats: GpuFrameStats,
     pub last_quad_count: usize,
     pub frames_presented: u64,
@@ -283,17 +287,9 @@ impl RenderBackend for WgpuBackend {
         if width > 0 && height > 0 {
             self.config.width = width;
             self.config.height = height;
-            self.surface.configure(&self.gpu.device, &self.config);
-            self.layers = LayerSurfaceCache::new(
-                &self.gpu.device,
-                &self.layer_bgl,
-                &self.layer_sampler,
-                width,
-                height,
-                self.config.format,
-            );
-            self.glass
-                .resize(&self.gpu.device, self.config.format, width, height);
+            // Defer swapchain + offscreen layer reallocation until the next frame presents
+            // so rapid maximize/unmaximize resize bursts coalesce into a single GPU rebuild.
+            self.surface_dirty = true;
         }
     }
 

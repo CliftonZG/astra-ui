@@ -178,8 +178,8 @@ pub(crate) fn push_shaped_line(
     surface: SurfaceMetrics,
 ) {
     for g in &shaped.glyphs {
-        let gw = g.region.width as f32 / surface.dpi;
-        let gh = g.region.height as f32 / surface.dpi;
+        let gw = g.region.width as f32 * g.scale / surface.dpi;
+        let gh = g.region.height as f32 * g.scale / surface.dpi;
         let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);
         push_glyph_quad(
             out,
@@ -427,9 +427,65 @@ pub(crate) fn push_rich_text_run(
         params.default_color,
         params.spans,
     );
-    let mut cursor_x = params.origin.0;
     let baseline_y = params.origin.1 + params.font_size * 0.88;
     let strike_y = params.origin.1 + params.font_size * 0.52;
+
+    // Fast path: when every segment shares the same font style and has no pill background
+    // (common for syntax-highlighted code lines & search matches), shape the whole line ONCE
+    // so ligatures/kerning stay intact and we avoid 10–25x HarfBuzz calls per line.
+    let single_pass = !segs.is_empty()
+        && segs
+            .iter()
+            .all(|s| s.style == params.default_style && s.background.is_none());
+    if single_pass {
+        let shaped = text_engine.shape_line_cached(
+            params.text,
+            map_text_style(params.default_style),
+            params.font_size,
+            surface.dpi,
+        );
+        let mut seg_idx = 0usize;
+        let mut seg_end = segs[0].slice.len();
+        for g in &shaped.glyphs {
+            while seg_idx + 1 < segs.len() && g.byte_index >= seg_end {
+                seg_idx += 1;
+                seg_end += segs[seg_idx].slice.len();
+            }
+            let seg = &segs[seg_idx];
+            let gw = g.region.width as f32 * g.scale / surface.dpi;
+            let gh = g.region.height as f32 * g.scale / surface.dpi;
+            let r = Rect::new(params.origin.0 + g.x, params.origin.1 + g.y, gw, gh);
+            push_glyph_quad(
+                out,
+                r,
+                scale_alpha(seg.color, params.opacity),
+                [g.region.u0, g.region.v0, g.region.u1, g.region.v1],
+                surface,
+            );
+        }
+        let mut byte_pos = 0usize;
+        for seg in &segs {
+            let next_pos = byte_pos + seg.slice.len();
+            if seg.decoration != TextDecoration::None {
+                let x0 = params.origin.0 + shaped.x_for_byte(byte_pos);
+                let x1 = params.origin.0 + shaped.x_for_byte(next_pos);
+                push_text_decoration(
+                    out,
+                    seg.decoration,
+                    x0,
+                    (x1 - x0).max(0.0),
+                    baseline_y,
+                    strike_y,
+                    scale_alpha(seg.decoration_color, params.opacity),
+                    surface,
+                );
+            }
+            byte_pos = next_pos;
+        }
+        return;
+    }
+
+    let mut cursor_x = params.origin.0;
 
     for seg in segs {
         let shaped = text_engine.shape_line_cached(

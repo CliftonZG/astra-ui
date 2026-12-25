@@ -182,11 +182,11 @@ impl WgpuBackend {
             cache: None,
         });
 
-        let blit_verts = fullscreen_blit_vertices();
+        let blit_verts = fullscreen_blit_vertices(1.0, 1.0);
         let blit_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("astra-blit-vbuf"),
             contents: bytemuck::cast_slice(&blit_verts),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         let image_pipeline = ImagePipeline::new(device, config.format);
         let backdrop_vbuf = ReusableVertexBuffer::new(device, "astra-backdrop-vbuf", 4096);
@@ -213,6 +213,7 @@ impl WgpuBackend {
             blit_vbuf,
             text_engine: TextEngine::new(),
             scale_factor,
+            surface_dirty: false,
             clear_color: wgpu::Color {
                 r: f64::from(srgb_to_linear(0.067)),
                 g: f64::from(srgb_to_linear(0.075)),
@@ -225,6 +226,9 @@ impl WgpuBackend {
             overlay_batches: Vec::new(),
             overlay_glass_batches: Vec::new(),
             overlay_image_batches: Vec::new(),
+            bd_scratch: super::present::BatchScratch::default(),
+            ov_pre_scratch: super::present::BatchScratch::default(),
+            ov_scratch: super::present::BatchScratch::default(),
             stats: GpuFrameStats {
                 last_path: "init",
                 ..GpuFrameStats::default()
@@ -235,7 +239,7 @@ impl WgpuBackend {
     }
 }
 
-fn fullscreen_blit_vertices() -> [Vertex; 6] {
+pub(super) fn fullscreen_blit_vertices(u_max: f32, v_max: f32) -> [Vertex; 6] {
     let c = [1.0, 1.0, 1.0, 1.0];
     let half = [1.0, 1.0];
     let p = [0.0, 0.0, 4.0, 0.0];
@@ -250,35 +254,35 @@ fn fullscreen_blit_vertices() -> [Vertex; 6] {
         Vertex {
             pos: [-1.0, -1.0],
             color: c,
-            uv: [0.0, 1.0],
+            uv: [0.0, v_max],
             rect_half_size: half,
             params: p,
         },
         Vertex {
             pos: [1.0, 1.0],
             color: c,
-            uv: [1.0, 0.0],
+            uv: [u_max, 0.0],
             rect_half_size: half,
             params: p,
         },
         Vertex {
             pos: [1.0, 1.0],
             color: c,
-            uv: [1.0, 0.0],
+            uv: [u_max, 0.0],
             rect_half_size: half,
             params: p,
         },
         Vertex {
             pos: [-1.0, -1.0],
             color: c,
-            uv: [0.0, 1.0],
+            uv: [0.0, v_max],
             rect_half_size: half,
             params: p,
         },
         Vertex {
             pos: [1.0, -1.0],
             color: c,
-            uv: [1.0, 1.0],
+            uv: [u_max, v_max],
             rect_half_size: half,
             params: p,
         },
