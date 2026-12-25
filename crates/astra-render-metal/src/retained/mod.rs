@@ -1,6 +1,7 @@
 //! Retained multi-layer native Metal backend (`MetalRetainedBackend`) and non-blocking
 //! background present thread (`ThreadedMetalRenderer`) bypassing `wgpu` + `naga` completely.
 
+pub mod gpu_scene;
 pub mod layers;
 pub mod mailbox;
 pub mod node_cache;
@@ -16,6 +17,7 @@ pub use self::threaded::native::ThreadedMetalRenderer;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
+    use super::gpu_scene::native::GpuBackdropScene;
     use super::layers::native::MetalLayerCache;
     use super::node_cache::{MetalNodeCache, MetalNodeCtx};
     use super::MetalFrameStats;
@@ -62,6 +64,7 @@ pub mod native {
         pub(crate) textures: HashMap<u64, Texture>,
         pub(crate) text_engine: TextEngine,
         pub(crate) backdrop_cache: MetalNodeCache,
+        pub(crate) backdrop_scene: GpuBackdropScene,
         pub(crate) overlay_plan: UnifiedFramePlan,
         pub(crate) drawable_size: (u32, u32),
         pub(crate) scale_factor: f32,
@@ -114,6 +117,7 @@ pub mod native {
                 textures: HashMap::new(),
                 text_engine,
                 backdrop_cache: MetalNodeCache::new(),
+                backdrop_scene: GpuBackdropScene::new(),
                 overlay_plan: UnifiedFramePlan::default(),
                 drawable_size: (w, h),
                 scale_factor: astra_render::PixelScale::new(scale_factor as f32, 1.0).factor(),
@@ -274,6 +278,7 @@ pub mod native {
             let clear = self.clear_mtl_color();
             self.vertex_ring.begin_frame();
             let device = self.backend.device();
+            self.backdrop_scene.sync_if_dirty(device, &self.backdrop_cache);
             let cfg_size = self.drawable_size;
 
             let committed = objc::rc::autoreleasepool(|| {
@@ -294,7 +299,19 @@ pub mod native {
                 let cmd = self.backend.command_queue().new_command_buffer();
                 let enc = cmd.new_render_command_encoder(pass);
                 Self::set_viewport(enc, draw_w, draw_h);
-                for batch in self.backdrop_cache.iter_batches().chain(self.overlay_plan.batches.iter()) {
+                self.backdrop_scene.encode_all(
+                    enc,
+                    &self.quads,
+                    &self.gradients,
+                    self.images.as_ref(),
+                    &self.text_pipe,
+                    &self.ripples,
+                    &self.atlas_tex,
+                    &self.textures,
+                    (draw_w, draw_h),
+                    1,
+                );
+                for batch in &self.overlay_plan.batches {
                     Self::encode_single_batch(
                         device,
                         enc,
@@ -320,6 +337,7 @@ pub mod native {
 
             if let Some((cmd, draw_w, draw_h)) = committed {
                 self.vertex_ring.track_command_buffer(&cmd);
+                self.backdrop_scene.track_command_buffer(&cmd);
                 let total_px = u64::from(draw_w) * u64::from(draw_h);
                 self.frames_presented += 1;
                 self.stats.total_pixels = total_px;

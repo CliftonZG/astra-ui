@@ -32,13 +32,21 @@ pub(crate) struct MetalNodeCtx {
 #[derive(Default)]
 pub(crate) struct MetalNodeCache {
     nodes: BTreeMap<u64, CachedMetalNode>,
+    generation: u64,
 }
 
 impl MetalNodeCache {
     pub(crate) fn new() -> Self {
         Self {
             nodes: BTreeMap::new(),
+            generation: 0,
         }
+    }
+
+    /// Monotonic counter bumped whenever any cached backdrop node changes or re-tessellates.
+    #[must_use]
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub(crate) fn update_node(
@@ -71,10 +79,15 @@ impl MetalNodeCache {
                 effect_quality: ctx.effect_quality,
             },
         );
+        self.generation = self.generation.wrapping_add(1);
     }
 
     pub(crate) fn remove_node(&mut self, node_id: u64) -> bool {
-        self.nodes.remove(&node_id).is_some()
+        let removed = self.nodes.remove(&node_id).is_some();
+        if removed {
+            self.generation = self.generation.wrapping_add(1);
+        }
+        removed
     }
 
     /// Re-tessellates any cached nodes invalidated by a glyph-atlas recycle, DPI change,
@@ -86,6 +99,7 @@ impl MetalNodeCache {
         effect_quality: EffectQuality,
         text_engine: &mut TextEngine,
     ) {
+        let mut changed = false;
         for _ in 0..3 {
             let current_epoch = text_engine.atlas_epoch();
             let mut recycled = false;
@@ -107,6 +121,7 @@ impl MetalNodeCache {
                     node.scale_factor = scale_factor;
                     node.drawable_size = drawable_size;
                     node.effect_quality = effect_quality;
+                    changed = true;
                     if node.atlas_epoch != current_epoch {
                         recycled = true;
                         break;
@@ -116,6 +131,9 @@ impl MetalNodeCache {
             if !recycled {
                 break;
             }
+        }
+        if changed {
+            self.generation = self.generation.wrapping_add(1);
         }
     }
 

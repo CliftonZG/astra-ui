@@ -69,6 +69,7 @@ pub(crate) mod native {
         pub(crate) fn reclaim_idle_layers(&mut self) {
             if self.time_until_layer_reclaim() == Some(Duration::ZERO) {
                 self.vertex_ring.release_completed(true);
+                self.backdrop_scene.release_completed(true);
                 self.layers = None;
                 self.layers_backdrop_valid = false;
                 self.last_glass_used_at = None;
@@ -80,6 +81,7 @@ pub(crate) mod native {
 
         pub(crate) fn release_completed_gpu_work(&mut self) {
             self.vertex_ring.release_completed(false);
+            self.backdrop_scene.release_completed(false);
         }
 
         pub(crate) fn time_until_layer_shrink(&self) -> Option<Duration> {
@@ -177,6 +179,8 @@ pub(crate) mod native {
                 (blur_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
             ];
             self.vertex_ring.begin_frame();
+            self.backdrop_scene
+                .sync_if_dirty(self.backend.device(), &self.backdrop_cache);
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
@@ -201,24 +205,18 @@ pub(crate) mod native {
                     att.set_clear_color(clear);
                     let enc = blur_cmd.new_render_command_encoder(pass);
                     Self::set_viewport(enc, blur_w, blur_h);
-                    for batch in self.backdrop_cache.iter_batches() {
-                        Self::encode_single_batch(
-                            device,
-                            enc,
-                            &self.quads,
-                            &self.gradients,
-                            self.images.as_ref(),
-                            &self.text_pipe,
-                            &self.ripples,
-                            &self.atlas_tex,
-                            &self.textures,
-                            &mut self.vertex_ring,
-                            batch,
-                            (blur_w, blur_h),
-                            None,
-                            2,
-                        );
-                    }
+                    self.backdrop_scene.encode_all(
+                        enc,
+                        &self.quads,
+                        &self.gradients,
+                        self.images.as_ref(),
+                        &self.text_pipe,
+                        &self.ripples,
+                        &self.atlas_tex,
+                        &self.textures,
+                        (blur_w, blur_h),
+                        2,
+                    );
                     enc.end_encoding();
                     glass.mark_blur_dirty();
                     glass.rebuild_blur_if_needed(
@@ -243,24 +241,18 @@ pub(crate) mod native {
                     att.set_clear_color(clear);
                     let enc = present_cmd.new_render_command_encoder(pass);
                     Self::set_viewport(enc, swap_w, swap_h);
-                    for batch in self.backdrop_cache.iter_batches() {
-                        Self::encode_single_batch(
-                            device,
-                            enc,
-                            &self.quads,
-                            &self.gradients,
-                            self.images.as_ref(),
-                            &self.text_pipe,
-                            &self.ripples,
-                            &self.atlas_tex,
-                            &self.textures,
-                            &mut self.vertex_ring,
-                            batch,
-                            (swap_w, swap_h),
-                            None,
-                            1,
-                        );
-                    }
+                    self.backdrop_scene.encode_all(
+                        enc,
+                        &self.quads,
+                        &self.gradients,
+                        self.images.as_ref(),
+                        &self.text_pipe,
+                        &self.ripples,
+                        &self.atlas_tex,
+                        &self.textures,
+                        (swap_w, swap_h),
+                        1,
+                    );
                     for batch in &self.overlay_plan.batches {
                         Self::encode_single_batch(
                             device,
@@ -289,6 +281,7 @@ pub(crate) mod native {
 
             if let Some((cmd, swap_w, swap_h)) = committed {
                 self.vertex_ring.track_command_buffer(&cmd);
+                self.backdrop_scene.track_command_buffer(&cmd);
                 let total_px = u64::from(swap_w) * u64::from(swap_h);
                 self.frames_presented += 1;
                 self.layers_backdrop_valid = true;
@@ -334,6 +327,8 @@ pub(crate) mod native {
                 (blur_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
             ];
             self.vertex_ring.begin_frame();
+            self.backdrop_scene
+                .sync_if_dirty(self.backend.device(), &self.backdrop_cache);
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
@@ -346,7 +341,7 @@ pub(crate) mod native {
                 let cmd = self.backend.command_queue().new_command_buffer();
                 let device = self.backend.device();
 
-                // Single swapchain pass (0 backdrop texture renders, 0 blur rebuilds).
+                // Single swapchain pass (0 backdrop texture renders, 0 blur rebuilds, 0 backdrop CPU upload).
                 {
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
@@ -356,24 +351,18 @@ pub(crate) mod native {
                     att.set_clear_color(clear);
                     let enc = cmd.new_render_command_encoder(pass);
                     Self::set_viewport(enc, swap_w, swap_h);
-                    for batch in self.backdrop_cache.iter_batches() {
-                        Self::encode_single_batch(
-                            device,
-                            enc,
-                            &self.quads,
-                            &self.gradients,
-                            self.images.as_ref(),
-                            &self.text_pipe,
-                            &self.ripples,
-                            &self.atlas_tex,
-                            &self.textures,
-                            &mut self.vertex_ring,
-                            batch,
-                            (swap_w, swap_h),
-                            None,
-                            1,
-                        );
-                    }
+                    self.backdrop_scene.encode_all(
+                        enc,
+                        &self.quads,
+                        &self.gradients,
+                        self.images.as_ref(),
+                        &self.text_pipe,
+                        &self.ripples,
+                        &self.atlas_tex,
+                        &self.textures,
+                        (swap_w, swap_h),
+                        1,
+                    );
                     for batch in &self.overlay_plan.batches {
                         Self::encode_single_batch(
                             device,
@@ -402,6 +391,7 @@ pub(crate) mod native {
 
             if let Some((cmd, swap_w, swap_h)) = committed {
                 self.vertex_ring.track_command_buffer(&cmd);
+                self.backdrop_scene.track_command_buffer(&cmd);
                 self.frames_presented += 1;
                 self.stats.last_path = "metal_overlay_glass";
                 self.stats.backdrop_cache_hits += 1;
