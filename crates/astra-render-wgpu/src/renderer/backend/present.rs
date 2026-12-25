@@ -41,7 +41,7 @@ impl WgpuBackend {
         let should_shrink = allow_shrink
             && !self.surface_dirty
             && (target_w < self.layers.width || target_h < self.layers.height)
-            && active_px * 100 < backing_px * 60
+            && active_px * 100 < backing_px * 75
             && self.last_resize_at.elapsed() >= std::time::Duration::from_secs(60);
 
         if !self.surface_dirty && !should_shrink {
