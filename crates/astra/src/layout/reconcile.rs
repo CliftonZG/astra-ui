@@ -181,6 +181,11 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
         "DockTabBar" | "DockTabItem" => {
             LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing)
         }
+        "Text" if node.modifiers.ellipsis || node.modifiers.max_lines.is_some() => {
+            // Ellipsized or line-capped text shrinks automatically inside bounded HStacks
+            // so callers do not need manual `max_size(parent_w - padding, ...)` math.
+            LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1).with_flex_shrink(1.0)
+        }
         _ => LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1),
     };
     apply_layout_modifiers(node, layout)

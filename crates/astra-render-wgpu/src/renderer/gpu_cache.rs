@@ -131,12 +131,4 @@ impl LayerSurfaceCache {
 }
 
 /// Real-time GPU compositing telemetry proving partial-damage hits vs full backdrop rebuilds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GpuFrameStats {
-    pub last_path: &'static str,
-    pub backdrop_cache_hits: u64,
-    pub full_backdrop_renders: u64,
-    pub overlay_vertices: usize,
-    pub damage_pixels: u64,
-    pub total_pixels: u64,
-}
+pub use astra_render::FrameStats as GpuFrameStats;

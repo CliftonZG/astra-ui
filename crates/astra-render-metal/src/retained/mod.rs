@@ -7,15 +7,7 @@ pub mod node_cache;
 pub mod threaded;
 
 /// Real-time GPU compositing telemetry matching `astra-render-wgpu`'s `GpuFrameStats`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MetalFrameStats {
-    pub last_path: &'static str,
-    pub backdrop_cache_hits: u64,
-    pub full_backdrop_renders: u64,
-    pub overlay_vertices: usize,
-    pub damage_pixels: u64,
-    pub total_pixels: u64,
-}
+pub use astra_render::FrameStats as MetalFrameStats;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use self::native::MetalRetainedBackend;

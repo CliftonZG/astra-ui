@@ -3,8 +3,16 @@
 
 use super::WgpuBackend;
 use crate::tessellator::{DrawBatch, Vertex};
-use astra_render::Rect;
+use astra_render::{LayerLifecycle, Rect};
 use std::time::{Duration, Instant};
+
+const LAYER_LIFECYCLE: LayerLifecycle = LayerLifecycle {
+    reclaim_idle: Duration::from_secs(15),
+    shrink_idle: Duration::from_secs(60),
+    shrink_step: 256,
+    grow_step: 512,
+    shrink_area_pct: 75,
+};
 
 pub(super) type ClipRange = (Option<Rect>, u32, u32);
 
@@ -28,24 +36,15 @@ impl BatchScratch {
     }
 }
 
-/// Cooldown before releasing idle offscreen `LayerSurfaceCache` + Kawase blur pyramid textures.
-const LAYER_RECLAIM_IDLE: Duration = Duration::from_secs(15);
-/// Cooldown before shrinking an oversized `LayerSurfaceCache` while glass stays open.
-const LAYER_SHRINK_IDLE: Duration = Duration::from_secs(60);
-
 impl WgpuBackend {
     /// Returns `Some(remaining)` when offscreen layers were allocated for Liquid Glass but
-    /// glass is no longer active, so the worker thread can release them once [`LAYER_RECLAIM_IDLE`]
-    /// elapses.
+    /// glass is no longer active, so the worker thread can release them once idle cooldown elapses.
     pub(super) fn time_until_layer_reclaim(&self) -> Option<Duration> {
-        if self.layers.is_none() || !self.overlay_glass_batches.is_empty() {
-            return None;
-        }
-        let elapsed = self
-            .last_glass_used_at
-            .map(|t| t.elapsed())
-            .unwrap_or(LAYER_RECLAIM_IDLE);
-        Some(LAYER_RECLAIM_IDLE.saturating_sub(elapsed))
+        LAYER_LIFECYCLE.time_until_reclaim(
+            self.layers.is_some(),
+            !self.overlay_glass_batches.is_empty(),
+            self.last_glass_used_at,
+        )
     }
 
     /// Drops idle offscreen layer textures and the Kawase blur pyramid, then waits for any
@@ -71,27 +70,16 @@ impl WgpuBackend {
     }
 
     /// Returns `Some(remaining)` when an active `LayerSurfaceCache` (glass currently open) is
-    /// oversized relative to the current viewport (`< 75%` area) and scheduled to shrink.
+    /// oversized relative to the current viewport and scheduled to shrink.
     pub(super) fn time_until_layer_shrink(&self) -> Option<Duration> {
         let layers = self.layers.as_ref()?;
-        if self.overlay_glass_batches.is_empty() {
-            // Glass is closed: `reclaim_idle_layers` will release the layers entirely in 15s.
-            return None;
-        }
-        let (width, height) = (self.config.width, self.config.height);
-        if width == 0 || height == 0 || self.surface_dirty {
-            return None;
-        }
-        let target_w = width.div_ceil(256) * 256;
-        let target_h = height.div_ceil(256) * 256;
-        let backing_px = (layers.width as u64) * (layers.height as u64);
-        let active_px = (width as u64) * (height as u64);
-        if (target_w < layers.width || target_h < layers.height) && active_px * 100 < backing_px * 75
-        {
-            Some(LAYER_SHRINK_IDLE.saturating_sub(self.last_resize_at.elapsed()))
-        } else {
-            None
-        }
+        LAYER_LIFECYCLE.time_until_shrink(
+            (layers.width, layers.height),
+            (self.config.width, self.config.height),
+            !self.overlay_glass_batches.is_empty(),
+            self.surface_dirty,
+            self.last_resize_at,
+        )
     }
 
     /// Shrinks oversized active glass offscreen layer textures while idle.

@@ -651,3 +651,51 @@ fn image_view_grid_and_text_editor_mount_measure_paint_and_edit() {
     assert!(app.handle_text_event(TextInputEvent::Insert("}".into())));
     assert_eq!(app.text_field_value(7), Some("fn main() {\n}"));
 }
+
+#[test]
+fn ellipsized_text_shrinks_and_chains_cleanly_inside_bounded_hstack() {
+    use crate::prelude::*;
+    let view = HStack::new(6.0)
+        .align_items(CrossAlign::Center)
+        .push(text("Label").font_size(12.0))
+        .push_opt(Some(spacer()))
+        .push_if(false, || text("hidden"))
+        .push(
+            text("very_long_status_value_that_must_truncate_automatically")
+                .font_size(12.0)
+                .max_lines(1)
+                .ellipsis(),
+        )
+        .extend_views([text("ok").font_size(12.0)])
+        .size(180.0, 24.0);
+
+    let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+    app.mount_and_render(
+        view,
+        Constraints {
+            max_width: 180.0,
+            max_height: 24.0,
+        },
+    );
+    let long_run = app
+        .display_list()
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            DrawCommand::AlignedTextRun { rect, text, .. } if text.starts_with("very_long") => {
+                Some((rect, text))
+            }
+            _ => None,
+        })
+        .expect("ellipsized text run");
+    assert!(
+        long_run.0.x + long_run.0.width <= 180.5,
+        "text overflowed HStack without manual max_size: {:?}",
+        long_run
+    );
+    assert!(
+        long_run.1.ends_with('…'),
+        "expected automatic ellipsis truncation, got {:?}",
+        long_run.1
+    );
+}

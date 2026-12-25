@@ -17,10 +17,14 @@ pub(crate) mod native {
     };
     use std::time::{Duration, Instant};
 
-    /// Cooldown before releasing idle offscreen `backdrop_tex` + Kawase pyramid after glass closes.
-    pub(crate) const LAYER_RECLAIM_IDLE: Duration = Duration::from_secs(15);
-    /// Cooldown before shrinking oversized `backdrop_tex` while glass remains open.
-    pub(crate) const LAYER_SHRINK_IDLE: Duration = Duration::from_secs(60);
+    /// Cooldown constants and grow/shrink policy shared via [`astra_render::LayerLifecycle`].
+    const GLASS_LIFECYCLE: astra_render::LayerLifecycle = astra_render::LayerLifecycle {
+        reclaim_idle: Duration::from_secs(15),
+        shrink_idle: Duration::from_secs(60),
+        shrink_step: 128,
+        grow_step: 256,
+        shrink_area_pct: 75,
+    };
 
     pub(crate) struct MetalLayerCache {
         pub backdrop_tex: Texture,
@@ -55,14 +59,11 @@ pub(crate) mod native {
         }
 
         pub(crate) fn time_until_layer_reclaim(&self) -> Option<Duration> {
-            if self.layers.is_none() || self.overlay_has_glass() {
-                return None;
-            }
-            let elapsed = self
-                .last_glass_used_at
-                .map(|t| t.elapsed())
-                .unwrap_or(LAYER_RECLAIM_IDLE);
-            Some(LAYER_RECLAIM_IDLE.saturating_sub(elapsed))
+            GLASS_LIFECYCLE.time_until_reclaim(
+                self.layers.is_some(),
+                self.overlay_has_glass(),
+                self.last_glass_used_at,
+            )
         }
 
         pub(crate) fn reclaim_idle_layers(&mut self) {
@@ -83,24 +84,13 @@ pub(crate) mod native {
 
         pub(crate) fn time_until_layer_shrink(&self) -> Option<Duration> {
             let layers = self.layers.as_ref()?;
-            if !self.overlay_has_glass() {
-                return None;
-            }
-            if self.drawable_size.0 == 0 || self.drawable_size.1 == 0 || self.surface_dirty {
-                return None;
-            }
-            let (half_w, half_h) = self.half_drawable_size();
-            let target_w = half_w.div_ceil(128) * 128;
-            let target_h = half_h.div_ceil(128) * 128;
-            let backing_px = u64::from(layers.width) * u64::from(layers.height);
-            let active_px = u64::from(half_w) * u64::from(half_h);
-            if (target_w < layers.width || target_h < layers.height)
-                && active_px * 100 < backing_px * 75
-            {
-                Some(LAYER_SHRINK_IDLE.saturating_sub(self.last_resize_at.elapsed()))
-            } else {
-                None
-            }
+            GLASS_LIFECYCLE.time_until_shrink(
+                (layers.width, layers.height),
+                self.half_drawable_size(),
+                self.overlay_has_glass(),
+                self.surface_dirty,
+                self.last_resize_at,
+            )
         }
 
         pub(crate) fn shrink_layers_if_due(&mut self) {

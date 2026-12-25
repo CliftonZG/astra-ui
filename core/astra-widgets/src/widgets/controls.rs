@@ -33,6 +33,48 @@ impl VStack {
         self
     }
 
+    /// Conditionally appends `child` when `Some` without breaking fluent chaining.
+    #[must_use]
+    pub fn push_opt<V: View + 'static>(self, child: Option<V>) -> Self {
+        match child {
+            Some(c) => self.push(c),
+            None => self,
+        }
+    }
+
+    /// Lazily builds and appends a child only when `cond` is `true`.
+    #[must_use]
+    pub fn push_if<V: View + 'static>(self, cond: bool, build: impl FnOnce() -> V) -> Self {
+        if cond {
+            self.push(build())
+        } else {
+            self
+        }
+    }
+
+    /// Appends every view yielded by `children` in order.
+    #[must_use]
+    pub fn extend_views<V: View + 'static>(mut self, children: impl IntoIterator<Item = V>) -> Self {
+        for child in children {
+            self.children.push(Box::new(move |id| child.into_node(id)));
+        }
+        self
+    }
+
+    /// Sets cross-axis alignment directly on `VStack` without wrapping in `ModifiedView`.
+    #[must_use]
+    pub fn align_items(mut self, align: crate::CrossAlign) -> Self {
+        self.modifiers.align_items = Some(align);
+        self
+    }
+
+    /// Sets main-axis justification directly on `VStack` without wrapping in `ModifiedView`.
+    #[must_use]
+    pub fn justify_content(mut self, justify: crate::MainJustify) -> Self {
+        self.modifiers.justify_content = Some(justify);
+        self
+    }
+
     #[must_use]
     pub fn padding(mut self, px: f32) -> Self {
         self.modifiers.padding = Some(px);
@@ -89,6 +131,48 @@ impl HStack {
         self.children.push(Box::new(move |id| child.into_node(id)));
         self
     }
+
+    /// Conditionally appends `child` when `Some` without breaking fluent chaining.
+    #[must_use]
+    pub fn push_opt<V: View + 'static>(self, child: Option<V>) -> Self {
+        match child {
+            Some(c) => self.push(c),
+            None => self,
+        }
+    }
+
+    /// Lazily builds and appends a child only when `cond` is `true`.
+    #[must_use]
+    pub fn push_if<V: View + 'static>(self, cond: bool, build: impl FnOnce() -> V) -> Self {
+        if cond {
+            self.push(build())
+        } else {
+            self
+        }
+    }
+
+    /// Appends every view yielded by `children` in order.
+    #[must_use]
+    pub fn extend_views<V: View + 'static>(mut self, children: impl IntoIterator<Item = V>) -> Self {
+        for child in children {
+            self.children.push(Box::new(move |id| child.into_node(id)));
+        }
+        self
+    }
+
+    /// Sets cross-axis alignment directly on `HStack` without wrapping in `ModifiedView`.
+    #[must_use]
+    pub fn align_items(mut self, align: crate::CrossAlign) -> Self {
+        self.modifiers.align_items = Some(align);
+        self
+    }
+
+    /// Sets main-axis justification directly on `HStack` without wrapping in `ModifiedView`.
+    #[must_use]
+    pub fn justify_content(mut self, justify: crate::MainJustify) -> Self {
+        self.modifiers.justify_content = Some(justify);
+        self
+    }
 }
 
 impl View for HStack {
@@ -124,6 +208,34 @@ impl ZStack {
     #[must_use]
     pub fn push<V: View + 'static>(mut self, child: V) -> Self {
         self.children.push(Box::new(move |id| child.into_node(id)));
+        self
+    }
+
+    /// Conditionally appends `child` when `Some` without breaking fluent chaining.
+    #[must_use]
+    pub fn push_opt<V: View + 'static>(self, child: Option<V>) -> Self {
+        match child {
+            Some(c) => self.push(c),
+            None => self,
+        }
+    }
+
+    /// Lazily builds and appends a child only when `cond` is `true`.
+    #[must_use]
+    pub fn push_if<V: View + 'static>(self, cond: bool, build: impl FnOnce() -> V) -> Self {
+        if cond {
+            self.push(build())
+        } else {
+            self
+        }
+    }
+
+    /// Appends every view yielded by `children` in order.
+    #[must_use]
+    pub fn extend_views<V: View + 'static>(mut self, children: impl IntoIterator<Item = V>) -> Self {
+        for child in children {
+            self.children.push(Box::new(move |id| child.into_node(id)));
+        }
         self
     }
 }

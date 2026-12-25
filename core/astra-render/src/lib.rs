@@ -28,6 +28,7 @@
 
 pub mod core;
 pub mod fx;
+pub mod retained;
 pub mod tree_sys;
 
 pub use core::scale::PixelScale;
@@ -49,6 +50,10 @@ pub use rich_text::{
 pub use effects::{BackdropMaterial, EffectPolicy, EffectQuality};
 pub use interaction::{CursorStyle, InteractionState};
 pub use resources::{RenderTargetHandle, ResourcePool, TextureHandle, UploadOp};
+pub use retained::{
+    merge_damage_rect, FrameStats, LayerLifecycle, Mailbox, NodeUpdate, OverlayFrame,
+    PendingFrame, PresentKind, StagedFrame, WorkBatch,
+};
 pub use transform::Transform2D;
 pub use tree::{PaintStats, RenderTree};
 
