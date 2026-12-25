@@ -6,6 +6,7 @@ use crate::layout::{
     LayoutStats, LayoutTree,
 };
 
+#[derive(Clone, Copy)]
 pub(crate) struct FlexContext {
     pub origin_x: f32,
     pub origin_y: f32,
@@ -42,17 +43,18 @@ impl LineItem {
     }
 }
 
-pub(crate) fn solve_flex(
+/// Pass 1 of flex layout: measure each child, apply its `flex_basis`, and partition the children
+/// into flex lines, wrapping onto a new line when `FlexWrap::Wrap` and the running main-axis
+/// extent would overflow `main_max`.
+fn build_flex_lines(
     tree: &mut LayoutTree,
     node: &LayoutNode,
     ctx: FlexContext,
     stats: &mut LayoutStats,
-) -> (f32, f32) {
-    let is_row = node.direction == FlexDirection::Row;
-    let main_max = if is_row { ctx.inner_max_w } else { ctx.inner_max_h };
-    let cross_max = if is_row { ctx.inner_max_h } else { ctx.inner_max_w };
-
-    // Pass 1: measure children, apply flex_basis, and partition into flex lines when wrapping.
+    is_row: bool,
+    main_max: f32,
+    cross_max: f32,
+) -> Vec<Vec<LineItem>> {
     let mut lines: Vec<Vec<LineItem>> = Vec::new();
     let mut current: Vec<LineItem> = Vec::new();
     let mut used_main = 0.0_f32;
@@ -112,6 +114,21 @@ pub(crate) fn solve_flex(
     if !current.is_empty() {
         lines.push(current);
     }
+    lines
+}
+
+pub(crate) fn solve_flex(
+    tree: &mut LayoutTree,
+    node: &LayoutNode,
+    ctx: FlexContext,
+    stats: &mut LayoutStats,
+) -> (f32, f32) {
+    let is_row = node.direction == FlexDirection::Row;
+    let main_max = if is_row { ctx.inner_max_w } else { ctx.inner_max_h };
+    let cross_max = if is_row { ctx.inner_max_h } else { ctx.inner_max_w };
+
+    // Pass 1: measure children, apply flex_basis, and partition into flex lines when wrapping.
+    let lines = build_flex_lines(tree, node, ctx, stats, is_row, main_max, cross_max);
 
     // Pass 2: distribute flex_grow/flex_shrink, justify main axis, align cross axis per line.
     let padding = node.resolved_padding(ctx.is_rtl);

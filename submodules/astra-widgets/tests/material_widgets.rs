@@ -8,7 +8,7 @@ use astra_widgets::{
 };
 
 #[test]
-fn form_controls_behavior_and_view_lowering() {
+fn toggle_and_choice_controls_behave() {
     let mut sw = Switch::new(false).label("Wi-Fi");
     assert!(sw.toggle());
     assert!(sw.on);
@@ -31,7 +31,10 @@ fn form_controls_behavior_and_view_lowering() {
     slider.set_value(0.89);
     assert!((slider.value - 1.0).abs() < 1e-4);
     assert!((slider.normalized() - 1.0).abs() < 1e-4);
+}
 
+#[test]
+fn progress_chip_and_badge_indicators_behave() {
     let mut bar = ProgressBar::indeterminate();
     assert!(bar.is_indeterminate());
     bar.set_progress(1.5);
@@ -50,7 +53,10 @@ fn form_controls_behavior_and_view_lowering() {
     assert_eq!(Badge::dot().display_text(), None);
     assert_eq!(Badge::count(120).display_text().as_deref(), Some("99+"));
     assert_eq!(Badge::text("NEW").display_text().as_deref(), Some("NEW"));
+}
 
+#[test]
+fn selection_controls_and_view_lowering() {
     let mut seg = SegmentedControl::new(vec!["Day".into(), "Week".into()], 0);
     assert!(seg.select(1));
     assert_eq!(seg.selected_label(), Some("Week"));
@@ -64,7 +70,7 @@ fn form_controls_behavior_and_view_lowering() {
     assert_eq!(dd.selected_label(), None);
 
     let mut tree = WidgetTree::new();
-    tree.mount(sw);
+    tree.mount(Switch::new(false).label("Wi-Fi"));
     assert_eq!(tree.node_count(), 1);
 }
 

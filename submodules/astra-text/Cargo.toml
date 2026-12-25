@@ -9,3 +9,9 @@ license = "MIT OR Apache-2.0"
 fontdb = "0.21"
 rustybuzz = "0.18"
 swash = "0.2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"
