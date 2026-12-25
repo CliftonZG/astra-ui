@@ -83,18 +83,19 @@ impl AstraApp {
             self.layout.update(build_layout(node, intrinsic));
         }
         if patch.semantics_changed {
-            let previous = self
+            let (state, bounds) = self
                 .semantics
                 .get(node.id.0)
-                .map(|previous| previous.state.clone())
+                .map(|previous| (previous.state.clone(), previous.bounds))
                 .unwrap_or_default();
-            let state = crate::reconcile::semantics_state_for(node, previous);
+            let state = crate::reconcile::semantics_state_for(node, state);
             self.semantics.upsert(SemanticsNode {
                 id: node.id.0,
                 role: semantics_role_for_node(node),
                 label: semantics_label_for_node(node, &self.resource_env),
                 state,
                 children: node.children.iter().map(|child| child.id.0).collect(),
+                bounds,
             });
         }
         if patch.paint_changed {

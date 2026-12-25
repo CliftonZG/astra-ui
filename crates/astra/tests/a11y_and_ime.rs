@@ -40,11 +40,21 @@ fn semantics_expose_interactive_controls_and_prune_on_unmount() {
     assert!(frame.get_by_label("Settings").is_some());
     let save = frame.get_by_label("Save").expect("Save button semantics");
     assert_eq!(save.role, SemanticsRole::Button);
+    assert!(
+        matches!(save.bounds, Some([_, _, w, h]) if w > 0 && h > 0),
+        "expected positive bounds on Save button, got {:?}",
+        save.bounds
+    );
 
     let field = frame
         .get_by_label("Display name")
         .expect("TextField semantics");
     assert_eq!(field.role, SemanticsRole::TextField);
+    assert!(
+        matches!(field.bounds, Some([_, _, w, h]) if w > 0 && h > 0),
+        "expected positive bounds on Display name field, got {:?}",
+        field.bounds
+    );
 
     assert!(frame
         .semantics
@@ -86,6 +96,14 @@ fn ime_cursor_rect_tracks_focused_text_field_and_handles_japanese_preedit_lifecy
 
     // Click inside the text field via semantics label (`kittest`-style).
     assert!(scene.click_label("Message").is_some());
+    assert!(
+        scene
+            .host
+            .semantics
+            .get(field_id)
+            .is_some_and(|n| n.state.focused),
+        "focused TextField must expose state.focused == true in SemanticsTree"
+    );
 
     let rect = scene
         .host

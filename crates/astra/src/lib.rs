@@ -279,12 +279,14 @@ impl AstraApp {
             let (iw, ih) =
                 measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
+            let prev_bounds = self.semantics.get(id).and_then(|s| s.bounds);
             self.semantics.upsert(SemanticsNode {
                 id,
                 role: semantics_role_for(&node.kind),
                 label: new_label,
                 state: SemanticsState::default(),
                 children: node.children.iter().map(|c| c.id.0).collect(),
+                bounds: prev_bounds,
             });
             self.render.mark_paint_dirty(id);
             applied += 1;
@@ -316,6 +318,21 @@ impl AstraApp {
             self.set_scroll_offset(&name, x, y);
         }
         self.sync_scroll_geometry();
+
+        // Keep accessibility bounds and focus flag synchronized with the latest layout pass.
+        let focused_id = self.hit_targets.focused_id();
+        self.semantics.set_focused(focused_id);
+        for (&id, rect) in &self.last_rects {
+            self.semantics.set_bounds(
+                id,
+                [
+                    rect.x.round() as i32,
+                    rect.y.round() as i32,
+                    rect.width.round().max(0.0) as i32,
+                    rect.height.round().max(0.0) as i32,
+                ],
+            );
+        }
 
         let hovered = self.hit_targets.hovered_id();
         let focused = self.hit_targets.focused_id();

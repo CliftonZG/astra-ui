@@ -115,10 +115,10 @@ impl AstraApp {
             let (iw, ih) =
                 measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
-            let state = self
+            let (state, bounds) = self
                 .semantics
                 .get(id)
-                .map(|s| s.state.clone())
+                .map(|s| (s.state.clone(), s.bounds))
                 .unwrap_or_default();
             self.semantics.upsert(SemanticsNode {
                 id,
@@ -126,6 +126,7 @@ impl AstraApp {
                 label: next_label,
                 state,
                 children: node.children.iter().map(|c| c.id.0).collect(),
+                bounds,
             });
             self.render.mark_paint_dirty(id);
         }

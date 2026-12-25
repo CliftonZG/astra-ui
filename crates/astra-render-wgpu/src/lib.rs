@@ -226,6 +226,7 @@ mod tests {
             label: label.to_owned(),
             state: SemanticsState::default(),
             children: vec![],
+            bounds: None,
         };
 
         let mut bridge = NativeAccessibilityBridge::with_capacity(2);

@@ -67,6 +67,10 @@ pub struct SemanticsNode {
     pub label: String,
     pub state: SemanticsState,
     pub children: Vec<u64>,
+    /// Logical viewport bounds `[x, y, width, height]` rounded to integer pixels for
+    /// AccessKit / VoiceOver / Windows Narrator hit-testing and focus rings.
+    #[serde(default)]
+    pub bounds: Option<[i32; 4]>,
 }
 
 /// Retained accessibility semantics tree synchronized with native platform adapters.
@@ -103,6 +107,20 @@ impl SemanticsTree {
     /// Removes and returns the node with the given `id`, if present.
     pub fn remove(&mut self, id: u64) -> Option<SemanticsNode> {
         self.nodes.remove(&id)
+    }
+
+    /// Updates the logical bounds `[x, y, width, height]` of an existing node if present.
+    pub fn set_bounds(&mut self, id: u64, bounds: [i32; 4]) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.bounds = Some(bounds);
+        }
+    }
+
+    /// Updates the `focused` flag for every node so only `focused_id` is marked focused.
+    pub fn set_focused(&mut self, focused_id: Option<u64>) {
+        for (&id, node) in &mut self.nodes {
+            node.state.focused = focused_id == Some(id);
+        }
     }
 
     /// Iterates over all `(id, node)` pairs in ascending ID order.
@@ -251,6 +269,7 @@ mod tests {
             label: label.to_owned(),
             state: SemanticsState::default(),
             children: vec![],
+            bounds: None,
         }
     }
 
@@ -288,6 +307,7 @@ mod tests {
                 value: None,
             },
             children: vec![],
+            bounds: Some([12, 24, 100, 32]),
         };
         let json = serde_json::to_string(&node).unwrap();
         let decoded: SemanticsNode = serde_json::from_str(&json).unwrap();

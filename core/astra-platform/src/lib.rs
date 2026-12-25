@@ -12,6 +12,7 @@
 //!     label: "Increment".into(),
 //!     state: SemanticsState::default(),
 //!     children: vec![],
+//!     bounds: None,
 //! });
 //! assert_eq!(tree.len(), 1);
 //!

@@ -173,6 +173,7 @@ mod tests {
             label: "Save".into(),
             state: SemanticsState::default(),
             children: vec![],
+            bounds: None,
         });
 
         let mut win = WindowsAdapter::new();
@@ -202,6 +203,7 @@ mod tests {
             label: "Run".into(),
             state: SemanticsState::default(),
             children: vec![],
+            bounds: None,
         });
         let d1 = bridge.diff_and_sync(&tree);
         assert_eq!(d1.added_or_updated, vec![1]);
@@ -219,6 +221,7 @@ mod tests {
             label: "Stop".into(),
             state: SemanticsState::default(),
             children: vec![],
+            bounds: None,
         });
         let d3 = bridge.diff_and_sync(&tree);
         assert_eq!(d3.added_or_updated, vec![1]);
