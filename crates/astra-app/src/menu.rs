@@ -23,10 +23,7 @@ pub enum MenuItem {
     /// Visual divider line between menu groups.
     Separator,
     /// Nested submenu containing child items.
-    Submenu {
-        label: String,
-        items: Vec<MenuItem>,
-    },
+    Submenu { label: String, items: Vec<MenuItem> },
 }
 
 impl MenuItem {

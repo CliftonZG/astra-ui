@@ -42,9 +42,7 @@ pub(crate) fn key_name(key: &Key, text: Option<&str>, mods: KeyMods) -> Option<S
 pub(crate) fn scroll_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32) {
     match delta {
         MouseScrollDelta::LineDelta(x, y) => (-x * LINE_HEIGHT, -y * LINE_HEIGHT),
-        MouseScrollDelta::PixelDelta(p) => {
-            (-(p.x / scale) as f32, -(p.y / scale) as f32)
-        }
+        MouseScrollDelta::PixelDelta(p) => (-(p.x / scale) as f32, -(p.y / scale) as f32),
     }
 }
 
@@ -65,11 +63,17 @@ mod tests {
     #[test]
     fn printable_keys_use_the_typed_text_and_shortcuts_use_the_key() {
         let plain = KeyMods::default();
-        let cmd = KeyMods { primary: true, ..plain };
+        let cmd = KeyMods {
+            primary: true,
+            ..plain
+        };
         let a = Key::Character("a".into());
         assert_eq!(key_name(&a, Some("A"), plain).as_deref(), Some("A"));
         assert_eq!(key_name(&a, None, cmd).as_deref(), Some("a"));
-        assert_eq!(key_name(&Key::Named(NamedKey::Enter), Some("\r"), plain).as_deref(), Some("Enter"));
+        assert_eq!(
+            key_name(&Key::Named(NamedKey::Enter), Some("\r"), plain).as_deref(),
+            Some("Enter")
+        );
         assert_eq!(key_name(&Key::Named(NamedKey::Shift), None, plain), None);
     }
 }

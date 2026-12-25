@@ -122,7 +122,10 @@ impl MacOsTray {
             }
 
             if !config.menu.is_empty() {
-                if let Some(menu) = build_ns_menu(config.tooltip.as_deref().unwrap_or(&config.id), &config.menu) {
+                if let Some(menu) = build_ns_menu(
+                    config.tooltip.as_deref().unwrap_or(&config.id),
+                    &config.menu,
+                ) {
                     let _: () = msg_send![item, setMenu: menu];
                 }
             }
@@ -178,7 +181,8 @@ pub unsafe fn build_ns_menu(title: &str, items: &[MenuItem]) -> Option<*mut Obje
                 accelerator,
                 enabled,
             } => {
-                if let Some(item) = make_ns_item(item_cls, label, accelerator.as_deref(), Some(id)) {
+                if let Some(item) = make_ns_item(item_cls, label, accelerator.as_deref(), Some(id))
+                {
                     let flag: BOOL = if *enabled { YES } else { NO };
                     let _: () = msg_send![item, setEnabled: flag];
                     let _: () = msg_send![menu, addItem: item];

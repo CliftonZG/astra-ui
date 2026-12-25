@@ -83,7 +83,8 @@ impl LiveWindow {
         self.backend.begin_backdrop();
         self.backend.begin_overlay();
         self.backend.swap_text_engine(&mut self.astra.text_engine);
-        self.backend.submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
+        self.backend
+            .submit_backdrop_styled(&dl, w, h, FontStyle::Sans);
         self.backend.present_full_backdrop();
         self.backend.swap_text_engine(&mut self.astra.text_engine);
     }
@@ -101,7 +102,10 @@ impl MultiWindowRunner {
     fn spawn_pending(&mut self, event_loop: &ActiveEventLoop) {
         let pending = std::mem::take(&mut self.pending);
         for spec in pending {
-            if !self.manager.register(spec.label.clone(), spec.config.clone()) {
+            if !self
+                .manager
+                .register(spec.label.clone(), spec.config.clone())
+            {
                 continue;
             }
             let attrs = Window::default_attributes()

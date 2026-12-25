@@ -80,7 +80,9 @@ mod tests {
         assert!(reg.contains("ASTRA:"));
         assert_eq!(reg.len(), 1);
 
-        let res = reg.dispatch("astra://open/settings").expect("handler found");
+        let res = reg
+            .dispatch("astra://open/settings")
+            .expect("handler found");
         assert_eq!(res.unwrap(), b"handled:astra://open/settings");
         assert!(reg.dispatch("https://example.com").is_none());
         assert!(reg.dispatch("not-a-uri").is_none());

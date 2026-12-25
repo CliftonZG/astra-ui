@@ -111,7 +111,9 @@ mod tests {
         }
 
         fn on_shutdown(&mut self) {
-            self.log.borrow_mut().push(format!("shutdown:{}", self.name));
+            self.log
+                .borrow_mut()
+                .push(format!("shutdown:{}", self.name));
         }
     }
 

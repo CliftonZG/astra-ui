@@ -27,9 +27,9 @@ pub use windows::{WindowEntry, WindowManager};
 mod clipboard;
 mod input;
 mod wake;
-pub use wake::wake;
 /// Font slots for [`AppConfig::font`].
 pub use astra_text::FontStyle;
+pub use wake::wake;
 
 use astra::events::{KeyMods, UiEvent};
 use astra::text_input::TextInputEvent;
@@ -51,6 +51,30 @@ thread_local! {
     /// an app reskin at runtime (e.g. a dark/light toggle) under the `run_app` model, which
     /// otherwise fixes the theme at startup.
     static PENDING_THEME: RefCell<Option<ThemeTokens>> = const { RefCell::new(None) };
+    /// Seconds since the app started, set before each build, so a view can animate off real
+    /// elapsed time (see `frame_time`).
+    static FRAME_TIME: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+    /// Set by `request_animation_frame` during a build; the loop keeps drawing while it is true.
+    static WANT_FRAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Seconds elapsed since the app started, sampled once per frame. `0.0` outside a `run_app` build.
+/// Drive time-based animation off this: compute a tween from `frame_time()` and call
+/// [`request_animation_frame`] while it is still running.
+#[must_use]
+pub fn frame_time() -> f32 {
+    FRAME_TIME.with(std::cell::Cell::get)
+}
+
+/// Ask the managed app to draw another frame after this one, for animation. Call it from the build
+/// closure every frame an animation is still moving; stop calling it when the animation settles and
+/// the app goes back to drawing only on input or data. No-op outside a `run_app` process.
+pub fn request_animation_frame() {
+    WANT_FRAME.with(|f| f.set(true));
+}
+
+fn take_want_frame() -> bool {
+    WANT_FRAME.with(|f| f.replace(false))
 }
 
 /// Request a theme change from application code (e.g. inside the `run_app` build closure or a
@@ -72,8 +96,8 @@ fn take_pending_theme() -> Option<ThemeTokens> {
 }
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, MouseButton, WindowEvent};
-use winit::keyboard::ModifiersState;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
 
 /// Per-frame render payload passed to any [`AppRenderer`] strategy.
@@ -222,6 +246,10 @@ struct ManagedApp<B> {
     dragging_slider: Option<(String, Rect)>,
     occluded: bool,
     plugins: PluginRegistry,
+    /// When the app started, for the per-frame animation clock (`frame_time`).
+    started: std::time::Instant,
+    /// The last build asked for another animation frame; the loop keeps drawing while true.
+    animating: bool,
 }
 
 impl<V: View, B: FnMut() -> V> ManagedApp<B> {
@@ -229,7 +257,11 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         self.occluded
             || self.size.0 <= 0.0
             || self.size.1 <= 0.0
-            || self.window.as_ref().and_then(|w| w.is_minimized()).unwrap_or(false)
+            || self
+                .window
+                .as_ref()
+                .and_then(|w| w.is_minimized())
+                .unwrap_or(false)
     }
 
     fn render_now(&mut self) {
@@ -250,7 +282,11 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         // back" bug), and nothing forced a corrective repaint until the next full rebuild.
         clear_click_handlers();
         WINDOW_SIZE.with(|size| size.set((w, h)));
+        FRAME_TIME.with(|t| t.set(self.started.elapsed().as_secs_f32()));
         let view = (self.build)();
+        // The build calls `request_animation_frame` while an animation is still moving; keep that
+        // flag so the loop below schedules the next frame.
+        self.animating = take_want_frame();
         if let Some(theme) = take_pending_theme() {
             self.astra.set_theme(theme);
         }
@@ -273,6 +309,14 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
             default_style: FontStyle::Sans,
             text_engine: &mut self.astra.text_engine,
         });
+
+        // An animating frame schedules the next one, so a running tween keeps drawing without
+        // input. A still frame leaves the loop in Wait, so an idle app costs nothing.
+        if self.animating && !self.occluded {
+            if let Some(window) = self.window.as_ref() {
+                window.request_redraw();
+            }
+        }
     }
 }
 
@@ -397,11 +441,12 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                 ..
             } => {
                 let (x, y) = self.cursor;
-                let slider_rect = self
-                    .astra
-                    .hit_targets
-                    .hit_test(x, y)
-                    .and_then(|t| t.action.as_deref().filter(|a| is_slider_action(a)).map(|a| (a.to_string(), t.rect)));
+                let slider_rect = self.astra.hit_targets.hit_test(x, y).and_then(|t| {
+                    t.action
+                        .as_deref()
+                        .filter(|a| is_slider_action(a))
+                        .map(|a| (a.to_string(), t.rect))
+                });
                 if let Some((id, rect)) = slider_rect {
                     let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
                     self.dragging_slider = Some((id.clone(), rect));
@@ -427,7 +472,8 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                     shift: self.modifiers.shift_key(),
                     alt: self.modifiers.alt_key(),
                 };
-                if let Some(key) = input::key_name(&event.logical_key, event.text.as_deref(), mods) {
+                if let Some(key) = input::key_name(&event.logical_key, event.text.as_deref(), mods)
+                {
                     self.dispatch(UiEvent::KeyDown { key, mods });
                 }
             }
@@ -441,7 +487,13 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 let (x, y) = self.cursor;
                 let (dx, dy) = input::scroll_delta(delta, self.scale_factor);
-                self.dispatch(UiEvent::Scroll { x, y, dx, dy, phase: input::scroll_phase(phase) });
+                self.dispatch(UiEvent::Scroll {
+                    x,
+                    y,
+                    dx,
+                    dy,
+                    phase: input::scroll_phase(phase),
+                });
             }
             WindowEvent::RedrawRequested if !self.is_idle() => self.render_now(),
             _ => {}
@@ -451,7 +503,12 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
 
 /// Launches a native GPU window running the real [`AstraApp`] pipeline using the default `wgpu` backend.
 pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
-    run_app_with_renderer(config, PluginRegistry::new(), Box::new(WgpuRendererFactory), build);
+    run_app_with_renderer(
+        config,
+        PluginRegistry::new(),
+        Box::new(WgpuRendererFactory),
+        build,
+    );
 }
 
 /// Launches a native GPU window with registered [`AstraPlugin`] lifecycle hooks using the default `wgpu` backend.
@@ -498,6 +555,8 @@ pub fn run_app_with_renderer<V: View>(
         dragging_slider: None,
         occluded: false,
         plugins,
+        started: std::time::Instant::now(),
+        animating: false,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
