@@ -472,7 +472,15 @@ impl TextEngine {
         }
         let sf = swash_font?;
         let weight = self.slot_weight(font_slot);
-        let mut builder = self.scale_ctx.builder(sf).size(raster_px).hint(true);
+        // swash keeps variation coordinates in the shared context between builders, so a glyph
+        // of one variable font rendered after another inherited its axes (Mona Sans drawn
+        // condensed after Oswald). Clear them on every build, then set this font's own.
+        let mut builder = self
+            .scale_ctx
+            .builder(sf)
+            .normalized_coords(std::iter::empty::<i16>())
+            .size(raster_px)
+            .hint(true);
         if let Some(weight) = weight {
             builder = builder.variations([("wght", weight)]);
         }

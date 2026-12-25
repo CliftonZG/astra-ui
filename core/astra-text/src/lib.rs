@@ -334,6 +334,31 @@ mod tests {
     }
 
     #[test]
+    fn one_variable_font_does_not_inherit_another_fonts_axes() {
+        // Two variable fonts with different axes; skipped where they are not on disk.
+        let sans = std::env::var("ASTRA_TEST_VF_SANS")
+            .unwrap_or_else(|_| "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf".into());
+        let other = std::env::var("ASTRA_TEST_VF_OTHER")
+            .unwrap_or_else(|_| "/usr/share/fonts/google-noto-vf/NotoSerif[wght].ttf".into());
+        let (Ok(sans), Ok(other)) = (std::fs::read(sans), std::fs::read(other)) else {
+            return;
+        };
+        let glyph_widths = |engine: &mut TextEngine| -> Vec<u32> {
+            let line = engine.shape_line("pg", FontStyle::Sans, 40.0, 1.0);
+            line.glyphs.iter().map(|g| g.region.width).collect()
+        };
+        let mut fresh = TextEngine::new();
+        fresh.register_font(FontStyle::Sans, sans.clone(), Some(500.0));
+        let expected = glyph_widths(&mut fresh);
+
+        let mut engine = TextEngine::new();
+        engine.register_font(FontStyle::Sans, sans, Some(500.0));
+        engine.register_font(FontStyle::Display, other, Some(100.0));
+        engine.shape_line("Display", FontStyle::Display, 40.0, 1.0);
+        assert_eq!(glyph_widths(&mut engine), expected);
+    }
+
+    #[test]
     fn extended_vector_icons_resolve_and_rasterize() {
         let extra = [
             ("home", VectorIcon::Home),
