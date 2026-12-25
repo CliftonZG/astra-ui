@@ -2,7 +2,11 @@
 //!
 //! All three reuse [`ScrollState2D`] with built-in per-gesture axis locking so slow
 //! diagonal trackpad gestures never snap back in the opposite direction, and paint
-//! proportional overlay scrollbar thumbs only when content exceeds the viewport.
+//! interactive proportional overlay scrollbar thumbs only when content exceeds the viewport.
+
+pub(crate) mod input;
+
+pub(crate) use input::ScrollbarDrag;
 
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 use astra_style_layout::ThemeTokens;
@@ -78,6 +82,21 @@ impl ScrollSpec {
         (self.viewport_w, self.viewport_h)
     }
 
+    /// Returns the primary-axis viewport length (`viewport_w` or `viewport_h`).
+    #[must_use]
+    pub fn viewport_extent(&self) -> f32 {
+        match self.axis {
+            ScrollAxis::Horizontal => self.viewport_w,
+            ScrollAxis::Vertical => self.viewport_h,
+        }
+    }
+
+    /// Returns the maximum valid scroll offset along the primary axis.
+    #[must_use]
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_extent - self.viewport_extent()).max(0.0)
+    }
+
     /// Computes the visible index range `[start, end)` in O(1) time for virtualized lists.
     #[must_use]
     pub fn visible_range(&self, state: &ScrollState2D) -> (usize, usize, f32) {
@@ -110,15 +129,18 @@ pub fn is_scroll_kind(kind: &str) -> bool {
     matches!(kind, "ScrollView" | "LazyColumn" | "LazyRow")
 }
 
-struct ScrollbarPaintCtx<'a> {
-    style: &'a ScrollbarStyle,
-    hovered: bool,
-    active: bool,
-    is_rtl: bool,
+/// Live interaction, style, and fade clock state passed when painting an overlay scrollbar.
+#[derive(Debug, Clone, Copy)]
+pub struct ScrollbarPaintState<'a> {
+    pub style: &'a ScrollbarStyle,
+    pub hovered: bool,
+    pub active: bool,
+    pub is_rtl: bool,
+    pub now_secs: f64,
 }
 
 /// Paints a subtle clipped viewport frame and proportional overlay scrollbar thumb
-/// using the customizable [`ScrollbarStyle`] tokens.
+/// using the default [`ScrollbarStyle`] tokens.
 pub fn paint_scroll_chrome(
     rect: Rect,
     spec: ScrollSpec,
@@ -139,93 +161,98 @@ pub fn paint_scroll_chrome_for_dir(
     dl: &mut DisplayList,
 ) {
     let style = ScrollbarStyle::default();
-    paint_scroll_chrome_styled(
+    paint_scroll_chrome_interactive(
         rect,
         spec,
         state,
         theme,
-        ScrollbarPaintCtx {
+        ScrollbarPaintState {
             style: &style,
             hovered: false,
             active: false,
             is_rtl,
+            now_secs: 0.0,
         },
         dl,
     );
 }
 
-/// Paints a clipped overlay scrollbar configured via [`ScrollbarStyle`].
-fn paint_scroll_chrome_styled(
+/// Paints a clipped overlay scrollbar configured via [`ScrollbarPaintState`], honoring hover/active
+/// width expansion, interactive colors, RTL edge alignment, and `WhenScrolling` fade opacity.
+pub fn paint_scroll_chrome_interactive(
     rect: Rect,
     spec: ScrollSpec,
     state: &ScrollState2D,
     theme: &ThemeTokens,
-    ctx: ScrollbarPaintCtx<'_>,
+    paint: ScrollbarPaintState<'_>,
     dl: &mut DisplayList,
 ) {
-    let ScrollbarPaintCtx {
+    let ScrollbarPaintState {
         style,
         hovered,
         active,
         is_rtl,
-    } = ctx;
+        now_secs,
+    } = paint;
+    let factor = style.opacity_factor(state.last_activity_secs(), now_secs, hovered, active);
+    let Some([r, g, b, a]) =
+        style.color_for_at(state.last_activity_secs(), now_secs, hovered, active)
+    else {
+        return;
+    };
     let fg = theme.foreground;
+    let track_alpha = if active {
+        0.14
+    } else if hovered {
+        0.10
+    } else {
+        0.06
+    };
     let track_bg = ColorRgba {
         r: fg.r,
         g: fg.g,
         b: fg.b,
-        a: 0.06,
+        a: track_alpha * factor,
     };
-    let [r, g, b, a] = style.color_for(hovered, active);
     let thumb_fg = ColorRgba { r, g, b, a };
+    let radius = style.radius_for(hovered, active);
+    let vp = (rect.x, rect.y, rect.width, rect.height);
     match spec.axis {
         ScrollAxis::Vertical => {
-            let vp = (rect.x, rect.y, rect.width, rect.height);
-            if let Some((rx, ry, rw, rh)) =
-                style.vertical_thumb_rect(vp, state, spec.content_extent)
-            {
-                let (tx, ty, tw, tl) = style.vertical_track(vp);
-                let tx = if is_rtl {
-                    rect.x + style.inset_right
-                } else {
-                    tx
-                };
-                let rx = if is_rtl {
-                    rect.x + style.inset_right
-                } else {
-                    rx
-                };
+            if let Some((rx, ry, rw, rh)) = style.vertical_thumb_rect_aligned(
+                vp,
+                state,
+                spec.content_extent,
+                hovered,
+                active,
+                is_rtl,
+            ) {
+                let (tx, ty, tw, tl) = style.vertical_track_aligned(vp, hovered, active, is_rtl);
                 dl.push(DrawCommand::RoundedRect {
                     rect: Rect::new(tx, ty, tw, tl),
-                    radius: style.corner_radius,
+                    radius,
                     color: track_bg,
                 });
                 dl.push(DrawCommand::RoundedRect {
                     rect: Rect::new(rx, ry, rw, rh),
-                    radius: style.corner_radius,
+                    radius,
                     color: thumb_fg,
                 });
             }
         }
         ScrollAxis::Horizontal => {
-            let track_len = (rect.width - style.inset_top - style.inset_bottom).max(0.0);
-            let m = state.thumb_metrics_x(
-                rect.width,
-                spec.content_extent,
-                track_len,
-                style.min_thumb_len,
-            );
-            if m.visible {
-                let w = style.width.max(1.0);
-                let y = rect.y + rect.height - style.inset_right - w;
+            if let Some((rx, ry, rw, rh)) =
+                style.horizontal_thumb_rect_for(vp, state, spec.content_extent, hovered, active)
+            {
+                let (tx, ty, tl, th) = style.horizontal_track_for(vp, hovered, active);
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(rect.x + style.inset_top, y, track_len, w),
-                    radius: style.corner_radius,
+                    rect: Rect::new(tx, ty, tl, th),
+                    radius,
                     color: track_bg,
                 });
                 dl.push(DrawCommand::RoundedRect {
-                    rect: Rect::new(rect.x + style.inset_top + m.offset, y, m.length, w),
-                    radius: style.corner_radius,
+                    rect: Rect::new(rx, ry, rw, rh),
+                    radius,
                     color: thumb_fg,
                 });
             }

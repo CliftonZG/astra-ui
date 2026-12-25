@@ -489,6 +489,12 @@ pub trait ViewExt: View + Sized {
         self.on_right_click_id(id)
     }
 
+    /// Attaches an action identifier dispatched on middle click (e.g. closing tabs).
+    fn on_middle_click_id(self, action_id: impl Into<String>) -> ModifiedView<Self> {
+        let action_id = action_id.into();
+        ModifiedView::new(self, move |m| m.on_middle_click = Some(action_id))
+    }
+
     /// Attaches an action identifier dispatched on double click.
     fn on_double_click_id(self, action_id: impl Into<String>) -> ModifiedView<Self> {
         let action_id = action_id.into();

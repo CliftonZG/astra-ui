@@ -33,6 +33,15 @@ pub struct KeyMods {
     pub alt: bool,
 }
 
+/// Mouse button identifier for button-aware pointer events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PointerButton {
+    #[default]
+    Primary,
+    Secondary,
+    Middle,
+}
+
 /// Normalized input event accepted by [`AstraApp::dispatch_event`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiEvent {
@@ -49,7 +58,18 @@ pub enum UiEvent {
         y: f32,
         count: u8,
     },
+    /// Button-aware pointer press with multi-click streak (`1` = single, `2` = double, `3` = triple).
+    PointerButtonDown {
+        x: f32,
+        y: f32,
+        button: PointerButton,
+        click_count: u8,
+    },
     PointerUp,
+    /// Button-aware pointer release.
+    PointerButtonUp {
+        button: PointerButton,
+    },
     Scroll {
         x: f32,
         y: f32,
@@ -86,6 +106,14 @@ impl AstraApp {
     pub fn dispatch_event(&mut self, event: UiEvent) -> EventOutcome {
         match event {
             UiEvent::PointerMove { x, y } => {
+                if self.dragging_scrollbar.is_some() {
+                    let changed = self.drag_scrollbar(x, y);
+                    return EventOutcome {
+                        action: None,
+                        needs_redraw: changed,
+                        handled: true,
+                    };
+                }
                 if self.dragging_split_id.is_some() {
                     let (changed, action) = self.drag_split(x, y);
                     return EventOutcome {
@@ -110,22 +138,22 @@ impl AstraApp {
                         handled: true,
                     };
                 }
+                let sb_changed = self.update_scrollbar_hover(x, y);
                 let prev = self.hit_targets.hovered_id();
                 let next = self.pointer_move(x, y);
-                let changed = prev != next;
+                let changed = prev != next || sb_changed;
                 EventOutcome {
                     action: None,
                     needs_redraw: changed,
-                    handled: next.is_some(),
+                    handled: next.is_some() || sb_changed || self.hovered_scrollbar.is_some(),
                 }
             }
             UiEvent::PointerDown { x, y } => {
-                if self.overlays.handle_outside_click(x, y) {
-                    return EventOutcome {
-                        action: None,
-                        needs_redraw: true,
-                        handled: true,
-                    };
+                if let Some(out) = self.dispatch_overlay_pointer_down(x, y, PointerButton::Primary) {
+                    return out;
+                }
+                if let Some(out) = self.begin_scrollbar_drag(x, y) {
+                    return out;
                 }
                 let prev_focus = self.hit_targets.focused_id();
                 let action = self.pointer_click(x, y);
@@ -198,7 +226,14 @@ impl AstraApp {
                     handled: selected || action_or_focus(self),
                 }
             }
-            UiEvent::PointerUp => {
+            UiEvent::PointerButtonDown {
+                x,
+                y,
+                button,
+                click_count,
+            } => self.dispatch_pointer_button_down(x, y, button, click_count),
+            UiEvent::PointerUp | UiEvent::PointerButtonUp { button: PointerButton::Primary } => {
+                let was_sb_drag = self.end_scrollbar_drag();
                 let tab_action = self.commit_tab_drag();
                 let was_tab_drag = tab_action.is_some();
                 let was_text_drag = self.dragging_text_id.take().is_some();
@@ -206,10 +241,11 @@ impl AstraApp {
                 self.split_drag_origin = None;
                 EventOutcome {
                     action: tab_action,
-                    needs_redraw: was_tab_drag,
-                    handled: was_text_drag || was_split_drag || was_tab_drag,
+                    needs_redraw: was_tab_drag || was_sb_drag,
+                    handled: was_text_drag || was_split_drag || was_tab_drag || was_sb_drag,
                 }
             }
+            UiEvent::PointerButtonUp { .. } => EventOutcome::default(),
             UiEvent::Scroll {
                 x,
                 y,
@@ -237,6 +273,9 @@ impl AstraApp {
     }
 
     fn dispatch_key_down(&mut self, key: &str, mods: KeyMods) -> EventOutcome {
+        if let Some(out) = self.dispatch_overlay_key_down(key, mods) {
+            return out;
+        }
         if key.eq_ignore_ascii_case("Tab") {
             let change = if mods.shift {
                 self.hit_targets.focus_prev()
@@ -271,6 +310,9 @@ impl AstraApp {
         }
 
         if key.eq_ignore_ascii_case("Escape") {
+            if let Some(outcome) = self.cancel_scrollbar_drag() {
+                return outcome;
+            }
             if let Some(outcome) = self.cancel_split_drag() {
                 return outcome;
             }
@@ -303,6 +345,11 @@ impl AstraApp {
             }
             if mods.primary && self.is_dock_tab(fid) {
                 if let Some(outcome) = self.handle_dock_tab_key(fid, key, mods.shift, mods.alt) {
+                    return outcome;
+                }
+            }
+            if !mods.primary && !mods.alt {
+                if let Some(outcome) = self.handle_tab_roving_key(fid, key) {
                     return outcome;
                 }
             }
@@ -451,11 +498,13 @@ impl AstraApp {
     fn is_text_field_node(&self, id: u64) -> bool {
         self.nodes
             .get(&id)
-            .is_some_and(|n| matches!(n.kind.as_str(), "TextField" | "TextEditor"))
+            .is_some_and(|n| matches!(n.kind.as_str(), "TextField" | "TextEditor" | "TextArea"))
     }
 
     fn is_text_editor_node(&self, id: u64) -> bool {
-        self.nodes.get(&id).is_some_and(|n| n.kind == "TextEditor")
+        self.nodes
+            .get(&id)
+            .is_some_and(|n| matches!(n.kind.as_str(), "TextEditor" | "TextArea"))
     }
 }
 

@@ -4,9 +4,13 @@
 //! outside-click and Escape dismissal first, and anchored overlays resolve viewport-clamped
 //! bounds via [`astra_widgets::OverlayPlacement::resolve`].
 
+pub use crate::paint::overlay_render::OverlayHitTarget;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect};
 use astra_style_layout::{ThemeMode, ThemeTokens};
-use astra_widgets::{OverlayPlacement, OverlayRect, ViewNode};
+use astra_widgets::{
+    ButtonStyle, ContextMenu, Dialog, OverlayPlacement, OverlayRect, SemanticsRoleTag, View,
+    ViewExt, ViewNode,
+};
 
 const DEFAULT_OVERLAY_GAP: f32 = 6.0;
 const DEFAULT_VIEWPORT_MARGIN: f32 = 8.0;
@@ -19,6 +23,155 @@ pub struct OverlayEntry {
     pub dismiss_on_outside: bool,
     pub modal_scrim: bool,
     pub content: ViewNode,
+}
+
+impl OverlayEntry {
+    /// Builds a viewport-clamped context-menu overlay from a [`ContextMenu`] model.
+    #[must_use]
+    pub fn context_menu(
+        id: impl Into<String>,
+        anchor_xy: (f32, f32),
+        viewport: Rect,
+        menu: &ContextMenu,
+    ) -> Self {
+        let (row_h, sep_h, width) = (28.0_f32, 9.0_f32, 220.0_f32);
+        let mut est_h = 12.0_f32;
+        let mut list = crate::ui::vstack(2.0);
+        for item in &menu.items {
+            if item.separator_before {
+                est_h += sep_h;
+                list = list.push(crate::ui::divider());
+            }
+            est_h += row_h + 2.0;
+            let mut row = crate::ui::hstack(8.0)
+                .push(crate::ui::text(&item.label).font_size(12.5))
+                .push(crate::ui::spacer());
+            if let Some(sc) = &item.shortcut {
+                row = row.push(crate::ui::text(sc).font_size(11.0).opacity(0.6));
+            }
+            let btn = row
+                .pad_xy(10.0, 5.0)
+                .rounded(5.0)
+                .fill_width()
+                .height(row_h)
+                .role(SemanticsRoleTag::Button)
+                .a11y_label(&item.label)
+                .on_click_id(&item.id)
+                .disabled(!item.enabled)
+                .opacity(if item.enabled { 1.0 } else { 0.45 });
+            list = list.push(btn);
+        }
+        let anchor = Rect::new(anchor_xy.0, anchor_xy.1, 1.0, 1.0);
+        let rect = OverlayStack::anchored_rect(
+            anchor,
+            (width, est_h.max(36.0)),
+            OverlayPlacement::Bottom,
+            viewport,
+        );
+        let mut next_id = 1;
+        Self {
+            id: id.into(),
+            rect,
+            dismiss_on_outside: true,
+            modal_scrim: false,
+            content: list.pad(6.0).width(width).into_node(&mut next_id),
+        }
+    }
+
+    /// Builds an anchored, viewport-clamped popover overlay wrapping `content`.
+    #[must_use]
+    pub fn popover(
+        id: impl Into<String>,
+        anchor: Rect,
+        size: (f32, f32),
+        placement: OverlayPlacement,
+        viewport: Rect,
+        content: impl View,
+    ) -> Self {
+        let rect = OverlayStack::anchored_rect(anchor, size, placement, viewport);
+        let mut next_id = 1;
+        Self {
+            id: id.into(),
+            rect,
+            dismiss_on_outside: true,
+            modal_scrim: false,
+            content: content.into_node(&mut next_id),
+        }
+    }
+
+    /// Builds a lightweight floating tooltip anchored to `anchor`.
+    #[must_use]
+    pub fn tooltip(
+        id: impl Into<String>,
+        anchor: Rect,
+        placement: OverlayPlacement,
+        viewport: Rect,
+        label: impl Into<String>,
+    ) -> Self {
+        let label = label.into();
+        let width = (label.chars().count() as f32 * 7.2 + 20.0).clamp(48.0, 320.0);
+        let rect = OverlayStack::anchored_rect(anchor, (width, 28.0), placement, viewport);
+        let mut next_id = 1;
+        let view = crate::ui::text(label).font_size(12.0).pad_xy(10.0, 5.0);
+        Self {
+            id: id.into(),
+            rect,
+            dismiss_on_outside: true,
+            modal_scrim: false,
+            content: view.into_node(&mut next_id),
+        }
+    }
+
+    /// Builds a centered modal dialog overlay with backdrop scrim and confirm/cancel actions.
+    #[must_use]
+    pub fn dialog(
+        id: impl Into<String>,
+        viewport: Rect,
+        size: (f32, f32),
+        dialog: &Dialog,
+        body: impl View + 'static,
+    ) -> Self {
+        let w = size.0.min((viewport.width - 32.0).max(160.0));
+        let h = size.1.min((viewport.height - 32.0).max(100.0));
+        let rect = Rect::new(
+            viewport.x + (viewport.width - w) * 0.5,
+            viewport.y + (viewport.height - h) * 0.5,
+            w,
+            h,
+        );
+        let mut col =
+            crate::ui::vstack(10.0).push(crate::ui::text(&dialog.title).font_size(16.0).bold());
+        if let Some(text) = &dialog.body {
+            col = col.push(crate::ui::text(text).font_size(13.0));
+        }
+        col = col.push(body);
+        if dialog.cancel_label.is_some() || dialog.confirm_label.is_some() {
+            let mut actions = crate::ui::hstack(8.0).push(crate::ui::spacer());
+            if let Some(cancel) = &dialog.cancel_label {
+                actions = actions.push(
+                    crate::ui::button(cancel)
+                        .style(ButtonStyle::Ghost)
+                        .on_click_id("dialog:cancel"),
+                );
+            }
+            if let Some(confirm) = &dialog.confirm_label {
+                actions = actions.push(
+                    crate::ui::button(confirm)
+                        .style(ButtonStyle::Primary)
+                        .on_click_id("dialog:confirm"),
+                );
+            }
+            col = col.push(actions);
+        }
+        let mut next_id = 1;
+        Self {
+            id: id.into(),
+            rect,
+            dismiss_on_outside: dialog.dismissible,
+            modal_scrim: true,
+            content: col.pad(16.0).into_node(&mut next_id),
+        }
+    }
 }
 
 /// Ordered z-layer stack of active overlays (bottom-to-top).

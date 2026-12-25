@@ -7,13 +7,18 @@ mod controls;
 mod text_field;
 
 pub(crate) use controls::button_colors;
-use controls::{paint_checkbox, paint_progress_bar, paint_slider, paint_switch};
+use controls::{
+    paint_checkbox, paint_focus_ring, paint_progress_bar, paint_slider, paint_split_divider,
+    paint_switch,
+};
 use text_field::{paint_text_field, TextFieldPaintCtx};
 
 use crate::measure::resolve_line_height;
 pub use crate::measure::{measure_view_node, measure_view_node_with_engine};
 use crate::rich_widgets::{decode_editor_spec, decode_image_spec, paint_text_editor, ImageFit};
-use crate::scroll::{paint_scroll_chrome_for_dir, ScrollSpec};
+use crate::scroll::{
+    paint_scroll_chrome_for_dir, paint_scroll_chrome_interactive, ScrollSpec, ScrollbarPaintState,
+};
 use crate::text_layout::{
     resolve_font_style, resolve_text_align_for_dir, wrap_text_lines, WrapOptions,
 };
@@ -77,59 +82,19 @@ pub struct PaintContext<'a> {
     pub is_rtl: bool,
 }
 
-/// Draws the visible split divider centered inside the (wider) handle `rect`.
-///
-/// The label is `"H"` for a horizontal split (vertical divider line) or `"V"` for a vertical
-/// split (horizontal divider line). A thickness above 1px draws a thin filled strip.
-fn paint_split_divider(rect: Rect, label: &str, color: ColorRgba, dl: &mut DisplayList) {
-    let mut fields = label.split(':');
-    let axis = fields.next().unwrap_or(label);
-    let thickness = fields
-        .next()
-        .and_then(|t| t.parse::<f32>().ok())
-        .unwrap_or(1.0)
-        .max(0.0);
-    let horizontal_split = axis != "V";
-    if horizontal_split {
-        let cx = rect.x + rect.width * 0.5;
-        if thickness <= 1.0 {
-            dl.push(DrawCommand::Hairline {
-                x0: cx,
-                y0: rect.y,
-                x1: cx,
-                y1: rect.y + rect.height,
-                color,
-            });
-        } else {
-            dl.push(DrawCommand::RoundedRect {
-                rect: Rect::new(cx - thickness * 0.5, rect.y, thickness, rect.height),
-                radius: 0.0,
-                color,
-            });
-        }
-    } else {
-        let cy = rect.y + rect.height * 0.5;
-        if thickness <= 1.0 {
-            dl.push(DrawCommand::Hairline {
-                x0: rect.x,
-                y0: cy,
-                x1: rect.x + rect.width,
-                y1: cy,
-                color,
-            });
-        } else {
-            dl.push(DrawCommand::RoundedRect {
-                rect: Rect::new(rect.x, cy - thickness * 0.5, rect.width, thickness),
-                radius: 0.0,
-                color,
-            });
-        }
-    }
-}
-
 /// Lowers a single [`ViewNode`] into real backend-agnostic [`DrawCommand`]s inside `rect`.
 #[must_use]
 pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> DisplayList {
+    paint_view_node_with_scrollbar(node, rect, ctx, None)
+}
+
+#[must_use]
+pub(crate) fn paint_view_node_with_scrollbar(
+    node: &ViewNode,
+    rect: Rect,
+    ctx: PaintContext<'_>,
+    scrollbar: Option<ScrollbarPaintState<'_>>,
+) -> DisplayList {
     let PaintContext {
         style,
         theme,
@@ -254,7 +219,11 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                     });
                 }
                 dl.push(DrawCommand::PushClip { rect });
-                paint_scroll_chrome_for_dir(rect, spec, st, theme, is_rtl, &mut dl);
+                if let Some(sb) = scrollbar {
+                    paint_scroll_chrome_interactive(rect, spec, st, theme, sb, &mut dl);
+                } else {
+                    paint_scroll_chrome_for_dir(rect, spec, st, theme, is_rtl, &mut dl);
+                }
                 dl.push(DrawCommand::PopClip);
             }
         }
@@ -285,9 +254,31 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 }
             }
         }
+        "ContextMenu" | "Popover" | "Tooltip" | "Dialog" | "AlertDialog" => {
+            crate::paint::overlay_render::paint_overlay_widget(
+                rect, label, font_size, text_col, theme, &mut dl,
+            );
+        }
         "TextEditor" => {
             let (_, _, placeholder) = decode_editor_spec(label);
             paint_text_editor(rect, placeholder, text_state, flags.focused, theme, &mut dl);
+        }
+        "TextArea" => {
+            crate::text_area::paint_text_area(
+                crate::text_area::TextAreaPaintCtx {
+                    node,
+                    rect,
+                    radius,
+                    raw_label: label,
+                    text_col,
+                    explicit_bg,
+                    focused: flags.focused,
+                    theme,
+                    text_state,
+                    text_engine,
+                },
+                &mut dl,
+            );
         }
         "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" | "Dock" | "DockPane"
         | "DockTabBar" | "DockTabItem" => {
@@ -384,6 +375,16 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 });
             }
         }
+        "RichText" => {
+            let pad = crate::reconcile::node_padding_for_dir(node, is_rtl);
+            let inner = Rect::new(
+                rect.x + pad.left,
+                rect.y + pad.top,
+                (rect.width - pad.left - pad.right).max(0.0),
+                (rect.height - pad.top - pad.bottom).max(0.0),
+            );
+            crate::ui_widgets::rich_text::paint_rich_text(label, inner, text_col, &mut dl);
+        }
         "Button" | "DockTab" => {
             let preset = node
                 .modifiers
@@ -414,6 +415,9 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 align: TextAlign::Center,
                 color: fg,
             });
+            if flags.focused {
+                paint_focus_ring(rect, radius, theme, &mut dl);
+            }
         }
         "Switch" => paint_switch(
             rect,
@@ -471,6 +475,15 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 color: bg,
             });
         }
+    }
+    if flags.focused
+        && !matches!(
+            node.kind.as_str(),
+            "Button" | "DockTab" | "TextField" | "TextEditor" | "TextArea"
+        )
+        && node.modifiers.role.is_some_and(astra_widgets::SemanticsRoleTag::is_interactive)
+    {
+        paint_focus_ring(rect, radius, theme, &mut dl);
     }
     dl
 }

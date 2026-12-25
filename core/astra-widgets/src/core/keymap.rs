@@ -17,6 +17,17 @@ pub enum KeyMatch<'a> {
     NoMatch,
 }
 
+/// Human-readable binding summary returned by [`Keymap`] introspection methods.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyBindingInfo {
+    /// Space-separated normalized chord (e.g. `"cmd-k cmd-s"`).
+    pub chord: String,
+    /// Action identifier triggered when the chord matches.
+    pub action: String,
+    /// Optional focus context scope (e.g. `"Editor"`), or `None` for global bindings.
+    pub context: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 struct KeyBinding {
     chord: Vec<String>,
@@ -57,6 +68,64 @@ impl Keymap {
     /// Clears any in-progress multi-stroke chord.
     pub fn reset_pending(&mut self) {
         self.pending.clear();
+    }
+
+    /// Returns the currently buffered strokes of an in-progress multi-stroke chord
+    /// (empty when idle). Ideal for rendering a live status-bar or Which-Key HUD (`⌘K …`).
+    #[must_use]
+    pub fn pending_chord(&self) -> &[String] {
+        &self.pending
+    }
+
+    /// Returns `true` when one or more prefix strokes are buffered awaiting completion.
+    #[must_use]
+    pub fn is_chord_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Returns every binding targeting `action` (for Command Palette badges, tooltips, and `C-h k`).
+    #[must_use]
+    pub fn bindings_for_action(&self, action: &str) -> Vec<KeyBindingInfo> {
+        self.bindings
+            .iter()
+            .filter(|b| b.action == action)
+            .map(Self::binding_info)
+            .collect()
+    }
+
+    /// Returns every binding whose chord starts with `prefix` and applies in `active_context`
+    /// (for live Which-Key chord continuation popups).
+    #[must_use]
+    pub fn bindings_for_prefix(
+        &self,
+        prefix: &[String],
+        active_context: Option<&str>,
+    ) -> Vec<KeyBindingInfo> {
+        self.bindings
+            .iter()
+            .filter(|b| {
+                b.context
+                    .as_deref()
+                    .is_none_or(|req| active_context == Some(req))
+                    && b.chord.len() > prefix.len()
+                    && b.chord[..prefix.len()] == *prefix
+            })
+            .map(Self::binding_info)
+            .collect()
+    }
+
+    /// Returns all registered bindings in declaration order.
+    #[must_use]
+    pub fn all_bindings(&self) -> Vec<KeyBindingInfo> {
+        self.bindings.iter().map(Self::binding_info).collect()
+    }
+
+    fn binding_info(b: &KeyBinding) -> KeyBindingInfo {
+        KeyBindingInfo {
+            chord: b.chord.join(" "),
+            action: b.action.clone(),
+            context: b.context.clone(),
+        }
     }
 
     /// Feeds one normalized keystroke (e.g. `"cmd-k"`) given the active focus context chain.
@@ -221,10 +290,21 @@ mod tests {
         km.bind("cmd-s", "editor_save_format", Some("Editor"));
 
         assert_eq!(km.dispatch("cmd-k", None), KeyMatch::Pending);
+        assert_eq!(km.pending_chord(), &["cmd-k"]);
+        assert!(km.is_chord_pending());
+        let continuations = km.bindings_for_prefix(km.pending_chord(), None);
+        assert_eq!(continuations.len(), 1);
+        assert_eq!(continuations[0].action, "open_shortcuts");
         assert_eq!(
             km.dispatch("cmd-s", None),
             KeyMatch::Matched("open_shortcuts")
         );
+        assert!(km.pending_chord().is_empty());
+
+        let save_bindings = km.bindings_for_action("save_file");
+        assert_eq!(save_bindings.len(), 1);
+        assert_eq!(save_bindings[0].chord, "cmd-s");
+        assert!(km.all_bindings().len() >= 3);
 
         assert_eq!(km.dispatch("cmd-s", None), KeyMatch::Matched("save_file"));
         assert_eq!(

@@ -17,14 +17,12 @@ use crate::hit_test::HitTarget;
 use crate::host::DeclarativeHost;
 use crate::prelude::{Constraints, EventOutcome, UiEvent, View};
 use crate::reconcile::ReconcileStats;
-use crate::text_input::TextInputEvent;
-use astra_devtools::{
-    AutomationCommand, AutomationHandler, AutomationNode, AutomationResponse, FrameProfile,
-};
+use astra_devtools::FrameProfile;
 use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_render::DisplayList;
 use std::time::Duration;
 
+mod automation;
 mod preview;
 pub use preview::{PreviewCell, PreviewCellsExt, PreviewEnv, PreviewMatrix, ThemeVariant};
 
@@ -43,73 +41,6 @@ const fn empty_profile() -> FrameProfile {
         nodes_repainted: 0,
         nodes_reused: 0,
         gpu_bytes: 0,
-    }
-}
-
-/// Lets external tools (see `astra_devtools::DevtoolsServer`) inspect and drive a [`TestScene`].
-///
-/// The scene does not keep its `View`, so actions update retained state but the caller must
-/// re-render to see new frames. `frame_ms` is reported as `0.0` (not measured here).
-impl AutomationHandler for TestScene {
-    fn handle_command(&mut self, cmd: AutomationCommand) -> AutomationResponse {
-        match cmd {
-            AutomationCommand::QueryNodes { filter } => {
-                let focused = self.host.hit_targets.focused_id();
-                let targets = self.host.hit_targets.targets();
-                let nodes = self
-                    .host
-                    .semantics
-                    .iter()
-                    .filter(|(_, n)| filter.as_deref().is_none_or(|f| n.label.contains(f)))
-                    .map(|(id, n)| AutomationNode {
-                        id: *id,
-                        role: format!("{:?}", n.role),
-                        label: n.label.clone(),
-                        bounds: targets.iter().find(|t| t.id == *id).map_or([0.0; 4], |t| {
-                            [t.rect.x, t.rect.y, t.rect.width, t.rect.height]
-                        }),
-                        focused: focused == Some(*id),
-                    })
-                    .collect();
-                AutomationResponse::Nodes { nodes }
-            }
-            AutomationCommand::ClickLabel { label } => match self.click_label(&label) {
-                Some(_) => AutomationResponse::Ok {
-                    message: format!("clicked {label}"),
-                },
-                None => AutomationResponse::NotFound { query: label },
-            },
-            AutomationCommand::InputText { text } => {
-                let out = self.dispatch(UiEvent::Text(TextInputEvent::Insert(text)));
-                if out.handled {
-                    AutomationResponse::Ok {
-                        message: "text inserted".into(),
-                    }
-                } else {
-                    AutomationResponse::Error {
-                        message: "no focused text field".into(),
-                    }
-                }
-            }
-            AutomationCommand::Resize { width, height } => {
-                match self.resize(Constraints {
-                    max_width: width,
-                    max_height: height,
-                }) {
-                    Some(_) => AutomationResponse::Ok {
-                        message: format!("resized to {width}x{height}"),
-                    },
-                    None => AutomationResponse::Error {
-                        message: "scene is not mounted".into(),
-                    },
-                }
-            }
-            AutomationCommand::GetMetrics => AutomationResponse::Metrics {
-                node_count: self.host.semantics.iter().count(),
-                frame_ms: 0.0,
-                hit_target_count: self.host.hit_targets.targets().len(),
-            },
-        }
     }
 }
 
@@ -151,10 +82,23 @@ impl SceneSnapshot {
     }
 }
 
+/// Pixel metadata returned by a pluggable [`TestScene`] screenshot capture callback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenshotCapture {
+    pub width: u32,
+    pub height: u32,
+    pub pixel_hash: u64,
+}
+
+type ScreenshotHandler = Box<
+    dyn FnMut(&DisplayList, Constraints, f32, Option<&str>) -> Result<ScreenshotCapture, String>,
+>;
+
 /// An explicitly sized, retained component scene with no platform event loop.
 pub struct TestScene {
     pub host: DeclarativeHost,
     constraints: Constraints,
+    screenshot_handler: Option<ScreenshotHandler>,
 }
 
 impl TestScene {
@@ -164,7 +108,31 @@ impl TestScene {
         Self {
             host: DeclarativeHost::default(),
             constraints,
+            screenshot_handler: None,
         }
+    }
+
+    /// Attaches a screenshot rasterizer (e.g. `astra-render-software`) so
+    /// [`astra_devtools::AutomationCommand::CaptureScreenshot`] returns live dimensions, pixel hashes, and files.
+    #[must_use]
+    pub fn with_screenshot_handler(
+        mut self,
+        handler: impl FnMut(&DisplayList, Constraints, f32, Option<&str>) -> Result<ScreenshotCapture, String>
+            + 'static,
+    ) -> Self {
+        self.screenshot_handler = Some(Box::new(handler));
+        self
+    }
+
+    /// Replaces or clears the screenshot rasterizer callback on an existing scene.
+    pub fn set_screenshot_handler(
+        &mut self,
+        handler: Option<
+            impl FnMut(&DisplayList, Constraints, f32, Option<&str>) -> Result<ScreenshotCapture, String>
+                + 'static,
+        >,
+    ) {
+        self.screenshot_handler = handler.map(|h| Box::new(h) as ScreenshotHandler);
     }
 
     /// First call mounts; later calls reconcile. No background pumping or sleeps.

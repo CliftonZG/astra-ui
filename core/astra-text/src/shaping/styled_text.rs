@@ -10,9 +10,12 @@ use std::ops::Range;
 pub struct SpanStyle {
     pub bold: bool,
     pub italic: bool,
+    pub code: bool,
     pub underline: bool,
+    pub wavy_underline: bool,
     pub strikethrough: bool,
     pub color_rgba: Option<[f32; 4]>,
+    pub bg_rgba: Option<[f32; 4]>,
     pub link: Option<String>,
 }
 
@@ -65,6 +68,18 @@ impl StyledText {
             segment,
             SpanStyle {
                 bold: true,
+                ..SpanStyle::default()
+            },
+        )
+    }
+
+    /// Appends inline monospace code text.
+    #[must_use]
+    pub fn code(self, segment: &str) -> Self {
+        self.push_styled(
+            segment,
+            SpanStyle {
+                code: true,
                 ..SpanStyle::default()
             },
         )

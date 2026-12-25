@@ -24,7 +24,8 @@ pub use icon_sys::icons;
 pub(crate) use icon_sys::icons_extra;
 pub use markdown::{parse_inline, parse_markdown, MdBlock};
 pub(crate) use shaping::font_loader;
-pub use shaping::{markdown, paragraph, shaper, styled_text};
+pub use shaping::{markdown, metrics, paragraph, shaper, styled_text};
+pub use metrics::{FontMetrics, MonoCellMetrics, ShapeFeatures, ShapedCluster};
 pub use styled_text::{SpanStyle, StyledSpan, StyledText};
 
 pub use atlas::{AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
@@ -426,6 +427,12 @@ mod tests {
             ("volume", VectorIcon::Volume),
             ("maximize", VectorIcon::Maximize),
             ("minimize", VectorIcon::Minimize),
+            ("git-commit", VectorIcon::GitCommit),
+            ("git-merge", VectorIcon::GitMerge),
+            ("git-diff", VectorIcon::GitDiff),
+            ("collapse-all", VectorIcon::CollapseAll),
+            ("reveal", VectorIcon::Reveal),
+            ("file-code", VectorIcon::FileCode),
         ];
         let mut engine = TextEngine::new();
         for (name, expected) in extra {

@@ -4,10 +4,11 @@ use crate::glass::{push_glass_quad, GlassBatch};
 use crate::image_pipeline::{push_image_quad, ImageDrawBatch};
 pub use crate::tessellator_geom::srgb_to_linear;
 use crate::tessellator_geom::{
-    map_text_style, push_glyph_quad, push_gradient_quad, push_hairline_quad, push_ripple_quad,
-    push_sdf_quad, push_shaped_line, scale_alpha, GradientSpec, HairlineSpec, RippleSpec,
-    SdfParams, SurfaceMetrics,
+    map_text_style, push_glyph_quad, push_gradient_quad, push_hairline_quad, push_rich_text_run,
+    push_ripple_quad, push_sdf_quad, push_shaped_line, scale_alpha, GradientSpec, HairlineSpec,
+    RichRunParams, RippleSpec, SdfParams, SurfaceMetrics,
 };
+use crate::tessellator_vector::{push_circle, push_cubic_bezier, push_line_segment};
 use astra_render::{
     BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, TextAlign,
 };
@@ -270,6 +271,56 @@ pub fn tessellate_display_list_with_effects(
                     surface,
                 );
             }
+            DrawCommand::Line {
+                start,
+                end,
+                width,
+                color,
+            } => {
+                push_line_segment(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *start,
+                    *end,
+                    *width,
+                    scale_alpha(*color, opacity),
+                    surface,
+                );
+            }
+            DrawCommand::CubicBezier {
+                p0,
+                p1,
+                p2,
+                p3,
+                width,
+                color,
+            } => {
+                push_cubic_bezier(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *p0,
+                    *p1,
+                    *p2,
+                    *p3,
+                    *width,
+                    scale_alpha(*color, opacity),
+                    surface,
+                );
+            }
+            DrawCommand::Circle {
+                center,
+                radius,
+                fill,
+                stroke,
+            } => {
+                push_circle(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *center,
+                    *radius,
+                    *fill,
+                    *stroke,
+                    opacity,
+                    surface,
+                );
+            }
             DrawCommand::TextRun {
                 origin,
                 text,
@@ -467,6 +518,30 @@ pub fn tessellate_display_list_with_effects(
                 let origin_y = rect.y + (rect.height - shaped.line_height) * 0.5;
                 let out = &mut batches.last_mut().expect("batch").vertices;
                 push_shaped_line(out, &shaped, (origin_x, origin_y), c, surface);
+            }
+            DrawCommand::RichTextRun {
+                origin,
+                text,
+                font_size,
+                default_style,
+                default_color,
+                spans,
+            } => {
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                push_rich_text_run(
+                    out,
+                    RichRunParams {
+                        origin: *origin,
+                        text: text.as_str(),
+                        font_size: *font_size,
+                        default_style: *default_style,
+                        default_color: *default_color,
+                        spans,
+                        opacity,
+                    },
+                    text_engine,
+                    surface,
+                );
             }
             DrawCommand::Icon { rect, name, color } => {
                 if let Some(icon) = VectorIcon::from_name(name) {

@@ -88,18 +88,102 @@ impl ExtentCache {
         changed
     }
 
+    /// Returns the currently cached measured extent for `(key, content_type)`, if any.
+    #[must_use]
+    pub fn measured_extent(&self, key: &str, content_type: Option<&str>) -> Option<f32> {
+        let cache_key = Self::cache_key(key, content_type);
+        self.measured_by_key
+            .get(&cache_key)
+            .or_else(|| self.measured_by_key.get(key))
+            .copied()
+    }
+
+    /// Invalidates a single cached item by key without discarding unrelated measurements.
+    ///
+    /// Returns `true` if a cached entry was present and removed.
+    pub fn invalidate_key(&mut self, key: &str, content_type: Option<&str>) -> bool {
+        self.remove_key(key, content_type)
+    }
+
+    /// Invalidates a single item at `index` and incrementally patches `prefix_offsets` from
+    /// `index` onward back to `estimated_extent` without clearing any other cached keys.
+    ///
+    /// Updating the tail item (e.g. a streaming chat turn) runs in O(1) time.
+    pub fn invalidate_index(
+        &mut self,
+        index: usize,
+        key: &str,
+        content_type: Option<&str>,
+    ) -> bool {
+        let prev_rev = self.revision;
+        let removed = self.remove_key(key, content_type);
+        if self.can_patch_prefix_at(index, prev_rev) {
+            self.patch_prefix_at(index, self.estimated_extent);
+            self.cached_revision = self.revision;
+        }
+        removed
+    }
+
+    /// Updates the measured extent of a single item at `index` and incrementally shifts
+    /// `prefix_offsets[index + 1..]` in place without rebuilding earlier rows or discarding
+    /// other cached keys. Updating the tail item runs in O(1) time.
+    pub fn update_item_extent(
+        &mut self,
+        index: usize,
+        key: &str,
+        content_type: Option<&str>,
+        extent: f32,
+    ) -> bool {
+        let prev_rev = self.revision;
+        let changed = self.record_measured(key, content_type, extent);
+        if changed && self.can_patch_prefix_at(index, prev_rev) {
+            self.patch_prefix_at(index, extent.max(1.0));
+            self.cached_revision = self.revision;
+        }
+        changed
+    }
+
     /// Evicts a single cached key on explicit disposal.
     pub fn remove_key(&mut self, key: &str, content_type: Option<&str>) -> bool {
-        let cache_key = match content_type {
-            Some(ct) if !ct.is_empty() => format!("{ct}::{key}"),
-            _ => key.to_owned(),
-        };
+        let cache_key = Self::cache_key(key, content_type);
         let removed = self.measured_by_key.remove(&cache_key).is_some();
         if removed {
             self.recency.retain(|k| k != &cache_key);
             self.revision = self.revision.wrapping_add(1);
         }
         removed
+    }
+
+    fn cache_key(key: &str, content_type: Option<&str>) -> String {
+        match content_type {
+            Some(ct) if !ct.is_empty() => format!("{ct}::{key}"),
+            _ => key.to_owned(),
+        }
+    }
+
+    fn can_patch_prefix_at(&self, index: usize, prev_rev: u64) -> bool {
+        self.cached_revision == prev_rev
+            && self.cached_total_items > 0
+            && index < self.cached_total_items
+            && self.prefix_offsets.len() == self.cached_total_items + 1
+    }
+
+    fn patch_prefix_at(&mut self, index: usize, next_extent: f32) {
+        let gap = if index + 1 < self.cached_total_items {
+            self.spacing
+        } else {
+            0.0
+        };
+        let old_extent =
+            (self.prefix_offsets[index + 1] - self.prefix_offsets[index] - gap).max(1.0);
+        let delta = next_extent.max(1.0) - old_extent;
+        if delta.abs() <= f32::EPSILON {
+            return;
+        }
+        for slot in &mut self.prefix_offsets[index + 1..] {
+            *slot = (*slot + delta).max(0.0);
+        }
+        self.cached_key_count = self.measured_by_key.len();
     }
 
     /// Clears all measured extents (for host resets or workspace switches).

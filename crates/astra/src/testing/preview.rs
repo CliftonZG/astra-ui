@@ -211,6 +211,7 @@ impl PreviewEnv {
                 max_width: self.width,
                 max_height: self.height,
             },
+            screenshot_handler: None,
         };
         if let Some(catalog) = &self.catalog {
             scene.host.set_catalog(catalog.clone());

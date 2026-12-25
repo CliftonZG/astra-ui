@@ -14,6 +14,12 @@ const NS_CONTROL_STATE_ON: isize = 1;
 const NS_CONTROL_STATE_OFF: isize = 0;
 const NS_VARIABLE_STATUS_ITEM_LENGTH: f64 = -1.0;
 
+/// AppKit `NSEventModifierFlags` bitmasks for `NSMenuItem::setKeyEquivalentModifierMask:`.
+const NS_EVENT_MODIFIER_FLAG_SHIFT: usize = 1 << 17;
+const NS_EVENT_MODIFIER_FLAG_CONTROL: usize = 1 << 18;
+const NS_EVENT_MODIFIER_FLAG_OPTION: usize = 1 << 19;
+const NS_EVENT_MODIFIER_FLAG_COMMAND: usize = 1 << 20;
+
 type MenuCallback = Box<dyn FnMut(&str) + Send>;
 
 static MENU_HANDLER: Mutex<Option<MenuCallback>> = Mutex::new(None);
@@ -252,9 +258,9 @@ unsafe fn make_ns_item(
 ) -> Option<*mut Object> {
     let alloc: *mut Object = msg_send![item_cls, alloc];
     let title_ns = ns_string(label)?;
-    let key = accelerator
-        .map(key_equivalent_from_accelerator)
-        .unwrap_or_default();
+    let (key, modifier_mask) = accelerator
+        .map(parse_accelerator)
+        .unwrap_or_else(|| (String::new(), 0));
     let key_ns = ns_string(&key)?;
     let item: *mut Object = msg_send![
         alloc,
@@ -264,6 +270,9 @@ unsafe fn make_ns_item(
     ];
     if item.is_null() {
         return None;
+    }
+    if !key.is_empty() {
+        let _: () = msg_send![item, setKeyEquivalentModifierMask: modifier_mask];
     }
     if let Some(id) = action_id {
         if let Some(target) = menu_target_singleton() {
@@ -276,13 +285,35 @@ unsafe fn make_ns_item(
     Some(item)
 }
 
-fn key_equivalent_from_accelerator(accel: &str) -> String {
-    accel
-        .rsplit('+')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase()
+/// Parses an accelerator string (e.g. `"Cmd+Shift+P"`, `"Ctrl+Alt+R"`, `"CmdOrCtrl+S"`) into
+/// `(key_equivalent, NSEventModifierFlags)`.
+#[must_use]
+pub fn parse_accelerator(accel: &str) -> (String, usize) {
+    let mut mask = 0usize;
+    let mut parts: Vec<&str> = accel.split('+').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let Some(last) = parts.pop() else {
+        return (String::new(), 0);
+    };
+    for modifier in parts {
+        match modifier.to_ascii_lowercase().as_str() {
+            "cmd" | "command" | "meta" | "super" | "cmdorctrl" | "primary" => {
+                mask |= NS_EVENT_MODIFIER_FLAG_COMMAND;
+            }
+            "shift" => mask |= NS_EVENT_MODIFIER_FLAG_SHIFT,
+            "ctrl" | "control" => mask |= NS_EVENT_MODIFIER_FLAG_CONTROL,
+            "alt" | "opt" | "option" => mask |= NS_EVENT_MODIFIER_FLAG_OPTION,
+            _ => {}
+        }
+    }
+    let key = match last.to_ascii_lowercase().as_str() {
+        "enter" | "return" => "\r".to_string(),
+        "tab" => "\t".to_string(),
+        "esc" | "escape" => "\u{1b}".to_string(),
+        "space" => " ".to_string(),
+        "backspace" | "delete" => "\u{08}".to_string(),
+        other => other.to_string(),
+    };
+    (key, mask)
 }
 
 unsafe fn ns_string(s: &str) -> Option<*mut Object> {
@@ -297,10 +328,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn key_equivalent_extracts_final_lowercase_key() {
-        assert_eq!(key_equivalent_from_accelerator("CmdOrCtrl+S"), "s");
-        assert_eq!(key_equivalent_from_accelerator("Cmd+Shift+R"), "r");
-        assert_eq!(key_equivalent_from_accelerator("q"), "q");
+    fn accelerator_parser_extracts_key_and_modifier_masks() {
+        assert_eq!(
+            parse_accelerator("CmdOrCtrl+S"),
+            ("s".into(), NS_EVENT_MODIFIER_FLAG_COMMAND)
+        );
+        assert_eq!(
+            parse_accelerator("Cmd+Shift+P"),
+            (
+                "p".into(),
+                NS_EVENT_MODIFIER_FLAG_COMMAND | NS_EVENT_MODIFIER_FLAG_SHIFT
+            )
+        );
+        assert_eq!(
+            parse_accelerator("Ctrl+Opt+Shift+R"),
+            (
+                "r".into(),
+                NS_EVENT_MODIFIER_FLAG_CONTROL
+                    | NS_EVENT_MODIFIER_FLAG_OPTION
+                    | NS_EVENT_MODIFIER_FLAG_SHIFT
+            )
+        );
+        assert_eq!(parse_accelerator("q"), ("q".into(), 0));
     }
 
     #[test]

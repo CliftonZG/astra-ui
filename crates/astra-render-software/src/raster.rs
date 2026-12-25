@@ -149,6 +149,11 @@ impl RgbaCanvas {
         self.pixels[i + 3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
 
+    pub(crate) fn clipped_bounds(&self, r: Rect) -> (i32, i32, i32, i32) {
+        let b = self.bounds(r, 0.0);
+        (b.x0, b.y0, b.x1, b.y1)
+    }
+
     fn bounds(&self, r: Rect, pad: f32) -> IRect {
         IRect {
             x0: (r.x - pad).floor() as i32,
@@ -184,9 +189,30 @@ impl RgbaCanvas {
         }
     }
 
-    fn fill_solid(&mut self, r: Rect, radius: f32, border: f32, color: ColorRgba) {
+    pub(crate) fn fill_solid(&mut self, r: Rect, radius: f32, border: f32, color: ColorRgba) {
         let c = rgba(color);
         self.fill_shape(r, radius, border, |_, _| c);
+    }
+
+    fn ripple(&mut self, r: Rect, radius: f32, center: (f32, f32), ripple_radius: f32, color: ColorRgba) {
+        if ripple_radius <= 0.0 || color.a <= 0.0 {
+            return;
+        }
+        let b = self.bounds(r, 1.0);
+        for y in b.y0..b.y1 {
+            for x in b.x0..b.x1 {
+                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let box_cov = coverage(rrect_dist(cx, cy, r, radius));
+                if box_cov <= 0.0 {
+                    continue;
+                }
+                let dist = (cx - center.0).hypot(cy - center.1) - ripple_radius;
+                let rip_cov = coverage(dist);
+                if rip_cov > 0.0 {
+                    self.blend(x, y, [color.r, color.g, color.b], color.a * box_cov * rip_cov);
+                }
+            }
+        }
     }
 
     fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: ColorRgba) {
@@ -348,6 +374,21 @@ impl RgbaCanvas {
                 } => {
                     self.shadow(s(*rect), radius * scale, blur * scale, *color);
                 }
+                DrawCommand::Ripple {
+                    rect,
+                    radius,
+                    center,
+                    ripple_radius,
+                    color,
+                } => {
+                    self.ripple(
+                        s(*rect),
+                        radius * scale,
+                        (center.0 * scale, center.1 * scale),
+                        ripple_radius * scale,
+                        *color,
+                    );
+                }
                 DrawCommand::Hairline {
                     x0,
                     y0,
@@ -362,6 +403,49 @@ impl RgbaCanvas {
                         ((y1 - y0).abs() * scale).max(1.0),
                     );
                     self.fill_solid(r, 0.0, 0.0, *color);
+                }
+                DrawCommand::Line {
+                    start,
+                    end,
+                    width,
+                    color,
+                } => {
+                    self.stroke_line(
+                        (start.0 * scale, start.1 * scale),
+                        (end.0 * scale, end.1 * scale),
+                        width * scale,
+                        *color,
+                    );
+                }
+                DrawCommand::CubicBezier {
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    width,
+                    color,
+                } => {
+                    self.stroke_cubic_bezier(
+                        (p0.0 * scale, p0.1 * scale),
+                        (p1.0 * scale, p1.1 * scale),
+                        (p2.0 * scale, p2.1 * scale),
+                        (p3.0 * scale, p3.1 * scale),
+                        width * scale,
+                        *color,
+                    );
+                }
+                DrawCommand::Circle {
+                    center,
+                    radius,
+                    fill,
+                    stroke,
+                } => {
+                    self.draw_circle(
+                        (center.0 * scale, center.1 * scale),
+                        radius * scale,
+                        *fill,
+                        stroke.map(|(w, c)| (w * scale, c)),
+                    );
                 }
                 DrawCommand::BackdropSurface {
                     rect,
@@ -524,5 +608,19 @@ mod tests {
         assert_eq!(a.pixel_hash(), b.pixel_hash());
         assert_eq!(a.diff_count(&b, 0), 0);
         assert_ne!(a.pixel(9, 9), BG, "shadow tints the canvas");
+
+        let mut rip = RgbaCanvas::new(20, 20, BG);
+        rip.render(
+            &list(vec![DrawCommand::Ripple {
+                rect: Rect::new(2.0, 2.0, 16.0, 16.0),
+                radius: 4.0,
+                center: (10.0, 10.0),
+                ripple_radius: 6.0,
+                color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.5 },
+            }]),
+            1.0,
+        );
+        assert!(rip.pixel(10, 10)[0] > BG[0], "ripple tints center");
+        assert_eq!(rip.pixel(0, 0), BG, "ripple clipped outside rect");
     }
 }

@@ -22,7 +22,12 @@ pub struct LazyViewportPlan {
     pub max_scroll: f32,
 }
 
-/// Retained scroll, anchor, pinned-key, and keyboard-focus state for a virtualized list.
+const fn default_stick_threshold() -> f32 {
+    4.0
+}
+
+/// Retained scroll, anchor, pinned-key, stick-to-bottom, and keyboard-focus state for a
+/// virtualized list.
 ///
 /// Keep one controller alongside your application data (similar to Compose's
 /// `LazyListState` or Flutter's `ScrollController`) so insertions above the viewport
@@ -35,6 +40,13 @@ pub struct LazyListController {
     pub focused_index: Option<usize>,
     pub focused_key: Option<String>,
     pub pinned_keys: Vec<String>,
+    /// When `true`, tail-anchors to the bottom whenever the viewport is already at the bottom.
+    #[serde(default)]
+    pub stick_to_bottom: bool,
+    #[serde(default)]
+    auto_follow_engaged: bool,
+    #[serde(default = "default_stick_threshold")]
+    stick_threshold: f32,
     #[serde(skip)]
     offset_dirty: bool,
 }
@@ -50,8 +62,57 @@ impl LazyListController {
             focused_index: None,
             focused_key: None,
             pinned_keys: Vec::new(),
+            stick_to_bottom: false,
+            auto_follow_engaged: false,
+            stick_threshold: default_stick_threshold(),
             offset_dirty: false,
         }
+    }
+
+    /// Enables or disables tail-anchored auto-follow mode on construction.
+    #[must_use]
+    pub fn with_stick_to_bottom(mut self, enabled: bool) -> Self {
+        self.set_stick_to_bottom(enabled);
+        self
+    }
+
+    /// Toggles tail-anchored auto-follow mode. Calling with the same value is a no-op so
+    /// per-frame declarative builders do not re-engage auto-follow after a user scrolls up.
+    pub fn set_stick_to_bottom(&mut self, enabled: bool) {
+        if self.stick_to_bottom == enabled {
+            return;
+        }
+        self.stick_to_bottom = enabled;
+        self.auto_follow_engaged = enabled;
+    }
+
+    /// Returns `true` when stick-to-bottom is enabled and currently locked to the tail.
+    #[must_use]
+    pub const fn is_following_bottom(&self) -> bool {
+        self.stick_to_bottom && self.auto_follow_engaged
+    }
+
+    /// Jumps to `max_scroll` and re-engages auto-follow when `stick_to_bottom` is enabled.
+    pub fn jump_to_bottom(&mut self, max_scroll: f32) -> f32 {
+        let target = if max_scroll.is_finite() {
+            max_scroll.max(0.0)
+        } else {
+            0.0
+        };
+        if (self.offset - target).abs() > f32::EPSILON {
+            self.offset = target;
+            self.anchor = None;
+            self.offset_dirty = true;
+        }
+        if self.stick_to_bottom {
+            self.auto_follow_engaged = true;
+        }
+        target
+    }
+
+    /// Jumps to the bottom for fixed-extent `metrics` and re-engages auto-follow.
+    pub fn scroll_to_bottom(&mut self, metrics: LazyMetrics) -> f32 {
+        self.jump_to_bottom(metrics.max_scroll())
     }
 
     /// Returns the current logical scroll offset along the primary axis.
@@ -72,6 +133,9 @@ impl LazyListController {
             self.anchor = None;
             self.offset_dirty = true;
         }
+        if self.stick_to_bottom {
+            self.auto_follow_engaged = false;
+        }
     }
 
     /// Syncs a live scroll offset read back from the host (wheel/trackpad/scrollbar)
@@ -82,6 +146,33 @@ impl LazyListController {
         } else {
             0.0
         };
+        if self.stick_to_bottom && clamped + self.stick_threshold < self.offset {
+            self.auto_follow_engaged = false;
+        }
+        if (self.offset - clamped).abs() > f32::EPSILON {
+            self.offset = clamped;
+            self.anchor = None;
+        }
+        self.offset_dirty = false;
+    }
+
+    /// Syncs a live host scroll offset together with the current `max_scroll` bound so
+    /// scrolling up disengages auto-follow and scrolling back to the bottom re-engages it.
+    pub fn sync_external_offset_with_bounds(&mut self, offset: f32, max_scroll: f32) {
+        let max_s = if max_scroll.is_finite() {
+            max_scroll.max(0.0)
+        } else {
+            0.0
+        };
+        let clamped = if offset.is_finite() {
+            offset.clamp(0.0, max_s)
+        } else {
+            0.0
+        };
+        if self.stick_to_bottom {
+            self.auto_follow_engaged =
+                max_s <= self.stick_threshold || clamped >= max_s - self.stick_threshold;
+        }
         if (self.offset - clamped).abs() > f32::EPSILON {
             self.offset = clamped;
             self.anchor = None;
@@ -129,8 +220,9 @@ impl LazyListController {
         find_key: impl Fn(&str) -> Option<usize>,
     ) -> bool {
         let stride = metrics.stride();
-        self.reconcile_anchor_custom(
+        self.reconcile_anchor_with_max_scroll(
             metrics.total_items,
+            metrics.max_scroll(),
             key_at,
             find_key,
             |idx| idx as f32 * stride,
@@ -147,11 +239,51 @@ impl LazyListController {
         start_offset: impl Fn(usize) -> f32,
         index_at_offset: impl Fn(f32) -> usize,
     ) -> bool {
+        self.reconcile_anchor_impl(total_items, None, key_at, find_key, start_offset, index_at_offset)
+    }
+
+    /// Reconciles the anchor or snaps to `max_scroll` when tail-anchored auto-follow is active.
+    pub fn reconcile_anchor_with_max_scroll(
+        &mut self,
+        total_items: usize,
+        max_scroll: f32,
+        key_at: impl Fn(usize) -> String,
+        find_key: impl Fn(&str) -> Option<usize>,
+        start_offset: impl Fn(usize) -> f32,
+        index_at_offset: impl Fn(f32) -> usize,
+    ) -> bool {
+        let bound = if max_scroll.is_finite() {
+            max_scroll.max(0.0)
+        } else {
+            0.0
+        };
+        self.reconcile_anchor_impl(
+            total_items,
+            Some(bound),
+            key_at,
+            find_key,
+            start_offset,
+            index_at_offset,
+        )
+    }
+
+    fn reconcile_anchor_impl(
+        &mut self,
+        total_items: usize,
+        max_scroll: Option<f32>,
+        key_at: impl Fn(usize) -> String,
+        find_key: impl Fn(&str) -> Option<usize>,
+        start_offset: impl Fn(usize) -> f32,
+        index_at_offset: impl Fn(f32) -> usize,
+    ) -> bool {
         if total_items == 0 {
             let changed = self.offset != 0.0;
             self.offset = 0.0;
             self.anchor = None;
             self.focused_index = None;
+            if self.stick_to_bottom {
+                self.auto_follow_engaged = true;
+            }
             if changed {
                 self.offset_dirty = true;
             }
@@ -159,10 +291,19 @@ impl LazyListController {
         }
 
         let mut adjusted = false;
-        if !self.offset_dirty {
+        if self.is_following_bottom() {
+            if let Some(bound) = max_scroll {
+                if (bound - self.offset).abs() > 0.01 {
+                    self.offset = bound;
+                    self.offset_dirty = true;
+                    adjusted = true;
+                }
+            }
+        } else if !self.offset_dirty {
             if let Some(anchor) = &self.anchor {
                 if let Some(new_idx) = find_key(&anchor.key).filter(|&i| i < total_items) {
                     let target = start_offset(new_idx) + anchor.intra_offset;
+                    let target = max_scroll.map_or(target, |bound| target.clamp(0.0, bound));
                     if (target - self.offset).abs() > 0.01 {
                         self.offset = target;
                         self.offset_dirty = true;
@@ -243,185 +384,9 @@ impl LazyListController {
         }
     }
 
-    /// Scrolls so `index` is aligned at the leading edge of the viewport (clamped).
-    pub fn scroll_to_index(&mut self, index: usize, metrics: LazyMetrics) -> f32 {
-        if metrics.total_items == 0 {
-            self.set_offset(0.0);
-            return 0.0;
-        }
-        let stride = metrics.stride();
-        let max_scroll = metrics.max_scroll();
-        let target = (index.min(metrics.total_items - 1) as f32 * stride).clamp(0.0, max_scroll);
-        self.offset = target;
-        self.anchor = None;
-        self.offset_dirty = true;
-        target
-    }
-
-    /// Scrolls to the item matching `key`, returning its resolved index if found.
-    pub fn scroll_to_key(
-        &mut self,
-        key: &str,
-        metrics: LazyMetrics,
-        find_key: impl Fn(&str) -> Option<usize>,
-    ) -> Option<usize> {
-        let idx = find_key(key).filter(|&i| i < metrics.total_items)?;
-        self.scroll_to_index(idx, metrics);
-        Some(idx)
-    }
-
-    /// Minimal scroll to bring `index` fully inside the viewport. Returns `true` if offset moved.
-    pub fn ensure_visible(&mut self, index: usize, metrics: LazyMetrics) -> bool {
-        if metrics.total_items == 0 {
-            return false;
-        }
-        let idx = index.min(metrics.total_items - 1);
-        let extent = metrics.item_extent.max(1.0);
-        let stride = metrics.stride();
-        let max_scroll = metrics.max_scroll();
-        let item_start = idx as f32 * stride;
-        let item_end = item_start + extent;
-        let next = if item_start < self.offset {
-            item_start
-        } else if item_end > self.offset + metrics.viewport_extent {
-            (item_end - metrics.viewport_extent).max(0.0)
-        } else {
-            return false;
-        }
-        .clamp(0.0, max_scroll);
-        if (next - self.offset).abs() <= f32::EPSILON {
-            return false;
-        }
-        self.offset = next;
-        self.anchor = None;
-        self.offset_dirty = true;
-        true
-    }
-
-    /// Focuses `index` (clamped) and scrolls minimally so it is visible and materialized.
-    pub fn focus_index(
-        &mut self,
-        index: usize,
-        metrics: LazyMetrics,
-        key_at: impl Fn(usize) -> String,
-    ) -> Option<usize> {
-        if metrics.total_items == 0 {
-            self.focused_index = None;
-            self.focused_key = None;
-            return None;
-        }
-        let target = index.min(metrics.total_items - 1);
-        self.focused_index = Some(target);
-        self.focused_key = Some(key_at(target));
-        self.ensure_visible(target, metrics);
-        Some(target)
-    }
-
-    /// Moves keyboard/accessibility focus by `delta` items and scrolls to keep it visible.
-    pub fn move_focus(
-        &mut self,
-        delta: isize,
-        metrics: LazyMetrics,
-        key_at: impl Fn(usize) -> String,
-    ) -> Option<usize> {
-        if metrics.total_items == 0 {
-            self.focused_index = None;
-            self.focused_key = None;
-            return None;
-        }
-        let current = self.focused_index.unwrap_or(0) as isize;
-        let target = (current + delta).clamp(0, (metrics.total_items - 1) as isize) as usize;
-        self.focus_index(target, metrics, key_at)
-    }
-
-    /// Handles standard list navigation keys (`ArrowUp`/`ArrowDown` or `ArrowLeft`/`ArrowRight`,
-    /// `PageUp`/`PageDown`, `Home`/`End`) and scrolls offscreen items into view.
-    pub fn handle_key(
-        &mut self,
-        key: &str,
-        horizontal: bool,
-        is_rtl: bool,
-        metrics: LazyMetrics,
-        key_at: impl Fn(usize) -> String,
-    ) -> Option<usize> {
-        if metrics.total_items == 0 {
-            return None;
-        }
-        let page = ((metrics.viewport_extent / metrics.stride()).floor() as isize).max(1);
-        match key {
-            "Home" => self.focus_index(0, metrics, key_at),
-            "End" => self.focus_index(metrics.total_items - 1, metrics, key_at),
-            "PageDown" => self.move_focus(page, metrics, key_at),
-            "PageUp" => self.move_focus(-page, metrics, key_at),
-            "ArrowDown" if !horizontal => self.move_focus(1, metrics, key_at),
-            "ArrowUp" if !horizontal => self.move_focus(-1, metrics, key_at),
-            "ArrowRight" if horizontal => {
-                self.move_focus(if is_rtl { -1 } else { 1 }, metrics, key_at)
-            }
-            "ArrowLeft" if horizontal => {
-                self.move_focus(if is_rtl { 1 } else { -1 }, metrics, key_at)
-            }
-            _ => None,
-        }
-    }
 }
+
+mod navigation;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scroll_anchor_preserves_top_key_and_intra_offset_across_prepend() {
-        let mut keys: Vec<String> = (0..100).map(|i| format!("row-{i}")).collect();
-        let mut ctrl = LazyListController::new("items");
-        let metrics = LazyMetrics::new(keys.len(), 32.0, 0.0, 240.0);
-        ctrl.set_offset(330.0); // row-10 (320.0) + 10.0 px intra-row offset
-        assert!(ctrl.take_pending_offset().is_some());
-        ctrl.reconcile_anchor(
-            metrics,
-            |i| keys[i].clone(),
-            |k| keys.iter().position(|x| x == k),
-        );
-        assert_eq!(
-            ctrl.anchor,
-            Some(ScrollAnchor {
-                key: "row-10".into(),
-                intra_offset: 10.0,
-            })
-        );
-
-        let mut prepended: Vec<String> = (0..25).map(|i| format!("new-{i}")).collect();
-        prepended.append(&mut keys);
-        keys = prepended;
-
-        let next_metrics = LazyMetrics::new(keys.len(), 32.0, 0.0, 240.0);
-        let adjusted = ctrl.reconcile_anchor(
-            next_metrics,
-            |i| keys[i].clone(),
-            |k| keys.iter().position(|x| x == k),
-        );
-        assert!(adjusted);
-        assert!((ctrl.offset() - (35.0 * 32.0 + 10.0)).abs() < 0.01);
-        assert_eq!(
-            ctrl.anchor,
-            Some(ScrollAnchor {
-                key: "row-10".into(),
-                intra_offset: 10.0,
-            })
-        );
-    }
-
-    #[test]
-    fn plan_bounds_materialization_with_pinned_and_focused_rows() {
-        let mut ctrl = LazyListController::new("huge");
-        let metrics = LazyMetrics::new(100_000, 32.0, 0.0, 256.0);
-        ctrl.set_offset(50_000.0 * 32.0);
-        ctrl.pin_key("row-5");
-        ctrl.focused_index = Some(99_999);
-        let plan = ctrl.plan(metrics, 2, |k| k.strip_prefix("row-")?.parse().ok());
-        assert!(plan.materialized_indices.contains(&5));
-        assert!(plan.materialized_indices.contains(&50_000));
-        assert!(plan.materialized_indices.contains(&99_999));
-        assert!(plan.materialized_indices.len() <= 16);
-    }
-}
+mod tests;

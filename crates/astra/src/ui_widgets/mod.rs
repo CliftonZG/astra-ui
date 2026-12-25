@@ -1,4 +1,6 @@
 pub mod bindings;
 pub(crate) mod fields;
+pub mod rich_text;
 pub mod rich_widgets;
+pub mod text_area;
 pub mod ui;

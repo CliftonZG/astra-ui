@@ -3,7 +3,8 @@
 use crate::atlas::{AtlasRegion, GlyphAtlas, GlyphKey};
 use crate::cache::ShapeCache;
 use crate::font_loader::{self, LoadedFont, PRIMARY_FONT_COUNT};
-use rustybuzz::{Face as HbFace, UnicodeBuffer, Variation};
+use crate::metrics::{fallback_heuristic_line, push_cluster, ShapedCluster};
+use rustybuzz::{Face as HbFace, Feature, UnicodeBuffer, Variation};
 use std::sync::Arc;
 use swash::scale::{Render, ScaleContext, Source as SwashSource};
 use swash::zeno::Format;
@@ -87,6 +88,7 @@ pub struct PositionedGlyph {
 #[derive(Debug, Clone, Default)]
 pub struct ShapedLine {
     pub glyphs: Vec<PositionedGlyph>,
+    pub clusters: Vec<ShapedCluster>,
     pub width: f32,
     pub line_height: f32,
 }
@@ -260,48 +262,34 @@ impl TextEngine {
     }
 
     /// Shapes a single line of text at `font_size_px` logical pixels and `scale_factor` DPI.
-    pub fn shape_line(
-        &mut self,
-        text: &str,
-        style: FontStyle,
-        font_size_px: f32,
-        scale_factor: f32,
-    ) -> ShapedLine {
+    pub fn shape_line(&mut self, text: &str, style: FontStyle, font_size_px: f32, scale_factor: f32) -> ShapedLine {
         (*self.shape_line_cached(text, style, font_size_px, scale_factor)).clone()
     }
 
-    fn shape_line_uncached(
+    fn shape_line_uncached(&mut self, text: &str, style: FontStyle, font_size_px: f32, dpi: f32) -> ShapedLine {
+        self.shape_line_core(text, style, font_size_px, dpi, &[])
+    }
+
+    pub(crate) fn shape_line_core(
         &mut self,
         text: &str,
         style: FontStyle,
         font_size_px: f32,
         dpi: f32,
+        features: &[Feature],
     ) -> ShapedLine {
         // Heuristic metrics only until the font is loaded; then the font's own ascent/descent win.
         let mut line_height = font_size_px * 1.32;
         if text.is_empty() {
-            return ShapedLine {
-                glyphs: Vec::new(),
-                width: 0.0,
-                line_height,
-            };
+            return ShapedLine { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, line_height };
         }
 
-        let Some((primary_slot, primary_data, primary_index)) = self.select_primary_font(style)
-        else {
-            return ShapedLine {
-                glyphs: Vec::new(),
-                width: text.chars().count() as f32 * font_size_px * 0.55,
-                line_height,
-            };
+        let Some((primary_slot, primary_data, primary_index)) = self.select_primary_font(style) else {
+            return fallback_heuristic_line(text, font_size_px, line_height);
         };
 
         let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
-            return ShapedLine {
-                glyphs: Vec::new(),
-                width: 0.0,
-                line_height,
-            };
+            return ShapedLine { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, line_height };
         };
         apply_weight(&mut hb_face, self.slot_weight(primary_slot));
 
@@ -320,28 +308,30 @@ impl TextEngine {
 
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
-        let shaped = rustybuzz::shape(&hb_face, &[], buffer);
+        let shaped = rustybuzz::shape(&hb_face, features, buffer);
         let infos = shaped.glyph_infos();
         let positions = shaped.glyph_positions();
 
         let primary_swash = FontRef::from_index(&primary_data, primary_index as usize);
         let mut cursor_x = 0.0_f32;
         let mut glyphs = Vec::with_capacity(infos.len());
+        let mut clusters = Vec::with_capacity(infos.len());
 
         let mut i = 0;
         while i < infos.len() {
             let info = &infos[i];
             let pos = &positions[i];
-            if info.glyph_id == 0 {
-                let cluster_start = (info.cluster as usize).min(text.len());
-                let mut cluster_end = text.len();
-                for next in &infos[i + 1..] {
-                    let c = next.cluster as usize;
-                    if c > cluster_start && c <= text.len() {
-                        cluster_end = c;
-                        break;
-                    }
+            let cluster_start = (info.cluster as usize).min(text.len());
+            let mut cluster_end = text.len();
+            for next in &infos[i + 1..] {
+                let c = next.cluster as usize;
+                if c > cluster_start && c <= text.len() {
+                    cluster_end = c;
+                    break;
                 }
+            }
+            let x_before = cursor_x;
+            if info.glyph_id == 0 {
                 while i + 1 < infos.len()
                     && infos[i + 1].cluster == info.cluster
                     && infos[i + 1].glyph_id == 0
@@ -364,6 +354,7 @@ impl TextEngine {
                         &mut glyphs,
                     )
                 {
+                    push_cluster(&mut clusters, cluster_start, cluster_end, x_before, cursor_x);
                     i += 1;
                     continue;
                 }
@@ -385,14 +376,11 @@ impl TextEngine {
                 }
             }
             cursor_x += pos.x_advance as f32 * px_scale;
+            push_cluster(&mut clusters, cluster_start, cluster_end, x_before, cursor_x);
             i += 1;
         }
 
-        ShapedLine {
-            glyphs,
-            width: cursor_x,
-            line_height,
-        }
+        ShapedLine { glyphs, clusters, width: cursor_x, line_height }
     }
 
     /// Measures the shaped advance width of `text` in logical pixels WITHOUT rasterizing
@@ -430,7 +418,7 @@ impl TextEngine {
             .sum()
     }
 
-    fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
+    pub(crate) fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
         let preferred = style.slot() as usize;
         let fallback_order = [preferred, 0, 2, 1, 3, 4, 5, 6];
         for idx in fallback_order {

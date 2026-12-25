@@ -18,7 +18,7 @@ pub use platform::{
 pub use renderer::{
     backend, glass, glyphs, gpu_cache, gpu_context, image_bridge, image_pipeline, tessellator,
 };
-pub(crate) use renderer::{node_cache, tessellator_geom};
+pub(crate) use renderer::{node_cache, tessellator_geom, tessellator_vector};
 
 pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};
@@ -321,5 +321,54 @@ mod tests {
         assert_eq!(layer.images.len(), 1);
         assert_eq!(layer.images[0].texture_id, 77);
         assert_eq!(layer.images[0].vertices.len(), 6);
+    }
+
+    #[test]
+    fn rich_text_run_tessellates_code_pill_glyphs_and_wavy_squiggle() {
+        use astra_render::{RichSpan, TextWeightStyle};
+        let mut engine = TextEngine::new();
+        let mut dl = DisplayList::new();
+        dl.push(DrawCommand::RichTextRun {
+            origin: (8.0, 8.0),
+            text: "fn err()".into(),
+            font_size: 13.0,
+            default_style: TextWeightStyle::Mono,
+            default_color: ColorRgba { r: 0.9, g: 0.9, b: 0.9, a: 1.0 },
+            spans: vec![
+                RichSpan::new(0, 2).code_pill(ColorRgba { r: 0.2, g: 0.3, b: 0.5, a: 0.6 }, 4.0),
+                RichSpan::new(3, 6).wavy_underline(ColorRgba { r: 1.0, g: 0.2, b: 0.2, a: 1.0 }),
+            ],
+        });
+        let batches = tessellate_display_list(&dl, 300.0, 60.0, 2.0, &mut engine, FontStyle::Mono);
+        assert_eq!(batches.len(), 1);
+        // At least 1 code-pill quad (6 verts) + wavy squiggle dots (>= 6 verts).
+        assert!(batches[0].vertices.len() >= 18);
+    }
+
+    #[test]
+    fn vector_graph_commands_tessellate_line_bezier_and_circle() {
+        let mut engine = TextEngine::new();
+        let mut dl = DisplayList::new();
+        let cyan = ColorRgba { r: 0.2, g: 0.8, b: 0.95, a: 1.0 };
+        let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+        dl.push(DrawCommand::Line { start: (10.0, 10.0), end: (90.0, 40.0), width: 2.0, color: cyan });
+        dl.push(DrawCommand::CubicBezier {
+            p0: (10.0, 10.0),
+            p1: (10.0, 40.0),
+            p2: (60.0, 40.0),
+            p3: (60.0, 80.0),
+            width: 2.0,
+            color: cyan,
+        });
+        dl.push(DrawCommand::Circle {
+            center: (60.0, 80.0),
+            radius: 5.0,
+            fill: Some(cyan),
+            stroke: Some((1.5, white)),
+        });
+        let batches = tessellate_display_list(&dl, 200.0, 120.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(batches.len(), 1);
+        // Line (6) + CubicBezier (>= 8*6) + Circle fill+stroke (12) >= 66 verts.
+        assert!(batches[0].vertices.len() >= 66);
     }
 }

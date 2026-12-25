@@ -259,9 +259,9 @@ pub(crate) fn semantics_label_for_node(node: &ViewNode, env: &ResourceEnv) -> St
 
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
     match kind {
-        "Text" => SemanticsRole::Text,
+        "Text" | "RichText" => SemanticsRole::Text,
         "Button" => SemanticsRole::Button,
-        "TextField" | "TextEditor" => SemanticsRole::TextField,
+        "TextField" | "TextEditor" | "TextArea" => SemanticsRole::TextField,
         "Checkbox" => SemanticsRole::Checkbox,
         "Switch" => SemanticsRole::Switch,
         "Slider" => SemanticsRole::Slider,

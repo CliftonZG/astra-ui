@@ -144,7 +144,11 @@ impl AstraApp {
         } else {
             state.offset_y
         };
-        controller.sync_external_offset(offset);
+        if let Some(spec) = node.label.as_deref().and_then(ScrollSpec::decode) {
+            controller.sync_external_offset_with_bounds(offset, spec.max_scroll());
+        } else {
+            controller.sync_external_offset(offset);
+        }
     }
 
     pub(crate) fn apply_lazy_pending_offsets(&mut self, offsets: Vec<PendingLazyOffset>) {
@@ -303,6 +307,7 @@ impl AstraApp {
         let changed = (state.offset_x - prev.0).abs() > f32::EPSILON
             || (state.offset_y - prev.1).abs() > f32::EPSILON;
         if changed {
+            state.mark_activity(self.clock_secs);
             self.render.mark_paint_dirty(node_id);
         }
         changed
@@ -355,6 +360,7 @@ impl AstraApp {
         let applied =
             state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
         if applied.abs() > f32::EPSILON {
+            state.mark_activity(self.clock_secs);
             self.render.mark_paint_dirty(id);
             return true;
         }

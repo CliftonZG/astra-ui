@@ -18,28 +18,35 @@ fn rasterize(list: &DisplayList) -> Option<u64> {
     Some(canvas.pixel_hash())
 }
 
-fn current_pixel_hash() -> (u64, (f32, f32)) {
+fn current_pixel_hashes() -> (u64, u64, (f32, f32)) {
     let mut scene = TestScene::new(Constraints {
         max_width: SIZE.0,
         max_height: SIZE.1,
     });
     let snap = scene.render(app());
     let r = snap.hit_targets[0].rect;
-    (
-        rasterize(&snap.display_list).expect("hash"),
-        (r.x + r.width / 2.0, r.y + r.height / 2.0),
-    )
+    let center = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    let unfocused = rasterize(&snap.display_list).expect("unfocused hash");
+    scene.dispatch(UiEvent::PointerDown {
+        x: center.0,
+        y: center.1,
+    });
+    scene.dispatch(UiEvent::PointerUp);
+    let focused_snap = scene.render(app());
+    let focused = rasterize(&focused_snap.display_list).expect("focused hash");
+    (unfocused, focused, center)
 }
 
 #[test]
 fn recording_asserts_golden_pixels_through_the_cpu_rasterizer() {
-    let (golden, (cx, cy)) = current_pixel_hash();
+    let (unfocused, focused, (cx, cy)) = current_pixel_hashes();
+    assert_ne!(unfocused, focused, "focusing the button should paint a visible focus ring");
 
     let mut rec = Recording::new(SIZE.0, SIZE.1);
-    rec.expect(Expect::Pixels(golden))
+    rec.expect(Expect::Pixels(unfocused))
         .step(Step::Click(cx, cy))
         .expect(Expect::Action("save".into()))
-        .expect(Expect::Pixels(golden));
+        .expect(Expect::Pixels(focused));
 
     // Survives a text round trip, so goldens can live in checked-in `.ice` files.
     let replayed = Recording::parse(&rec.to_text()).expect("parse");
@@ -50,7 +57,7 @@ fn recording_asserts_golden_pixels_through_the_cpu_rasterizer() {
 
 #[test]
 fn pixel_expectations_fail_on_drift_or_without_a_renderer() {
-    let (golden, _) = current_pixel_hash();
+    let (golden, _, _) = current_pixel_hashes();
     let mut rec = Recording::new(SIZE.0, SIZE.1);
     rec.expect(Expect::Pixels(golden ^ 1));
 

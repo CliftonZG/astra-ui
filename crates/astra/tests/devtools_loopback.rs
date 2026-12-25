@@ -84,3 +84,88 @@ fn devtools_client_inspects_and_clicks_a_live_scene() {
     };
     assert!(node_count >= 1 && hit_target_count >= 1);
 }
+
+#[test]
+fn devtools_supports_key_down_scroll_capture_screenshot_and_waker() {
+    use astra::scroll::ScrollView;
+    use astra::testing::ScreenshotCapture;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let mut scene = TestScene::new(Constraints {
+        max_width: 240.0,
+        max_height: 120.0,
+    })
+    .with_screenshot_handler(|dl, bounds, scale, _path| {
+        Ok(ScreenshotCapture {
+            width: (bounds.max_width * scale).round() as u32,
+            height: (bounds.max_height * scale).round() as u32,
+            pixel_hash: dl.commands.len() as u64,
+        })
+    });
+    scene.render(
+        VStack::new(4.0)
+            .push(button("Run").on_click_id("run_cmd"))
+            .push(
+                ScrollView::vertical(220.0, 60.0, 240.0)
+                    .scroll_id("out")
+                    .push(text("log").size(220.0, 240.0)),
+            ),
+    );
+
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let wakes_cb = Arc::clone(&wakes);
+    let server = DevtoolsServer::bind_loopback_with_waker(0, move || {
+        wakes_cb.fetch_add(1, Ordering::SeqCst);
+    })
+    .expect("bind");
+    let stream = TcpStream::connect(server.addr()).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let mut client = BufReader::new(stream);
+
+    // KeyDown Tab focuses the button; Enter activates it with action name.
+    assert!(matches!(
+        ask(&server, &mut scene, &mut client, r#"{"cmd":"key_down","key":"Tab"}"#),
+        AutomationResponse::Ok { .. }
+    ));
+    let AutomationResponse::Ok { message } =
+        ask(&server, &mut scene, &mut client, r#"{"cmd":"key_down","key":"Enter"}"#)
+    else {
+        panic!("expected Ok on Enter");
+    };
+    assert!(message.contains("run_cmd"), "expected action in reply: {message}");
+
+    // Scroll moves the ScrollView offset over loopback TCP.
+    assert!(matches!(
+        ask(
+            &server,
+            &mut scene,
+            &mut client,
+            r#"{"cmd":"scroll","x":40.0,"y":70.0,"dx":0.0,"dy":45.0}"#
+        ),
+        AutomationResponse::Ok { .. }
+    ));
+    assert!((scene.host.scroll_offset("out").1 - 45.0).abs() < 0.5);
+
+    // CaptureScreenshot invokes the attached rasterizer callback.
+    let AutomationResponse::Screenshot {
+        width,
+        height,
+        pixel_hash,
+        path,
+    } = ask(
+        &server,
+        &mut scene,
+        &mut client,
+        r#"{"cmd":"capture_screenshot","path":"/tmp/test.png","scale":2.0}"#,
+    )
+    else {
+        panic!("expected Screenshot response");
+    };
+    assert_eq!((width, height), (480, 240));
+    assert!(pixel_hash > 0);
+    assert_eq!(path.as_deref(), Some("/tmp/test.png"));
+    assert!(wakes.load(Ordering::SeqCst) >= 1, "waker must have fired");
+}

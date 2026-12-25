@@ -50,95 +50,50 @@ impl DrawCommand {
             return self.clone();
         }
         match self {
-            Self::FillRect { rect, color } => Self::FillRect {
-                rect: rect.translate(dx, dy),
-                color: *color,
+            Self::FillRect { rect, color } => Self::FillRect { rect: rect.translate(dx, dy), color: *color },
+            Self::RoundedRect { rect, radius, color } => Self::RoundedRect { rect: rect.translate(dx, dy), radius: *radius, color: *color },
+            Self::LinearGradient { rect, radius, angle_deg, start_color, end_color } => Self::LinearGradient {
+                rect: rect.translate(dx, dy), radius: *radius, angle_deg: *angle_deg,
+                start_color: *start_color, end_color: *end_color,
             },
-            Self::RoundedRect {
-                rect,
-                radius,
-                color,
-            } => Self::RoundedRect {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                color: *color,
+            Self::RoundedBorder { rect, radius, width, color } => Self::RoundedBorder {
+                rect: rect.translate(dx, dy), radius: *radius, width: *width, color: *color,
             },
-            Self::LinearGradient {
-                rect,
-                radius,
-                angle_deg,
-                start_color,
-                end_color,
-            } => Self::LinearGradient {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                angle_deg: *angle_deg,
-                start_color: *start_color,
-                end_color: *end_color,
+            Self::BackdropSurface { rect, radius, material, policy } => Self::BackdropSurface {
+                rect: rect.translate(dx, dy), radius: *radius, material: *material, policy: *policy,
             },
-            Self::RoundedBorder {
-                rect,
-                radius,
-                width,
-                color,
-            } => Self::RoundedBorder {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                width: *width,
-                color: *color,
+            Self::Shadow { rect, radius, blur, color } => Self::Shadow {
+                rect: rect.translate(dx, dy), radius: *radius, blur: *blur, color: *color,
             },
-            Self::BackdropSurface {
-                rect,
-                radius,
-                material,
-                policy,
-            } => Self::BackdropSurface {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                material: *material,
-                policy: *policy,
-            },
-            Self::Shadow {
-                rect,
-                radius,
-                blur,
-                color,
-            } => Self::Shadow {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                blur: *blur,
-                color: *color,
-            },
-            Self::Ripple {
-                rect,
-                radius,
-                center: (cx, cy),
-                ripple_radius,
-                color,
-            } => Self::Ripple {
-                rect: rect.translate(dx, dy),
-                radius: *radius,
-                center: (*cx + dx, *cy + dy),
-                ripple_radius: *ripple_radius,
-                color: *color,
+            Self::Ripple { rect, radius, center: (cx, cy), ripple_radius, color } => Self::Ripple {
+                rect: rect.translate(dx, dy), radius: *radius, center: (*cx + dx, *cy + dy),
+                ripple_radius: *ripple_radius, color: *color,
             },
             Self::StrokeRect { rect, width, color } => Self::StrokeRect {
-                rect: rect.translate(dx, dy),
+                rect: rect.translate(dx, dy), width: *width, color: *color,
+            },
+            Self::Hairline { x0, y0, x1, y1, color } => Self::Hairline {
+                x0: *x0 + dx, y0: *y0 + dy, x1: *x1 + dx, y1: *y1 + dy, color: *color,
+            },
+            Self::Line { start, end, width, color } => Self::Line {
+                start: (start.0 + dx, start.1 + dy),
+                end: (end.0 + dx, end.1 + dy),
                 width: *width,
                 color: *color,
             },
-            Self::Hairline {
-                x0,
-                y0,
-                x1,
-                y1,
-                color,
-            } => Self::Hairline {
-                x0: *x0 + dx,
-                y0: *y0 + dy,
-                x1: *x1 + dx,
-                y1: *y1 + dy,
+            Self::CubicBezier { p0, p1, p2, p3, width, color } => Self::CubicBezier {
+                p0: (p0.0 + dx, p0.1 + dy),
+                p1: (p1.0 + dx, p1.1 + dy),
+                p2: (p2.0 + dx, p2.1 + dy),
+                p3: (p3.0 + dx, p3.1 + dy),
+                width: *width,
                 color: *color,
+            },
+            Self::Circle { center, radius, fill, stroke } => Self::Circle {
+                center: (center.0 + dx, center.1 + dy),
+                radius: *radius,
+                fill: *fill,
+                stroke: *stroke,
             },
             Self::TextRun {
                 origin: (ox, oy),
@@ -178,6 +133,21 @@ impl DrawCommand {
                 style: *style,
                 align: *align,
                 color: *color,
+            },
+            Self::RichTextRun {
+                origin: (ox, oy),
+                text,
+                font_size,
+                default_style,
+                default_color,
+                spans,
+            } => Self::RichTextRun {
+                origin: (*ox + dx, *oy + dy),
+                text: text.clone(),
+                font_size: *font_size,
+                default_style: *default_style,
+                default_color: *default_color,
+                spans: spans.clone(),
             },
             Self::Icon { rect, name, color } => Self::Icon {
                 rect: rect.translate(dx, dy),
@@ -304,6 +274,26 @@ impl DrawCommand {
                 y1: *y1,
                 color: color.scale_alpha(factor),
             },
+            Self::Line { start, end, width, color } => Self::Line {
+                start: *start,
+                end: *end,
+                width: *width,
+                color: color.scale_alpha(factor),
+            },
+            Self::CubicBezier { p0, p1, p2, p3, width, color } => Self::CubicBezier {
+                p0: *p0,
+                p1: *p1,
+                p2: *p2,
+                p3: *p3,
+                width: *width,
+                color: color.scale_alpha(factor),
+            },
+            Self::Circle { center, radius, fill, stroke } => Self::Circle {
+                center: *center,
+                radius: *radius,
+                fill: fill.map(|c| c.scale_alpha(factor)),
+                stroke: stroke.map(|(w, c)| (w, c.scale_alpha(factor))),
+            },
             Self::TextRun {
                 origin,
                 text,
@@ -342,6 +332,21 @@ impl DrawCommand {
                 style: *style,
                 align: *align,
                 color: color.scale_alpha(factor),
+            },
+            Self::RichTextRun {
+                origin,
+                text,
+                font_size,
+                default_style,
+                default_color,
+                spans,
+            } => Self::RichTextRun {
+                origin: *origin,
+                text: text.clone(),
+                font_size: *font_size,
+                default_style: *default_style,
+                default_color: default_color.scale_alpha(factor),
+                spans: spans.iter().map(|s| s.scale_opacity(factor)).collect(),
             },
             Self::Icon { rect, name, color } => Self::Icon {
                 rect: *rect,

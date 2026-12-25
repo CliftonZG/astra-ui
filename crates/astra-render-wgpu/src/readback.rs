@@ -141,8 +141,8 @@ mod tests {
                 })
                 .forget_lifetime();
         });
-        // sRGB-encoded clear: 0.2 -> ~124, 0.4 -> ~175, 0.9 -> ~243. Allow a small tolerance.
-        let expected = [124u8, 175, 243, 255];
+        // Exact linear-to-sRGB: 0.2 -> 124, 0.4 -> 170, 0.9 -> 243. Allow +/-3 for GPU rounding.
+        let expected = [124u8, 170, 243, 255];
         let golden = RgbaCanvas::new(300, 17, expected);
         let diff = canvas.diff(&golden, 3);
         assert!(diff.is_match(), "{}", diff.summary());

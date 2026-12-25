@@ -27,9 +27,9 @@ pub use windows::{WindowEntry, WindowManager};
 mod clipboard;
 mod input;
 mod wake;
+pub use wake::{frame_time, request_animation_frame, set_app_theme, wake, window_size};
 /// Font slots for [`AppConfig::font`].
 pub use astra_text::FontStyle;
-pub use wake::wake;
 
 use astra::events::{KeyMods, UiEvent};
 use astra::text_input::TextInputEvent;
@@ -41,59 +41,8 @@ use astra_text::TextEngine;
 use astra_widgets::{
     clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
 };
-use std::cell::RefCell;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
-
-thread_local! {
-    static WINDOW_SIZE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
-    /// A theme the build closure asked the app to switch to, applied before the next frame. Lets
-    /// an app reskin at runtime (e.g. a dark/light toggle) under the `run_app` model, which
-    /// otherwise fixes the theme at startup.
-    static PENDING_THEME: RefCell<Option<ThemeTokens>> = const { RefCell::new(None) };
-    /// Seconds since the app started, set before each build, so a view can animate off real
-    /// elapsed time (see `frame_time`).
-    static FRAME_TIME: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-    /// Set by `request_animation_frame` during a build; the loop keeps drawing while it is true.
-    static WANT_FRAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Seconds elapsed since the app started, sampled once per frame. `0.0` outside a `run_app` build.
-/// Drive time-based animation off this: compute a tween from `frame_time()` and call
-/// [`request_animation_frame`] while it is still running.
-#[must_use]
-pub fn frame_time() -> f32 {
-    FRAME_TIME.with(std::cell::Cell::get)
-}
-
-/// Ask the managed app to draw another frame after this one, for animation. Call it from the build
-/// closure every frame an animation is still moving; stop calling it when the animation settles and
-/// the app goes back to drawing only on input or data. No-op outside a `run_app` process.
-pub fn request_animation_frame() {
-    WANT_FRAME.with(|f| f.set(true));
-}
-
-fn take_want_frame() -> bool {
-    WANT_FRAME.with(|f| f.replace(false))
-}
-
-/// Request a theme change from application code (e.g. inside the `run_app` build closure or a
-/// click handler). The managed app applies it before the next frame, so widget painting — not
-/// just your explicitly-colored views — follows the new theme. No-op outside a `run_app` process.
-pub fn set_app_theme(theme: ThemeTokens) {
-    PENDING_THEME.with(|cell| *cell.borrow_mut() = Some(theme));
-}
-
-/// Logical size of the window being built, for layouts that need explicit extents. `(0, 0)`
-/// outside a `run_app` build.
-#[must_use]
-pub fn window_size() -> (f32, f32) {
-    WINDOW_SIZE.with(std::cell::Cell::get)
-}
-
-fn take_pending_theme() -> Option<ThemeTokens> {
-    PENDING_THEME.with(|cell| cell.borrow_mut().take())
-}
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -281,13 +230,13 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         // with the previous theme's colors (the "label turns gray until you navigate away and
         // back" bug), and nothing forced a corrective repaint until the next full rebuild.
         clear_click_handlers();
-        WINDOW_SIZE.with(|size| size.set((w, h)));
-        FRAME_TIME.with(|t| t.set(self.started.elapsed().as_secs_f32()));
+        wake::set_window_size((w, h));
+        wake::set_frame_time(self.started.elapsed().as_secs_f32());
         let view = (self.build)();
         // The build calls `request_animation_frame` while an animation is still moving; keep that
         // flag so the loop below schedules the next frame.
-        self.animating = take_want_frame();
-        if let Some(theme) = take_pending_theme() {
+        self.animating = wake::take_want_frame();
+        if let Some(theme) = wake::take_pending_theme() {
             self.astra.set_theme(theme);
         }
 
@@ -579,30 +528,3 @@ pub fn run_app_with_renderer<V: View>(
 #[doc = include_str!("../../../docs/COOKBOOK.md")]
 #[cfg(doc)]
 mod _guide_doctests {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pending_theme_is_set_and_taken_once() {
-        // No theme requested yet.
-        assert!(take_pending_theme().is_none());
-        set_app_theme(ThemeTokens::light());
-        let taken = take_pending_theme();
-        assert!(taken.is_some(), "the requested theme should be pending");
-        assert_eq!(taken.unwrap().mode, ThemeTokens::light().mode);
-        // Draining is one-shot: a second take sees nothing.
-        assert!(take_pending_theme().is_none());
-    }
-
-    #[test]
-    fn latest_request_wins_before_the_frame_consumes_it() {
-        set_app_theme(ThemeTokens::dark());
-        set_app_theme(ThemeTokens::light());
-        assert_eq!(
-            take_pending_theme().unwrap().mode,
-            ThemeTokens::light().mode
-        );
-    }
-}

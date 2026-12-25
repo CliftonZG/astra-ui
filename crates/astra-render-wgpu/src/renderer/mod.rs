@@ -10,3 +10,4 @@ pub mod image_pipeline;
 pub(crate) mod node_cache;
 pub mod tessellator;
 pub(crate) mod tessellator_geom;
+pub(crate) mod tessellator_vector;

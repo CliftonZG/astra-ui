@@ -389,6 +389,14 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
                 env.resolve(key, args, raw)
             }
         }
+        "TextArea" => {
+            if let Some((dims, fallback)) = raw.split_once('|') {
+                let text = env.resolve(key, args, fallback);
+                format!("{dims}|{text}")
+            } else {
+                env.resolve(key, args, raw)
+            }
+        }
         _ => env.resolve(key, args, raw),
     }
 }
@@ -399,6 +407,14 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
     if node.kind == "SplitDivider" {
         return "Split divider".to_owned();
     }
+    if node.kind == "RichText" {
+        return node
+            .label
+            .as_deref()
+            .and_then(crate::ui_widgets::rich_text::RichTextSpec::decode)
+            .map(|s| s.text.as_str().to_owned())
+            .unwrap_or_default();
+    }
     let resolved = resolve_node_label(node, env);
     if node.modifiers.resource_key.is_none() {
         return resolved;
@@ -408,6 +424,9 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
         "Checkbox" => crate::measure::split_checkbox_state(&resolved).0.to_owned(),
         "TextEditor" => crate::rich_widgets::decode_editor_spec(&resolved)
             .2
+            .to_owned(),
+        "TextArea" => crate::text_area::decode_textarea_spec(&resolved)
+            .4
             .to_owned(),
         _ => resolved,
     }

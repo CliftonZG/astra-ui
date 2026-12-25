@@ -139,6 +139,8 @@ pub struct ViewModifier {
     #[serde(default)]
     pub on_right_click: Option<String>,
     #[serde(default)]
+    pub on_middle_click: Option<String>,
+    #[serde(default)]
     pub on_double_click: Option<String>,
     #[serde(default)]
     pub on_drag: Option<String>,

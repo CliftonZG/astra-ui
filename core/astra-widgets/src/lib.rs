@@ -27,6 +27,7 @@ pub mod scroll;
 pub mod text;
 pub mod widgets;
 
+pub use keymap::{Action, ActionDispatcher, KeyBindingInfo, KeyMatch, Keymap};
 pub use canvas::Canvas;
 pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
 pub use core::identity;
@@ -38,7 +39,6 @@ pub use dock::{
     dock as dock_view, dock_titled, BoundaryAxis, DockBoundary, DockLayout, DockPaneRect,
     DockPanel, DockSpec, DockView,
 };
-pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
 pub use layout::dock;
 pub use layout::list_detail::{ListDetail, ListDetailLayout};
 pub use layout::pane_grid;

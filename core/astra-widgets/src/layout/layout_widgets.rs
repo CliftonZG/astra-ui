@@ -161,21 +161,29 @@ impl TabRow {
         self.tabs.get(self.active_index)
     }
 
-    /// Compose a custom strip while retaining each enabled tab's action and selection.
-    /// The content builder supplies presentation; an outer scroll view can own overflow.
+    /// Compose a custom strip while retaining `TabList`/`Tab` accessibility roles,
+    /// `selected` state, and each enabled tab's action. The content builder supplies
+    /// presentation; an outer scroll view can own overflow.
     #[must_use]
     pub fn strip<V: View + 'static>(
         &self,
         spacing: f32,
         mut content: impl FnMut(&TabItem, bool) -> V,
     ) -> crate::HStack {
-        use crate::ViewExt;
+        use crate::{SemanticsRoleTag, ViewExt};
         let mut row = crate::HStack::new(spacing);
         row.modifiers = self.modifiers.clone();
+        if row.modifiers.role.is_none() {
+            row.modifiers.role = Some(SemanticsRoleTag::TabList);
+        }
         for (i, tab) in self.tabs.iter().enumerate() {
-            let item = content(tab, i == self.active_index);
+            let active = i == self.active_index;
+            let item = content(tab, active)
+                .role(SemanticsRoleTag::Tab)
+                .selected(active)
+                .a11y_label(tab.label.clone());
             row = if tab.disabled {
-                row.push(item.opacity(0.45))
+                row.push(item.disabled(true).opacity(0.45))
             } else {
                 row.push(item.on_click_id(tab.id.clone()))
             };

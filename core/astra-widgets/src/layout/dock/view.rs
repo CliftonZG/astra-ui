@@ -19,6 +19,8 @@ use super::model::{DockLayout, DockPanel};
 use super::spec::{BoundaryAxis, DockPaneRect, DockSpec};
 
 type TitleFn<'a, T> = Box<dyn Fn(&T) -> String + 'a>;
+type DirtyFn<'a, T> = Box<dyn Fn(&T) -> bool + 'a>;
+type IconFn<'a, T> = Box<dyn Fn(&T) -> Option<String> + 'a>;
 
 /// Interactive dock builder wrapping a borrowed [`DockLayout`].
 ///
@@ -28,6 +30,9 @@ pub struct DockView<'a, T, F> {
     layout: &'a DockLayout<T>,
     content: F,
     titles: Option<TitleFn<'a, T>>,
+    tab_keys: Option<TitleFn<'a, T>>,
+    dirty: Option<DirtyFn<'a, T>>,
+    icons: Option<IconFn<'a, T>>,
     divider: DividerStyle,
     command_prefix: String,
     tab_bar_height: f32,
@@ -51,6 +56,9 @@ where
         layout,
         content,
         titles: None,
+        tab_keys: None,
+        dirty: None,
+        icons: None,
         divider: DividerStyle::default(),
         command_prefix: "dock".to_string(),
         tab_bar_height: 28.0,
@@ -124,10 +132,41 @@ where
         self
     }
 
+    /// Maps each tab value to a unique stable key (distinct from its display title).
+    ///
+    /// Prevents key collisions when two open tabs share the same basename (e.g. `app/mod.rs`
+    /// and `shell/mod.rs` both displayed as `"mod.rs"`). Defaults to [`Self::titles`].
+    #[must_use]
+    pub fn tab_key(mut self, tab_keys: impl Fn(&T) -> String + 'a) -> Self {
+        self.tab_keys = Some(Box::new(tab_keys));
+        self
+    }
+
+    /// Marks tabs returning `true` with a visual dirty-indicator dot beside the tab label.
+    #[must_use]
+    pub fn dirty(mut self, dirty: impl Fn(&T) -> bool + 'a) -> Self {
+        self.dirty = Some(Box::new(dirty));
+        self
+    }
+
+    /// Optional leading vector icon name (e.g. `"file"`, `"terminal"`) rendered per tab.
+    #[must_use]
+    pub fn icons(mut self, icons: impl Fn(&T) -> Option<String> + 'a) -> Self {
+        self.icons = Some(Box::new(icons));
+        self
+    }
+
     fn title_of(&self, tab: &T) -> String {
         match &self.titles {
             Some(f) => f(tab),
             None => String::new(),
+        }
+    }
+
+    fn key_of(&self, tab: &T, fallback_title: &str) -> String {
+        match &self.tab_keys {
+            Some(f) => f(tab),
+            None => fallback_title.to_string(),
         }
     }
 
@@ -144,11 +183,23 @@ where
     fn tab_item(
         &self,
         pane: PaneId,
+        tab: &T,
         title: &str,
         key: &str,
         active: bool,
         id: &mut u64,
     ) -> ViewNode {
+        let mut children = Vec::with_capacity(4);
+        if let Some(icon_name) = self.icons.as_ref().and_then(|f| f(tab)) {
+            let icon_mods = ViewModifier {
+                key: Some(format!("{key}#icon")),
+                ..ViewModifier::default()
+            };
+            let mut icon_node = leaf(id, "Icon", Some(icon_name), icon_mods);
+            icon_node.spacing = 13.0;
+            children.push(icon_node);
+        }
+
         let tab_mods = ViewModifier {
             key: Some(key.to_string()),
             role: Some(SemanticsRoleTag::Tab),
@@ -156,7 +207,19 @@ where
             on_click: Some(format!("{}:activate:{}:{key}", self.command_prefix, pane.0)),
             ..ViewModifier::default()
         };
-        let tab_node = leaf(id, "DockTab", Some(title.to_string()), tab_mods);
+        children.push(leaf(id, "DockTab", Some(title.to_string()), tab_mods));
+
+        if self.dirty.as_ref().is_some_and(|f| f(tab)) {
+            let dot_mods = ViewModifier {
+                key: Some(format!("{key}#dirty")),
+                corner_radius: Some(3.0),
+                a11y_label: Some(format!("{title} (unsaved)")),
+                ..ViewModifier::default()
+            };
+            let mut dot_node = leaf(id, "Dot", None, dot_mods);
+            dot_node.spacing = 6.0;
+            children.push(dot_node);
+        }
 
         let close_mods = ViewModifier {
             key: Some(format!("{key}#close")),
@@ -167,10 +230,12 @@ where
             height: Some(18.0),
             ..ViewModifier::default()
         };
-        let close_node = leaf(id, "Button", Some("\u{00d7}".to_string()), close_mods);
+        children.push(leaf(id, "Button", Some("\u{00d7}".to_string()), close_mods));
 
-        let mut item = container(id, "DockTabItem", vec![tab_node, close_node]);
+        let mut item = container(id, "DockTabItem", children);
+        item.spacing = 4.0;
         item.modifiers.key = Some(format!("{key}#item"));
+        item.modifiers.align_items = Some(crate::CrossAlign::Center);
         item
     }
 
@@ -178,11 +243,13 @@ where
         let mut items = Vec::with_capacity(panel.tabs.len());
         for tab in &panel.tabs {
             let title = self.title_of(tab);
-            let key = format!("{}:{title}", pane.0);
+            let raw_key = self.key_of(tab, &title);
+            let key = format!("{}:{raw_key}", pane.0);
             let active = panel.active.as_ref() == Some(tab);
-            items.push(self.tab_item(pane, &title, &key, active, id));
+            items.push(self.tab_item(pane, tab, &title, &key, active, id));
         }
-        let tab_bar = container(id, "DockTabBar", items);
+        let mut tab_bar = container(id, "DockTabBar", items);
+        tab_bar.modifiers.role = Some(SemanticsRoleTag::TabList);
 
         let content = match panel.active.as_ref() {
             Some(tab) => (self.content)(tab).into_node(id),

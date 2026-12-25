@@ -267,6 +267,24 @@ pub(super) fn paint_progress_bar(
     });
 }
 
+/// Paints a crisp 2px keyboard focus ring around interactive controls (`Button`, `Tab`, `DockTab`).
+pub(super) fn paint_focus_ring(
+    rect: Rect,
+    radius: f32,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    if rect.is_empty() {
+        return;
+    }
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius,
+        width: 2.0,
+        color: to_rgba(theme.accent),
+    });
+}
+
 pub(crate) fn button_colors(
     preset: ButtonStyle,
     theme: &ThemeTokens,
@@ -340,5 +358,51 @@ pub(crate) fn button_colors(
             },
             None,
         ),
+    }
+}
+
+/// Draws the visible split divider centered inside the (wider) handle `rect`.
+pub(super) fn paint_split_divider(rect: Rect, label: &str, color: ColorRgba, dl: &mut DisplayList) {
+    let mut fields = label.split(':');
+    let axis = fields.next().unwrap_or(label);
+    let thickness = fields
+        .next()
+        .and_then(|t| t.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .max(0.0);
+    if axis != "V" {
+        let cx = rect.x + rect.width * 0.5;
+        if thickness <= 1.0 {
+            dl.push(DrawCommand::Hairline {
+                x0: cx,
+                y0: rect.y,
+                x1: cx,
+                y1: rect.y + rect.height,
+                color,
+            });
+        } else {
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(cx - thickness * 0.5, rect.y, thickness, rect.height),
+                radius: 0.0,
+                color,
+            });
+        }
+    } else {
+        let cy = rect.y + rect.height * 0.5;
+        if thickness <= 1.0 {
+            dl.push(DrawCommand::Hairline {
+                x0: rect.x,
+                y0: cy,
+                x1: rect.x + rect.width,
+                y1: cy,
+                color,
+            });
+        } else {
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(rect.x, cy - thickness * 0.5, rect.width, thickness),
+                radius: 0.0,
+                color,
+            });
+        }
     }
 }

@@ -6,8 +6,8 @@
 pub mod native {
     use core_graphics_types::geometry::CGSize;
     use metal::{
-        CommandQueue, Device, MTLClearColor, MTLLoadAction, MTLPixelFormat, MTLStoreAction,
-        MetalLayer, RenderPassDescriptor,
+        CommandBuffer, CommandQueue, Device, MTLClearColor, MTLLoadAction, MTLPixelFormat,
+        MTLStoreAction, MetalLayer, RenderPassDescriptor,
     };
 
     /// Direct `CAMetalLayer` wrapper ready to attach to an `NSView` or `UIView`.
@@ -62,6 +62,24 @@ pub mod native {
             &self.layer
         }
 
+        /// Attaches this surface's `CAMetalLayer` to an AppKit `NSView` pointer (`setWantsLayer:YES`).
+        ///
+        /// # Safety
+        /// `ns_view` must be a valid non-null `NSView` Objective-C object pointer on the main thread.
+        #[cfg(target_os = "macos")]
+        pub unsafe fn attach_to_ns_view(&self, ns_view: *mut std::ffi::c_void) {
+            use metal::foreign_types::ForeignType;
+            use objc::runtime::{Object, YES};
+            use objc::{msg_send, sel, sel_impl};
+            if ns_view.is_null() {
+                return;
+            }
+            let view = ns_view.cast::<Object>();
+            let layer_ptr: *mut Object = self.layer.as_ptr().cast();
+            let _: () = msg_send![view, setWantsLayer: YES];
+            let _: () = msg_send![view, setLayer: layer_ptr];
+        }
+
         /// Acquires the next drawable, encodes a clear pass, presents it, and commits.
         ///
         /// Runs inside an Objective-C `autoreleasepool` so Metal drawables, encoders, and
@@ -74,10 +92,19 @@ pub mod native {
             clear: MTLClearColor,
             draw: impl FnOnce(&metal::RenderCommandEncoderRef),
         ) -> bool {
+            self.present_clear_tracked(queue, clear, draw).is_some()
+        }
+
+        /// Same as [`Self::present_clear`], returning the committed [`CommandBuffer`] so callers
+        /// can pass it to [`crate::MetalBufferRing::track_command_buffer`].
+        pub fn present_clear_tracked(
+            &self,
+            queue: &CommandQueue,
+            clear: MTLClearColor,
+            draw: impl FnOnce(&metal::RenderCommandEncoderRef),
+        ) -> Option<CommandBuffer> {
             objc::rc::autoreleasepool(|| {
-                let Some(drawable) = self.layer.next_drawable() else {
-                    return false;
-                };
+                let drawable = self.layer.next_drawable()?;
                 let pass = RenderPassDescriptor::new();
                 let attachment = pass.color_attachments().object_at(0).expect("attachment 0");
                 attachment.set_texture(Some(drawable.texture()));
@@ -91,7 +118,7 @@ pub mod native {
                 encoder.end_encoding();
                 cmd.present_drawable(drawable);
                 cmd.commit();
-                true
+                Some(cmd.to_owned())
             })
         }
     }

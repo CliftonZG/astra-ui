@@ -205,6 +205,29 @@ pub enum DrawCommand {
         y1: f32,
         color: ColorRgba,
     },
+    /// Anti-aliased straight line segment with rounded caps (charts, sparklines, graph edges).
+    Line {
+        start: (f32, f32),
+        end: (f32, f32),
+        width: f32,
+        color: ColorRgba,
+    },
+    /// Anti-aliased cubic Bézier stroke with rounded caps (Git commit-graph swimlanes, smooth curves).
+    CubicBezier {
+        p0: (f32, f32),
+        p1: (f32, f32),
+        p2: (f32, f32),
+        p3: (f32, f32),
+        width: f32,
+        color: ColorRgba,
+    },
+    /// Anti-aliased circle with optional fill and/or stroke (commit nodes, badges, status rings).
+    Circle {
+        center: (f32, f32),
+        radius: f32,
+        fill: Option<ColorRgba>,
+        stroke: Option<(f32, ColorRgba)>,
+    },
     TextRun {
         origin: (f32, f32),
         text: String,
@@ -228,6 +251,18 @@ pub enum DrawCommand {
         style: TextWeightStyle,
         align: TextAlign,
         color: ColorRgba,
+    },
+    /// Multi-span inline rich text run sharing one immutable [`crate::SharedText`] backing buffer.
+    ///
+    /// Supports per-span color, font style, rounded background/code-pill fills, and inline
+    /// decorations (solid underline, diagnostic wavy squiggle, strikethrough).
+    RichTextRun {
+        origin: (f32, f32),
+        text: crate::rich_text::SharedText,
+        font_size: f32,
+        default_style: TextWeightStyle,
+        default_color: ColorRgba,
+        spans: Vec<crate::rich_text::RichSpan>,
     },
     /// Named vector/symbolic icon tinted and fitted inside `rect`.
     Icon {

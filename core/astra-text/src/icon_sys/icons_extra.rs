@@ -313,6 +313,77 @@ pub(crate) fn icon_alpha_extra(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32
             let lines = seg_union(x, y, &[(0.17, 0.50, 0.83, 0.50)]);
             ring.max(meridian * 0.9).max(stroke_cov(lines, sw, aa))
         }
+        VectorIcon::GitCommit => {
+            let ring = stroke_cov(sd_circle(x, y, 0.50, 0.50, 0.16), sw, aa);
+            let stems = seg_union(x, y, &[(0.12, 0.50, 0.34, 0.50), (0.66, 0.50, 0.88, 0.50)]);
+            ring.max(stroke_cov(stems, sw, aa))
+        }
+        VectorIcon::GitMerge => {
+            let n1 = stroke_cov(sd_circle(x, y, 0.30, 0.24, 0.09), sw, aa);
+            let n2 = stroke_cov(sd_circle(x, y, 0.30, 0.76, 0.09), sw, aa);
+            let n3 = stroke_cov(sd_circle(x, y, 0.72, 0.68, 0.09), sw, aa);
+            let lines = seg_union(
+                x,
+                y,
+                &[
+                    (0.30, 0.33, 0.30, 0.67),
+                    (0.30, 0.34, 0.54, 0.56),
+                    (0.54, 0.56, 0.64, 0.64),
+                ],
+            );
+            n1.max(n2).max(n3).max(stroke_cov(lines, sw, aa))
+        }
+        VectorIcon::GitDiff => {
+            let frame = stroke_cov(sd_rbox(x, y, 0.50, 0.50, 0.34, 0.36, 0.07), sw * 0.85, aa);
+            let marks = seg_union(
+                x,
+                y,
+                &[
+                    (0.50, 0.26, 0.50, 0.50),
+                    (0.38, 0.38, 0.62, 0.38),
+                    (0.38, 0.66, 0.62, 0.66),
+                ],
+            );
+            frame.max(stroke_cov(marks, sw * 0.95, aa))
+        }
+        VectorIcon::CollapseAll => stroke_cov(
+            seg_union(
+                x,
+                y,
+                &[
+                    (0.28, 0.24, 0.50, 0.44), (0.50, 0.44, 0.72, 0.24),
+                    (0.20, 0.50, 0.80, 0.50),
+                    (0.28, 0.76, 0.50, 0.56), (0.50, 0.56, 0.72, 0.76),
+                ],
+            ),
+            sw * 0.95,
+            aa,
+        ),
+        VectorIcon::Reveal => {
+            let ring = stroke_cov(sd_circle(x, y, 0.50, 0.50, 0.24), sw * 0.9, aa);
+            let dot = fill_cov(sd_circle(x, y, 0.50, 0.50, 0.07), aa);
+            let ticks = seg_union(
+                x,
+                y,
+                &[
+                    (0.50, 0.12, 0.50, 0.26), (0.50, 0.74, 0.50, 0.88),
+                    (0.12, 0.50, 0.26, 0.50), (0.74, 0.50, 0.88, 0.50),
+                ],
+            );
+            ring.max(dot).max(stroke_cov(ticks, sw * 0.9, aa))
+        }
+        VectorIcon::FileCode => {
+            let doc = sd_poly(x, y, &[(0.20, 0.14), (0.60, 0.14), (0.80, 0.34), (0.80, 0.86), (0.20, 0.86)]);
+            let chevrons = seg_union(
+                x,
+                y,
+                &[
+                    (0.44, 0.46, 0.33, 0.58), (0.33, 0.58, 0.44, 0.70),
+                    (0.56, 0.46, 0.67, 0.58), (0.67, 0.58, 0.56, 0.70),
+                ],
+            );
+            stroke_cov(doc, sw * 0.9, aa).max(stroke_cov(chevrons, sw * 0.95, aa))
+        }
         _ => 0.0,
     }
 }

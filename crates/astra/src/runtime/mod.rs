@@ -4,6 +4,7 @@ pub mod dnd;
 pub mod error_boundary;
 pub mod events;
 pub mod executor;
+pub use executor::{CancelToken, TaskExecutor};
 pub mod globals;
 pub mod hit_test;
 pub mod host;

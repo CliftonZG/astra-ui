@@ -63,6 +63,12 @@ pub enum VectorIcon {
     Cpu = 50,
     User = 51,
     Globe = 52,
+    GitCommit = 53,
+    GitMerge = 54,
+    GitDiff = 55,
+    CollapseAll = 56,
+    Reveal = 57,
+    FileCode = 58,
 }
 
 impl VectorIcon {
@@ -123,6 +129,12 @@ impl VectorIcon {
             "volume" | "speaker" => Some(Self::Volume),
             "maximize" | "expand" => Some(Self::Maximize),
             "minimize" | "shrink" => Some(Self::Minimize),
+            "git-commit" | "git_commit" | "commit" => Some(Self::GitCommit),
+            "git-merge" | "git_merge" | "merge" => Some(Self::GitMerge),
+            "git-diff" | "git_diff" | "diff" => Some(Self::GitDiff),
+            "collapse-all" | "collapse_all" => Some(Self::CollapseAll),
+            "reveal" | "locate" | "target" => Some(Self::Reveal),
+            "file-code" | "file_code" | "code" => Some(Self::FileCode),
             _ => None,
         }
     }

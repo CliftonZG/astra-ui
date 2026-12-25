@@ -17,6 +17,7 @@ pub struct LazyColumn {
     spacing: f32,
     scroll_offset: f32,
     pending_offset: Option<f32>,
+    stick_to_bottom: Option<bool>,
     extent_cache: Option<ExtentCache>,
     content_extent_override: Option<f32>,
     modifiers: ViewModifier,
@@ -34,6 +35,7 @@ impl LazyColumn {
             spacing: 0.0,
             scroll_offset: 0.0,
             pending_offset: None,
+            stick_to_bottom: None,
             extent_cache: None,
             content_extent_override: None,
             modifiers: ViewModifier::default(),
@@ -71,6 +73,18 @@ impl LazyColumn {
         self
     }
 
+    /// Enables tail-anchored auto-follow mode (ideal for streaming chat, build logs, and terminals).
+    ///
+    /// When paired with [`Self::items_keyed`] or [`Self::items_keyed_typed`], the controller stays
+    /// pinned to the bottom as items append or grow, automatically disengages when the user scrolls
+    /// upward, and re-engages once scrolled back to the bottom or via
+    /// [`LazyListController::jump_to_bottom`].
+    #[must_use]
+    pub fn stick_to_bottom(mut self, enabled: bool) -> Self {
+        self.stick_to_bottom = Some(enabled);
+        self
+    }
+
     #[must_use]
     fn metrics(&self) -> LazyMetrics {
         LazyMetrics::new(
@@ -92,8 +106,13 @@ impl LazyColumn {
             cache.update_defaults(self.item_height, self.spacing);
             cache.ensure_prefix_offsets_typed(self.total_items, &key_at, &content_type_at);
             let total_extent = cache.content_extent(self.total_items);
+            self.content_extent_override = Some(total_extent);
             let viewport_extent = self.viewport.1.max(0.0);
             let max_scroll = (total_extent - viewport_extent).max(0.0);
+            if self.stick_to_bottom == Some(true) && self.scroll_offset <= f32::EPSILON {
+                self.scroll_offset = max_scroll;
+                self.pending_offset = Some(max_scroll);
+            }
             let clamped = self.scroll_offset.clamp(0.0, max_scroll);
             let first = cache.index_at_offset(clamped, self.total_items);
             let visible = ((viewport_extent / self.item_height.max(1.0)).ceil() as usize) + 1;
@@ -101,9 +120,15 @@ impl LazyColumn {
             self.items = build_keyed_nodes_typed(&indices, key_at, content_type_at, build_row);
             return self;
         }
+        let metrics = self.metrics();
+        if self.stick_to_bottom == Some(true) && self.scroll_offset <= f32::EPSILON {
+            let max_scroll = metrics.max_scroll();
+            self.scroll_offset = max_scroll;
+            self.pending_offset = Some(max_scroll);
+        }
         let indices = collect_indices(
-            (self.scroll_offset.clamp(0.0, self.metrics().max_scroll()) / self.metrics().stride())
-                .floor() as usize,
+            (self.scroll_offset.clamp(0.0, metrics.max_scroll()) / metrics.stride()).floor()
+                as usize,
             (self.viewport.1.max(0.0) / self.item_height.max(1.0)).ceil() as usize + 1,
             self.overscan,
             self.total_items,
@@ -130,22 +155,28 @@ impl LazyColumn {
         content_type_at: impl Fn(usize) -> Option<String>,
         build_row: impl FnMut(usize, Option<&str>) -> V,
     ) -> Self {
+        if let Some(stick) = self.stick_to_bottom {
+            controller.set_stick_to_bottom(stick);
+        }
         if let Some(mut cache) = self.extent_cache.take() {
             cache.update_defaults(self.item_height, self.spacing);
             cache.ensure_prefix_offsets_typed(self.total_items, &key_at, &content_type_at);
-            self.content_extent_override = Some(cache.content_extent(self.total_items));
+            let total_extent = cache.content_extent(self.total_items);
+            self.content_extent_override = Some(total_extent);
+            let max_scroll = (total_extent - self.viewport.1.max(0.0)).max(0.0);
             if self.modifiers.scroll_id.is_none() && !controller.scroll_id.is_empty() {
                 self.modifiers.scroll_id = Some(controller.scroll_id.clone());
             }
             let cache_ref = &cache;
-            controller.reconcile_anchor_custom(
+            controller.reconcile_anchor_with_max_scroll(
                 self.total_items,
+                max_scroll,
                 &key_at,
                 &find_key,
                 |idx| cache_ref.start_offset(idx),
                 |offset| cache_ref.index_at_offset(offset, self.total_items),
             );
-            let prev_offset = controller.offset();
+            let prev_offset = controller.offset().clamp(0.0, max_scroll);
             let first = cache.index_at_offset(prev_offset, self.total_items);
             let visible =
                 ((self.viewport.1.max(0.0) / self.item_height.max(1.0)).ceil() as usize) + 1;

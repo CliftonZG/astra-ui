@@ -36,7 +36,7 @@ pub use runtime::{events, hit_test, host, reactive_bind, resources};
 pub mod recording;
 pub mod testing;
 pub use text::{text_input, text_layout};
-pub use ui_widgets::{rich_widgets, ui};
+pub use ui_widgets::{rich_text, rich_widgets, text_area, ui};
 
 pub use astra_animation as animation;
 pub use astra_devtools as devtools;
@@ -57,7 +57,7 @@ use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNod
 use hit_test::HitTestTree;
 use measure::measure_view_node_with_env;
 use overlays::OverlayStack;
-use painter::{paint_view_node, PaintContext, PaintFlags};
+use painter::{paint_view_node_with_scrollbar, PaintContext, PaintFlags};
 use reactive_bind::ReactiveBindings;
 use reconcile::{semantics_role_for, ReconcileStats};
 use resources::ResourceEnv;
@@ -94,9 +94,16 @@ pub struct AstraApp {
     pub(crate) extent_caches: BTreeMap<u64, astra_widgets::ExtentCache>,
     retained_scrolls: BTreeMap<String, (f32, f32)>,
     scroll_gesture: bool,
+    /// Visual style and visibility mode applied to interactive overlay scrollbars.
+    pub scrollbar_style: astra_widgets::ScrollbarStyle,
+    pub(crate) hovered_scrollbar: Option<u64>,
+    pub(crate) dragging_scrollbar: Option<layout::scroll::ScrollbarDrag>,
+    pub(crate) clock_secs: f64,
     pub shortcuts: astra_widgets::ShortcutRegistry<String>,
     pub clipboard: Box<dyn astra_platform::ClipboardPort>,
     pub overlays: OverlayStack,
+    pub(crate) overlay_hit_targets: Vec<overlays::OverlayHitTarget>,
+    pub(crate) overlay_focused_idx: Option<usize>,
     pub reactive_bindings: ReactiveBindings,
     dragging_text_id: Option<u64>,
     pub(crate) dragging_split_id: Option<u64>,
@@ -146,9 +153,15 @@ impl AstraApp {
             extent_caches: BTreeMap::new(),
             retained_scrolls: BTreeMap::new(),
             scroll_gesture: false,
+            scrollbar_style: astra_widgets::ScrollbarStyle::default(),
+            hovered_scrollbar: None,
+            dragging_scrollbar: None,
+            clock_secs: 0.0,
             shortcuts: astra_widgets::ShortcutRegistry::new(),
             clipboard: Box::new(events::MemoryClipboard::default()),
             overlays: OverlayStack::new(),
+            overlay_hit_targets: Vec::new(),
+            overlay_focused_idx: None,
             reactive_bindings: ReactiveBindings::new(),
             dragging_text_id: None,
             dragging_split_id: None,
@@ -190,8 +203,12 @@ impl AstraApp {
         self.scroll_states.clear();
         self.retained_scrolls.clear();
         self.scroll_gesture = false;
+        self.hovered_scrollbar = None;
+        self.dragging_scrollbar = None;
         self.shortcuts = astra_widgets::ShortcutRegistry::new();
         self.overlays = OverlayStack::new();
+        self.overlay_hit_targets.clear();
+        self.overlay_focused_idx = None;
         self.reactive_bindings = ReactiveBindings::new();
         self.dragging_text_id = None;
         self.dragging_split_id = None;
@@ -298,10 +315,15 @@ impl AstraApp {
         let resource_env = &self.resource_env;
         let text_states = &self.text_states;
         let scroll_states = &self.scroll_states;
+        let scrollbar_style = &self.scrollbar_style;
+        let hovered_sb = self.hovered_scrollbar;
+        let active_sb = self.dragging_scrollbar.map(|d| d.node_id);
+        let clock_secs = self.clock_secs;
         let text_engine = &mut self.text_engine;
         let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
             if let Some(node) = nodes.get(&id) {
-                paint_view_node(
+                let is_rtl = layout.effective_rtl(id);
+                paint_view_node_with_scrollbar(
                     node,
                     rect,
                     PaintContext {
@@ -315,8 +337,15 @@ impl AstraApp {
                         scroll_state: scroll_states.get(&id),
                         text_engine: Some(text_engine),
                         resource_env: Some(resource_env),
-                        is_rtl: layout.effective_rtl(id),
+                        is_rtl,
                     },
+                    Some(scroll::ScrollbarPaintState {
+                        style: scrollbar_style,
+                        hovered: hovered_sb == Some(id),
+                        active: active_sb == Some(id),
+                        is_rtl,
+                        now_secs: clock_secs,
+                    }),
                 )
             } else {
                 DisplayList::new()
@@ -324,7 +353,22 @@ impl AstraApp {
         });
 
         let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
-        let composed = self.render.compose(viewport);
+        let mut composed = self.render.compose(viewport);
+        if !self.overlays.is_empty() {
+            crate::paint::overlay_render::compose_overlays(
+                &self.overlays,
+                viewport,
+                &self.theme,
+                &self.resource_env,
+                &mut self.text_engine,
+                self.overlay_focused_idx,
+                &mut self.overlay_hit_targets,
+                &mut composed,
+            );
+        } else {
+            self.overlay_hit_targets.clear();
+            self.overlay_focused_idx = None;
+        }
         self.backend.begin_frame();
         self.backend.submit_display_list(&composed);
         self.backend.present();
@@ -414,7 +458,7 @@ impl AstraApp {
         if self
             .nodes
             .get(&fid)
-            .is_none_or(|n| !matches!(n.kind.as_str(), "TextField" | "TextEditor"))
+            .is_none_or(|n| !matches!(n.kind.as_str(), "TextField" | "TextEditor" | "TextArea"))
         {
             return false;
         }

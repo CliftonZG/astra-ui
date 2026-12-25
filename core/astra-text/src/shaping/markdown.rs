@@ -40,6 +40,13 @@ pub fn parse_inline(s: &str) -> StyledText {
     let mut plain = String::new();
     let mut rest = s;
     while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix('`') {
+            if let Some(end) = r.find('`').filter(|&e| e > 0) {
+                out = flush(out, &mut plain).code(&r[..end]);
+                rest = &r[end + 1..];
+                continue;
+            }
+        }
         if let Some(r) = rest.strip_prefix("**") {
             if let Some(end) = r.find("**").filter(|&e| e > 0) {
                 out = flush(out, &mut plain).bold(&r[..end]);
@@ -159,17 +166,18 @@ mod tests {
 
     #[test]
     fn markdown_parses_blocks_and_inline_styles() {
-        let md = "# Title\nSome **bold** and *it* [docs](https://x.io)\ncontinues\n\n- one\n2. two\n```rust\nlet a = 1;\n```\n---";
+        let md = "# Title\nSome **bold**, *it*, `code` [docs](https://x.io)\ncontinues\n\n- one\n2. two\n```rust\nlet a = 1;\n```\n---";
         let b = parse_markdown(md);
         assert_eq!(b.len(), 6);
         assert!(matches!(&b[0], MdBlock::Heading { level: 1, text } if text.text() == "Title"));
         let MdBlock::Paragraph(p) = &b[1] else {
             panic!("paragraph")
         };
-        assert_eq!(p.text(), "Some bold and it docs continues");
+        assert_eq!(p.text(), "Some bold, it, code docs continues");
         assert!(p.style_at(6).is_some_and(|s| s.bold));
-        assert!(p.style_at(15).is_some_and(|s| s.italic));
-        assert_eq!(p.link_at(18), Some("https://x.io"));
+        assert!(p.style_at(11).is_some_and(|s| s.italic));
+        assert!(p.style_at(16).is_some_and(|s| s.code));
+        assert_eq!(p.link_at(21), Some("https://x.io"));
         assert!(matches!(&b[2], MdBlock::ListItem { ordered: None, .. }));
         assert!(matches!(
             &b[3],

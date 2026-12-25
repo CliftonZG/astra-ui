@@ -150,6 +150,11 @@ fn measure_view_node_inner(
                 (text_w.max(1.0), line_h)
             }
         }
+        "RichText" => crate::ui_widgets::rich_text::measure_rich_text(
+            raw_label,
+            node.modifiers.line_height,
+            text_engine,
+        ),
         "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
         "DockTab" => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
@@ -159,6 +164,10 @@ fn measure_view_node_inner(
         "TextField" => (260.0, 38.0),
         "TextEditor" => {
             let (ew, eh, _) = decode_editor_spec(raw_label);
+            (ew.max(1.0), eh.max(1.0))
+        }
+        "TextArea" => {
+            let (ew, eh, _, _, _) = crate::text_area::decode_textarea_spec(raw_label);
             (ew.max(1.0), eh.max(1.0))
         }
         "Image" => decode_image_spec(raw_label)

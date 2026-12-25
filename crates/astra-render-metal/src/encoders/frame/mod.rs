@@ -1,5 +1,19 @@
 //! Unified Metal frame encoder walking an Astra [`DisplayList`] with scissor-grouped batches.
 
+mod primitives;
+pub mod unified;
+pub mod vector;
+
+#[cfg(test)]
+mod tests;
+
+pub use unified::{
+    build_unified_frame_plan, OrderedDrawBatch, UnifiedFrameConfig, UnifiedFramePlan,
+};
+pub use vector::{
+    push_metal_circle, push_metal_cubic_bezier, push_metal_hairline, push_metal_line_segment,
+};
+
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
@@ -104,42 +118,14 @@ pub fn build_scissored_quad_batches(
                     );
                 }
             }
-            DrawCommand::RoundedRect {
-                rect,
-                radius,
-                color,
-            } => {
-                if clips
-                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
-                    .is_some()
-                {
-                    push_metal_quad(
-                        &mut current,
-                        rect,
-                        viewport,
-                        color_to_linear(color, opacity),
-                        radius,
-                    );
+            DrawCommand::RoundedRect { rect, radius, color } => {
+                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
+                    push_metal_quad(&mut current, rect, viewport, color_to_linear(color, opacity), radius);
                 }
             }
-            DrawCommand::RoundedBorder {
-                rect,
-                radius,
-                width,
-                color,
-            } => {
-                if clips
-                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
-                    .is_some()
-                {
-                    push_metal_quad_styled(
-                        &mut current,
-                        rect,
-                        viewport,
-                        color_to_linear(color, opacity),
-                        radius,
-                        width.max(0.5),
-                    );
+            DrawCommand::RoundedBorder { rect, radius, width, color } => {
+                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
+                    push_metal_quad_styled(&mut current, rect, viewport, color_to_linear(color, opacity), radius, width.max(0.5));
                 }
             }
             DrawCommand::StrokeRect { rect, width, color } => {
@@ -179,52 +165,20 @@ pub fn build_scissored_quad_batches(
                     );
                 }
             }
-            DrawCommand::Shadow {
-                rect,
-                radius,
-                blur,
-                color,
-            } => {
-                if clips
-                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
-                    .is_some()
-                {
+            DrawCommand::Shadow { rect, radius, blur, color } => {
+                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
                     let b = blur.max(1.0);
-                    let steps = [(1.0_f32, 0.25_f32), (0.65, 0.35), (0.3, 0.45)];
-                    for (spread, weight) in steps {
+                    for (spread, weight) in [(1.0_f32, 0.25_f32), (0.65, 0.35), (0.3, 0.45)] {
                         let pad = b * spread;
-                        let r = Rect::new(
-                            rect.x - pad,
-                            rect.y - pad,
-                            rect.width + pad * 2.0,
-                            rect.height + pad * 2.0,
-                        );
-                        let c = color_to_linear(color, opacity * weight);
-                        push_metal_quad(&mut current, r, viewport, c, radius + pad);
+                        let r = Rect::new(rect.x - pad, rect.y - pad, rect.width + pad * 2.0, rect.height + pad * 2.0);
+                        push_metal_quad(&mut current, r, viewport, color_to_linear(color, opacity * weight), radius + pad);
                     }
                 }
             }
-            DrawCommand::Hairline {
-                x0,
-                y0,
-                x1,
-                y1,
-                color,
-            } if clips
-                .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
-                .is_some() =>
+            DrawCommand::Hairline { x0, y0, x1, y1, color }
+                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() =>
             {
-                let x = x0.min(x1);
-                let y = y0.min(y1);
-                let w = (x1 - x0).abs().max(1.0);
-                let h = (y1 - y0).abs().max(1.0);
-                push_metal_quad(
-                    &mut current,
-                    Rect::new(x, y, w, h),
-                    viewport,
-                    color_to_linear(color, opacity),
-                    0.0,
-                );
+                push_metal_hairline(&mut current, (x0, y0), (x1, y1), viewport, scale_factor, color_to_linear(color, opacity));
             }
             _ => {}
         }
@@ -256,9 +210,6 @@ pub fn build_scissored_gradient_batches(
     scale_factor: f32,
     drawable_size: (u64, u64),
 ) -> Vec<ScissoredGradientBatch> {
-    let vw = viewport.0.max(1.0);
-    let vh = viewport.1.max(1.0);
-    let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
     let mut clips = ClipStack::new();
     let mut opacity_stack = vec![1.0_f32];
     let mut batches: Vec<ScissoredGradientBatch> = Vec::new();
@@ -313,30 +264,15 @@ pub fn build_scissored_gradient_batches(
                 {
                     continue;
                 }
-                let s = color_to_linear(start_color, opacity);
-                let e = color_to_linear(end_color, opacity);
-                let hs = [rect.width * 0.5, rect.height * 0.5];
-                let params = [radius, angle_deg.to_radians()];
-                let mk = |pos, local_uv| MetalGradientVertex {
-                    pos,
-                    local_uv,
-                    start_color: [s.r, s.g, s.b, s.a],
-                    end_color: [e.r, e.g, e.b, e.a],
-                    half_size: hs,
-                    params,
-                };
-                let tl = to_ndc(rect.x, rect.y);
-                let tr = to_ndc(rect.x + rect.width, rect.y);
-                let bl = to_ndc(rect.x, rect.y + rect.height);
-                let br = to_ndc(rect.x + rect.width, rect.y + rect.height);
-                current.extend_from_slice(&[
-                    mk(tl, [0.0, 0.0]),
-                    mk(tr, [1.0, 0.0]),
-                    mk(bl, [0.0, 1.0]),
-                    mk(tr, [1.0, 0.0]),
-                    mk(br, [1.0, 1.0]),
-                    mk(bl, [0.0, 1.0]),
-                ]);
+                primitives::encode_gradient(
+                    &mut current,
+                    rect,
+                    radius,
+                    angle_deg,
+                    color_to_linear(start_color, opacity),
+                    color_to_linear(end_color, opacity),
+                    viewport,
+                );
             }
             _ => {}
         }
@@ -353,9 +289,6 @@ pub fn build_scissored_image_batches(
     scale_factor: f32,
     drawable_size: (u64, u64),
 ) -> Vec<ScissoredImageBatch> {
-    let vw = viewport.0.max(1.0);
-    let vh = viewport.1.max(1.0);
-    let to_ndc = |x: f32, y: f32| [(x / vw) * 2.0 - 1.0, 1.0 - (y / vh) * 2.0];
     let mut clips = ClipStack::new();
     let mut opacity_stack = vec![1.0_f32];
     let mut batches: Vec<ScissoredImageBatch> = Vec::new();
@@ -400,48 +333,30 @@ pub fn build_scissored_image_batches(
         else {
             continue;
         };
-        let c = color_to_linear(tint, opacity);
-        let hs = [rect.width * 0.5, rect.height * 0.5];
-        let mk = |pos, uv| MetalImageVertex {
-            pos,
-            uv,
-            local_uv: uv,
-            tint: [c.r, c.g, c.b, c.a],
-            half_size: hs,
-            radius,
-        };
-        let tl = to_ndc(rect.x, rect.y);
-        let tr = to_ndc(rect.x + rect.width, rect.y);
-        let bl = to_ndc(rect.x, rect.y + rect.height);
-        let br = to_ndc(rect.x + rect.width, rect.y + rect.height);
-        batches.push(ScissoredImageBatch {
-            texture_id,
-            scissor,
-            vertices: vec![
-                mk(tl, [0.0, 0.0]),
-                mk(tr, [1.0, 0.0]),
-                mk(bl, [0.0, 1.0]),
-                mk(tr, [1.0, 0.0]),
-                mk(br, [1.0, 1.0]),
-                mk(bl, [0.0, 1.0]),
-            ],
-        });
+        let mut vertices = Vec::with_capacity(6);
+        primitives::encode_image(&mut vertices, rect, radius, color_to_linear(tint, opacity), viewport);
+        batches.push(ScissoredImageBatch { texture_id, scissor, vertices });
     }
     batches
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
+    use super::unified::{build_unified_frame_plan, OrderedDrawBatch, UnifiedFrameConfig};
     use super::{
         build_scissored_gradient_batches, build_scissored_image_batches,
         build_scissored_quad_batches,
     };
-    use crate::encoders::draw::native::encode_quad_draw;
+    use crate::encoders::draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
+    use crate::encoders::text::native::{encode_text_draw_ring, upload_atlas_r8};
     use crate::pipelines::gradient::native::GradientPipeline;
     use crate::pipelines::image::native::ImagePipeline;
     use crate::pipelines::quad::native::QuadPipeline;
+    use crate::pipelines::ripple::native::RipplePipeline;
+    use crate::pipelines::text::native::TextPipeline;
     use crate::scissor::apply_scissor;
     use astra_render::DisplayList;
+    use astra_text::TextEngine;
     use metal::{Device, MTLPrimitiveType, RenderCommandEncoderRef, Texture};
     use std::collections::HashMap;
 
@@ -453,30 +368,101 @@ pub mod native {
         pub drawable_size: (u64, u64),
     }
 
-    /// Encodes all scissor-grouped quad commands from `frame.list` using a reusable [`MetalBufferRing`].
+    /// Bundled Metal render pipelines used by [`encode_display_list_unified_ring`].
+    pub struct UnifiedPipelines<'a> {
+        pub quad: &'a QuadPipeline,
+        pub gradient: &'a GradientPipeline,
+        pub image: &'a ImagePipeline,
+        pub text: &'a TextPipeline,
+        pub ripple: &'a RipplePipeline,
+    }
+
+    /// Per-frame inputs for [`encode_display_list_unified_ring`].
+    pub struct UnifiedFrameParams<'a> {
+        pub list: &'a DisplayList,
+        pub text_engine: &'a mut TextEngine,
+        pub config: &'a UnifiedFrameConfig,
+    }
+
+    /// Encodes the entire [`DisplayList`] in strict painter order using a single pass over
+    /// [`UnifiedPipelines`] and [`MetalBufferRing`], syncing the glyph atlas if dirty.
+    pub fn encode_display_list_unified_ring(
+        device: &Device,
+        encoder: &RenderCommandEncoderRef,
+        pipelines: &UnifiedPipelines<'_>,
+        atlas_tex: &Texture,
+        textures: &HashMap<u64, Texture>,
+        ring: &mut MetalBufferRing,
+        frame: UnifiedFrameParams<'_>,
+    ) -> usize {
+        let UnifiedFrameParams { list, text_engine, config } = frame;
+        let plan = build_unified_frame_plan(list, text_engine, config);
+        if text_engine.atlas().is_dirty() {
+            let atlas = text_engine.atlas();
+            upload_atlas_r8(atlas_tex, u64::from(atlas.width()), u64::from(atlas.height()), atlas.pixels());
+            text_engine.atlas_mut().clear_dirty();
+        }
+        let mut draws = 0;
+        for batch in plan.batches {
+            match batch {
+                OrderedDrawBatch::Quads { scissor, vertices } if !vertices.is_empty() => {
+                    apply_scissor(encoder, scissor);
+                    encode_quad_draw_ring(device, encoder, pipelines.quad, ring, &vertices);
+                    draws += 1;
+                }
+                OrderedDrawBatch::Gradients { scissor, vertices } if !vertices.is_empty() => {
+                    apply_scissor(encoder, scissor);
+                    let (buffer, offset) = ring.upload(device, &vertices);
+                    encoder.set_render_pipeline_state(&pipelines.gradient.state);
+                    encoder.set_vertex_buffer(0, Some(buffer), offset);
+                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    draws += 1;
+                }
+                OrderedDrawBatch::Image { scissor, texture_id, vertices } if !vertices.is_empty() => {
+                    let Some(tex) = textures.get(&texture_id) else {
+                        continue;
+                    };
+                    apply_scissor(encoder, scissor);
+                    let (buffer, offset) = ring.upload(device, &vertices);
+                    encoder.set_render_pipeline_state(&pipelines.image.state);
+                    encoder.set_vertex_buffer(0, Some(buffer), offset);
+                    encoder.set_fragment_texture(0, Some(tex));
+                    encoder.set_fragment_sampler_state(0, Some(&pipelines.image.sampler));
+                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    draws += 1;
+                }
+                OrderedDrawBatch::Text { scissor, vertices } if !vertices.is_empty() => {
+                    apply_scissor(encoder, scissor);
+                    encode_text_draw_ring(device, encoder, pipelines.text, atlas_tex, ring, &vertices);
+                    draws += 1;
+                }
+                OrderedDrawBatch::Ripples { scissor, vertices } if !vertices.is_empty() => {
+                    apply_scissor(encoder, scissor);
+                    let (buffer, offset) = ring.upload(device, &vertices);
+                    encoder.set_render_pipeline_state(&pipelines.ripple.state);
+                    encoder.set_vertex_buffer(0, Some(buffer), offset);
+                    encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);
+                    draws += 1;
+                }
+                _ => {}
+            }
+        }
+        draws
+    }
+
+    /// Encodes all scissor-grouped quad commands from `frame.list` using a reusable [`crate::MetalBufferRing`].
     pub fn encode_display_list_quads_ring(
         device: &Device,
         encoder: &RenderCommandEncoderRef,
         pipeline: &QuadPipeline,
-        ring: &mut crate::encoders::draw::native::MetalBufferRing,
+        ring: &mut MetalBufferRing,
         frame: QuadFrameParams<'_>,
     ) -> usize {
-        let batches = build_scissored_quad_batches(
-            frame.list,
-            frame.viewport,
-            frame.scale_factor,
-            frame.drawable_size,
-        );
+        let batches = build_scissored_quad_batches(frame.list, frame.viewport, frame.scale_factor, frame.drawable_size);
         let count = batches.len();
         for batch in batches {
             apply_scissor(encoder, batch.scissor);
-            crate::encoders::draw::native::encode_quad_draw_ring(
-                device,
-                encoder,
-                pipeline,
-                ring,
-                &batch.vertices,
-            );
+            encode_quad_draw_ring(device, encoder, pipeline, ring, &batch.vertices);
         }
         count
     }
@@ -486,15 +472,10 @@ pub mod native {
         device: &Device,
         encoder: &RenderCommandEncoderRef,
         pipeline: &GradientPipeline,
-        ring: &mut crate::encoders::draw::native::MetalBufferRing,
+        ring: &mut MetalBufferRing,
         frame: QuadFrameParams<'_>,
     ) -> usize {
-        let batches = build_scissored_gradient_batches(
-            frame.list,
-            frame.viewport,
-            frame.scale_factor,
-            frame.drawable_size,
-        );
+        let batches = build_scissored_gradient_batches(frame.list, frame.viewport, frame.scale_factor, frame.drawable_size);
         let count = batches.len();
         for batch in batches {
             apply_scissor(encoder, batch.scissor);
@@ -512,15 +493,10 @@ pub mod native {
         encoder: &RenderCommandEncoderRef,
         pipeline: &ImagePipeline,
         textures: &HashMap<u64, Texture>,
-        ring: &mut crate::encoders::draw::native::MetalBufferRing,
+        ring: &mut MetalBufferRing,
         frame: QuadFrameParams<'_>,
     ) -> usize {
-        let batches = build_scissored_image_batches(
-            frame.list,
-            frame.viewport,
-            frame.scale_factor,
-            frame.drawable_size,
-        );
+        let batches = build_scissored_image_batches(frame.list, frame.viewport, frame.scale_factor, frame.drawable_size);
         let mut drawn = 0;
         for batch in batches {
             let Some(tex) = textures.get(&batch.texture_id) else {
@@ -555,98 +531,5 @@ pub mod native {
             encode_quad_draw(device, encoder, pipeline, &batch.vertices);
         }
         count
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use astra_render::ColorRgba;
-
-    #[test]
-    fn frame_encoder_splits_batches_on_clips_and_culls_offscreen() {
-        let c = ColorRgba {
-            r: 0.2,
-            g: 0.5,
-            b: 0.9,
-            a: 1.0,
-        };
-        let mut dl = DisplayList::new();
-        dl.push(DrawCommand::FillRect {
-            rect: Rect::new(0.0, 0.0, 100.0, 40.0),
-            color: c,
-        });
-        dl.push(DrawCommand::PushClip {
-            rect: Rect::new(10.0, 10.0, 50.0, 50.0),
-        });
-        dl.push(DrawCommand::RoundedRect {
-            rect: Rect::new(12.0, 12.0, 20.0, 20.0),
-            radius: 4.0,
-            color: c,
-        });
-        dl.push(DrawCommand::PushClip {
-            rect: Rect::new(900.0, 900.0, 10.0, 10.0),
-        });
-        // Completely culled — must not emit a batch.
-        dl.push(DrawCommand::FillRect {
-            rect: Rect::new(900.0, 900.0, 5.0, 5.0),
-            color: c,
-        });
-        dl.push(DrawCommand::PopClip);
-        dl.push(DrawCommand::PopClip);
-
-        let batches = build_scissored_quad_batches(&dl, (400.0, 300.0), 2.0, (800, 600));
-        assert_eq!(batches.len(), 2);
-        assert_eq!(batches[0].scissor.width, 800);
-        assert_eq!(batches[1].scissor.x, 20);
-        assert_eq!(batches[1].scissor.width, 100);
-    }
-
-    #[test]
-    fn frame_encoder_batches_shadow_gradient_and_rounded_image() {
-        let c = ColorRgba {
-            r: 0.2,
-            g: 0.5,
-            b: 0.9,
-            a: 1.0,
-        };
-        let mut dl = DisplayList::new();
-        dl.push(DrawCommand::Shadow {
-            rect: Rect::new(20.0, 20.0, 80.0, 40.0),
-            radius: 6.0,
-            blur: 8.0,
-            color: c,
-        });
-        dl.push(DrawCommand::LinearGradient {
-            rect: Rect::new(10.0, 10.0, 100.0, 40.0),
-            radius: 8.0,
-            angle_deg: 90.0,
-            start_color: c,
-            end_color: ColorRgba {
-                r: 0.9,
-                g: 0.3,
-                b: 0.4,
-                a: 1.0,
-            },
-        });
-        dl.push(DrawCommand::RoundedImage {
-            rect: Rect::new(0.0, 0.0, 64.0, 64.0),
-            radius: 12.0,
-            texture_id: 7,
-            tint: ColorRgba {
-                r: 1.0,
-                g: 1.0,
-                b: 1.0,
-                a: 1.0,
-            },
-        });
-        let q = build_scissored_quad_batches(&dl, (200.0, 200.0), 1.0, (200, 200));
-        assert_eq!(q[0].vertices.len(), 18); // 3 soft shadow passes * 6 verts
-        let g = build_scissored_gradient_batches(&dl, (200.0, 200.0), 1.0, (200, 200));
-        assert_eq!(g.len(), 1);
-        assert_eq!(g[0].vertices.len(), 6);
-        let im = build_scissored_image_batches(&dl, (200.0, 200.0), 1.0, (200, 200));
-        assert_eq!(im.len(), 1);
-        assert_eq!(im[0].texture_id, 7);
     }
 }

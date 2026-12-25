@@ -35,6 +35,7 @@ pub mod golden;
 pub mod raster;
 #[cfg(feature = "text")]
 mod text;
+mod vector;
 pub use golden::{
     assert_golden, capture, capture_snapshot_like, maybe_update_golden, PixelDiff, SIZE_MISMATCH,
 };
@@ -162,6 +163,19 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             scale: (*font_size / 7.0).round().max(1.0) as u32,
             color: to_rgb(*color),
         }),
+        DrawCommand::RichTextRun {
+            origin,
+            text,
+            font_size,
+            default_color,
+            ..
+        } => Some(EmbeddedOp::Text5x7 {
+            x: origin.0.max(0.0) as u32,
+            y: origin.1.max(0.0) as u32,
+            text: text.as_str(),
+            scale: (*font_size / 7.0).round().max(1.0) as u32,
+            color: to_rgb(*default_color),
+        }),
         DrawCommand::AlignedTextRun {
             rect,
             text,
@@ -223,6 +237,9 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             })
         }
         DrawCommand::Ripple { .. }
+        | DrawCommand::Line { .. }
+        | DrawCommand::CubicBezier { .. }
+        | DrawCommand::Circle { .. }
         | DrawCommand::Icon { .. }
         | DrawCommand::ImageBlit { .. }
         | DrawCommand::RoundedImage { .. }

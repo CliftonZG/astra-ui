@@ -13,7 +13,7 @@ pub struct ScissoredTextBatch {
     pub scissor: ScissorBounds,
 }
 
-fn map_text_style(style: TextWeightStyle) -> FontStyle {
+pub(crate) fn map_text_style(style: TextWeightStyle) -> FontStyle {
     match style {
         TextWeightStyle::Sans => FontStyle::Sans,
         TextWeightStyle::SansMedium => FontStyle::SansMedium,
@@ -61,7 +61,39 @@ pub fn push_metal_glyph_quad(
 }
 
 /// Shapes and batches all `TextRun`, `StyledTextRun`, `AlignedTextRun`, and `Icon` commands in `list`.
+///
+/// Automatically retries once if the glyph atlas recycles (`atlas_epoch` advances) mid-frame.
 pub fn build_scissored_text_batches(
+    list: &DisplayList,
+    text_engine: &mut TextEngine,
+    default_style: FontStyle,
+    viewport: (f32, f32),
+    scale_factor: f32,
+    drawable_size: (u64, u64),
+) -> Vec<ScissoredTextBatch> {
+    let epoch = text_engine.atlas_epoch();
+    let batches = build_scissored_text_batches_once(
+        list,
+        text_engine,
+        default_style,
+        viewport,
+        scale_factor,
+        drawable_size,
+    );
+    if text_engine.atlas_epoch() != epoch {
+        return build_scissored_text_batches_once(
+            list,
+            text_engine,
+            default_style,
+            viewport,
+            scale_factor,
+            drawable_size,
+        );
+    }
+    batches
+}
+
+fn build_scissored_text_batches_once(
     list: &DisplayList,
     text_engine: &mut TextEngine,
     default_style: FontStyle,

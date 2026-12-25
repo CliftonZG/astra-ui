@@ -37,6 +37,8 @@ impl AstraApp {
             self.dragging_split_id = None;
             self.split_drag_origin = None;
             self.dragging_tab = None;
+            self.hovered_scrollbar = None;
+            self.dragging_scrollbar = None;
             self.reactive_bindings.clear();
         }
         let root_rtl = self.resource_env.is_rtl();
@@ -108,7 +110,7 @@ impl AstraApp {
             self.render.set_opacity(node.id.0, op);
         }
 
-        if matches!(node.kind.as_str(), "TextField" | "TextEditor") {
+        if matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
             if let Some(name) = &node.modifiers.field_id {
                 let previous = self.named_fields.insert(name.clone(), node.id.0);
                 assert!(previous.is_none(), "duplicate field_id: {name}");
@@ -133,7 +135,7 @@ pub(crate) fn validate_view(root: &ViewNode) {
         fields: &mut std::collections::BTreeSet<String>,
         scrolls: &mut std::collections::BTreeSet<String>,
     ) {
-        if matches!(node.kind.as_str(), "TextField" | "TextEditor") {
+        if matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
             if let Some(name) = &node.modifiers.field_id {
                 assert!(fields.insert(name.clone()), "duplicate field_id: {name}");
             }

@@ -127,15 +127,20 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
     use crate::pipelines::quad::{native::QuadPipeline, MetalQuadVertex};
-    use metal::{Buffer, Device, MTLPrimitiveType, MTLResourceOptions, RenderCommandEncoderRef};
+    use metal::{
+        Buffer, CommandBuffer, CommandBufferRef, Device, MTLCommandBufferStatus, MTLPrimitiveType,
+        MTLResourceOptions, RenderCommandEncoderRef,
+    };
 
     const RING_SLOTS: usize = 3;
     const ALIGN: usize = 256;
 
-    /// Triple-buffered shared Metal vertex ring eliminating per-frame `MTLBuffer` allocations.
+    /// Triple-buffered shared Metal vertex ring eliminating per-frame `MTLBuffer` allocations,
+    /// with per-slot GPU completion tracking so CPU uploads never race in-flight GPU reads.
     pub struct MetalBufferRing {
         slots: [Option<Buffer>; RING_SLOTS],
         capacities: [usize; RING_SLOTS],
+        in_flight: [Option<CommandBuffer>; RING_SLOTS],
         frame: usize,
         offset: usize,
     }
@@ -153,15 +158,34 @@ pub mod native {
             Self {
                 slots: [None, None, None],
                 capacities: [0; RING_SLOTS],
+                in_flight: [None, None, None],
                 frame: 0,
                 offset: 0,
             }
         }
 
         /// Advances to the next ring slot and resets the write cursor to byte 0.
+        ///
+        /// If the oldest GPU command buffer targeting that slot (3 frames ago) has not yet
+        /// completed, waits for it before reusing the shared buffer memory; in steady state
+        /// `status() == Completed` takes the zero-wait fast path.
         pub fn begin_frame(&mut self) {
             self.frame = (self.frame + 1) % RING_SLOTS;
             self.offset = 0;
+            if let Some(prev) = self.in_flight[self.frame].take() {
+                if !matches!(
+                    prev.status(),
+                    MTLCommandBufferStatus::Completed | MTLCommandBufferStatus::Error
+                ) {
+                    prev.wait_until_completed();
+                }
+            }
+        }
+
+        /// Associates the committed `cmd` with the active ring slot so the slot will not be
+        /// overwritten before the GPU finishes reading its vertices.
+        pub fn track_command_buffer(&mut self, cmd: &CommandBufferRef) {
+            self.in_flight[self.frame] = Some(cmd.to_owned());
         }
 
         /// Copies `data` into the active ring slot and returns `(buffer, byte_offset)`.

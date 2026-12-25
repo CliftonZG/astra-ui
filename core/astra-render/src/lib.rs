@@ -31,7 +31,7 @@ pub mod fx;
 pub mod tree_sys;
 
 pub use core::scale::PixelScale;
-pub use core::{backend, display_list, transform};
+pub use core::{backend, display_list, rich_text, transform};
 pub use fx::{effects, interaction};
 #[allow(unused_imports)]
 pub(crate) use tree_sys::tree_lifecycle;
@@ -42,6 +42,9 @@ pub use damage::{DamageRegion, FramePlan, LayerId};
 pub use display_list::{
     hairline_width, ColorRgba, DisplayList, DrawCommand, PaintNode, Rect, TextAlign,
     TextWeightStyle,
+};
+pub use rich_text::{
+    resolve_rich_segments, ResolvedRichSegment, RichSpan, SharedText, TextDecoration,
 };
 pub use effects::{BackdropMaterial, EffectPolicy, EffectQuality};
 pub use interaction::{CursorStyle, InteractionState};

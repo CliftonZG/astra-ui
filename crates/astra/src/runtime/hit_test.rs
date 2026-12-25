@@ -12,6 +12,7 @@ pub struct HitTarget {
     pub action: Option<String>,
     pub on_hover: Option<String>,
     pub on_right_click: Option<String>,
+    pub on_middle_click: Option<String>,
     pub on_double_click: Option<String>,
     pub cursor: Option<String>,
     pub focusable: bool,
@@ -111,6 +112,7 @@ impl HitTestTree {
                 || t.focusable
                 || t.on_hover.is_some()
                 || t.on_right_click.is_some()
+                || t.on_middle_click.is_some()
                 || t.on_double_click.is_some()
                 || t.cursor.is_some())
                 && t.contains(x, y)
@@ -261,13 +263,21 @@ fn collect_targets(
     let role_interactive = role.is_some_and(SemanticsRoleTag::is_interactive);
     let kind_focusable = matches!(
         node.kind.as_str(),
-        "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor" | "SplitDivider"
+        "Button"
+            | "Switch"
+            | "Checkbox"
+            | "Slider"
+            | "TextField"
+            | "TextEditor"
+            | "TextArea"
+            | "SplitDivider"
     );
     // A container becomes a focusable control when it declares an interactive role (D5).
     let focusable = kind_focusable || role_interactive;
     let interactive = node.modifiers.on_click.is_some()
         || node.modifiers.on_hover.is_some()
         || node.modifiers.on_right_click.is_some()
+        || node.modifiers.on_middle_click.is_some()
         || node.modifiers.on_double_click.is_some()
         || node.modifiers.cursor.is_some()
         || kind_focusable
@@ -287,6 +297,7 @@ fn collect_targets(
                     action: node.modifiers.on_click.clone(),
                     on_hover: node.modifiers.on_hover.clone(),
                     on_right_click: node.modifiers.on_right_click.clone(),
+                    on_middle_click: node.modifiers.on_middle_click.clone(),
                     on_double_click: node.modifiers.on_double_click.clone(),
                     cursor: node.modifiers.cursor.clone(),
                     focusable,
