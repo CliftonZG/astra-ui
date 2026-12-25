@@ -32,8 +32,27 @@ use astra_text::{FontStyle, TextEngine};
 use astra_widgets::{
     clear_click_handlers, invoke_click_handler, invoke_slider_handler, is_slider_action, View,
 };
+use std::cell::RefCell;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
+
+thread_local! {
+    /// A theme the build closure asked the app to switch to, applied before the next frame. Lets
+    /// an app reskin at runtime (e.g. a dark/light toggle) under the `run_app` model, which
+    /// otherwise fixes the theme at startup.
+    static PENDING_THEME: RefCell<Option<ThemeTokens>> = const { RefCell::new(None) };
+}
+
+/// Request a theme change from application code (e.g. inside the `run_app` build closure or a
+/// click handler). The managed app applies it before the next frame, so widget painting — not
+/// just your explicitly-colored views — follows the new theme. No-op outside a `run_app` process.
+pub fn set_app_theme(theme: ThemeTokens) {
+    PENDING_THEME.with(|cell| *cell.borrow_mut() = Some(theme));
+}
+
+fn take_pending_theme() -> Option<ThemeTokens> {
+    PENDING_THEME.with(|cell| cell.borrow_mut().take())
+}
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -111,6 +130,10 @@ pub struct AppConfig {
     pub width: f32,
     pub height: f32,
     pub dark_mode: bool,
+    /// Explicit startup theme. When `None`, `dark_mode` selects the stock dark/light tokens; when
+    /// `Some`, these tokens are used verbatim (e.g. an app's own palette). Runtime changes go
+    /// through [`set_app_theme`].
+    pub theme: Option<ThemeTokens>,
     pub effect_quality: EffectQuality,
 }
 
@@ -121,6 +144,7 @@ impl Default for AppConfig {
             width: 720.0,
             height: 480.0,
             dark_mode: true,
+            theme: None,
             effect_quality: EffectQuality::Ultra,
         }
     }
@@ -143,6 +167,13 @@ impl AppConfig {
     #[must_use]
     pub fn dark_mode(mut self, dark: bool) -> Self {
         self.dark_mode = dark;
+        self
+    }
+
+    /// Start with an explicit theme (an app's own palette) instead of the stock dark/light tokens.
+    #[must_use]
+    pub fn theme(mut self, theme: ThemeTokens) -> Self {
+        self.theme = Some(theme);
         self
     }
 }
@@ -178,6 +209,12 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         let Some(ref mut backend) = self.backend else {
             return;
         };
+
+        // Apply a theme the app requested via `set_app_theme` before painting, so a runtime
+        // dark/light switch reskins widgets (not only the app's explicitly-colored views).
+        if let Some(theme) = take_pending_theme() {
+            self.astra.set_theme(theme);
+        }
 
         let bg = self.astra.theme.background;
         backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
@@ -347,11 +384,13 @@ pub fn run_app_with_renderer<V: View>(
     renderer_factory: Box<dyn RendererFactory>,
     build: impl FnMut() -> V + 'static,
 ) {
-    let theme = if config.dark_mode {
-        ThemeTokens::dark()
-    } else {
-        ThemeTokens::light()
-    };
+    let theme = config.theme.clone().unwrap_or_else(|| {
+        if config.dark_mode {
+            ThemeTokens::dark()
+        } else {
+            ThemeTokens::light()
+        }
+    });
     let event_loop = EventLoop::new().expect("create event loop");
     let mut app = ManagedApp {
         config,
@@ -380,3 +419,30 @@ pub fn run_app_with_renderer<V: View>(
 #[doc = include_str!("../../../docs/COOKBOOK.md")]
 #[cfg(doc)]
 mod _guide_doctests {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_theme_is_set_and_taken_once() {
+        // No theme requested yet.
+        assert!(take_pending_theme().is_none());
+        set_app_theme(ThemeTokens::light());
+        let taken = take_pending_theme();
+        assert!(taken.is_some(), "the requested theme should be pending");
+        assert_eq!(taken.unwrap().mode, ThemeTokens::light().mode);
+        // Draining is one-shot: a second take sees nothing.
+        assert!(take_pending_theme().is_none());
+    }
+
+    #[test]
+    fn latest_request_wins_before_the_frame_consumes_it() {
+        set_app_theme(ThemeTokens::dark());
+        set_app_theme(ThemeTokens::light());
+        assert_eq!(
+            take_pending_theme().unwrap().mode,
+            ThemeTokens::light().mode
+        );
+    }
+}
