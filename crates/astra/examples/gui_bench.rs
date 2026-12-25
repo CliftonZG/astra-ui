@@ -106,6 +106,91 @@ fn bench_scenario(n: usize) {
     );
 }
 
+fn bench_lazy_million() {
+    use astra::widgets::LazyListController;
+    const TOTAL: usize = 1_000_000;
+    const ROW_H: f32 = 32.0;
+    let bounds = Constraints {
+        max_width: 1280.0,
+        max_height: 800.0,
+    };
+    let mut scene = TestScene::new(bounds);
+    let mut ctrl = LazyListController::new("bench_feed");
+    ctrl.set_offset(500_000.0 * ROW_H);
+
+    let build = |ctrl: &mut LazyListController, vw: f32, vh: f32, q: &str| {
+        let prefix = if q.is_empty() { "Row" } else { "Match" };
+        lazy_column(vw, vh, TOTAL, ROW_H)
+            .overscan(2)
+            .items_keyed(
+                ctrl,
+                |i| format!("r-{i}"),
+                |k| k.strip_prefix("r-")?.parse().ok(),
+                move |i| {
+                    hstack(8.0)
+                        .push(text(format!("{prefix} {i:07} — alpha beta gamma")).ellipsis())
+                        .push(spacer())
+                        .push(button("Open").on_click_id(format!("open_{i}")))
+                },
+            )
+    };
+
+    let t0 = Instant::now();
+    let initial = scene.render(build(&mut ctrl, 1280.0, 800.0, ""));
+    let mount_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let mut idle = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let t = Instant::now();
+        let _ = scene.host.refresh(bounds);
+        idle.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    let mut hover = Vec::with_capacity(40);
+    for step in 0..40 {
+        let y = 16.0 + ((step * 17) % 720) as f32;
+        let t = Instant::now();
+        let _ = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        hover.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    let mut filter = Vec::with_capacity(12);
+    for step in 0..12 {
+        let q = if step % 2 == 0 { "00" } else { "" };
+        let t = Instant::now();
+        let _ = scene.render(build(&mut ctrl, 1280.0, 800.0, q));
+        filter.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    let sizes = [
+        (960.0, 640.0),
+        (1600.0, 900.0),
+        (1280.0, 800.0),
+        (1024.0, 768.0),
+    ];
+    let mut resize = Vec::with_capacity(16);
+    for step in 0..16 {
+        let (w, h) = sizes[step % sizes.len()];
+        let t = Instant::now();
+        let _ = scene.render(build(&mut ctrl, w, h, ""));
+        resize.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    println!(
+        "| 1M lazy ({:>4} sem, {:>4} cmds)   | {mount_ms:>7.2} | {:>6.3} / {:>6.3} | {:>6.3} / {:>6.3} | {:>6.2} / {:>6.2} | {:>6.2} / {:>6.2} |",
+        initial.semantics.len(),
+        initial.display_list.commands.len(),
+        percentile_ms(&mut idle, 0.50),
+        percentile_ms(&mut idle, 0.95),
+        percentile_ms(&mut hover, 0.50),
+        percentile_ms(&mut hover, 0.95),
+        percentile_ms(&mut filter, 0.50),
+        percentile_ms(&mut filter, 0.95),
+        percentile_ms(&mut resize, 0.50),
+        percentile_ms(&mut resize, 0.95),
+    );
+}
+
 fn main() {
     let profile = if cfg!(debug_assertions) {
         "debug"
@@ -123,4 +208,5 @@ fn main() {
     for n in [250, 1_000, 2_500] {
         bench_scenario(n);
     }
+    bench_lazy_million();
 }
