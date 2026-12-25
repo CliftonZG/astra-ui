@@ -12,12 +12,12 @@ hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 astra-animation = { path = "../astra-animation" }
 astra-macros = { path = "../astra-macros" }
 astra-devtools = { path = "../astra-devtools" }
-astra-reactive = { path = "../../submodules/astra-reactive" }
-astra-style-layout = { path = "../../submodules/astra-style-layout" }
-astra-render = { path = "../../submodules/astra-render" }
-astra-platform = { path = "../../submodules/astra-platform" }
-astra-text = { path = "../../submodules/astra-text" }
-astra-widgets = { path = "../../submodules/astra-widgets" }
+astra-reactive = { path = "../../core/astra-reactive" }
+astra-style-layout = { path = "../../core/astra-style-layout" }
+astra-render = { path = "../../core/astra-render" }
+astra-platform = { path = "../../core/astra-platform" }
+astra-text = { path = "../../core/astra-text" }
+astra-widgets = { path = "../../core/astra-widgets" }
 
 [dev-dependencies]
 serde_json = "1"

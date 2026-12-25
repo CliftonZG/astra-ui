@@ -79,7 +79,7 @@ matches the unchanged ends before indexing the changed middle. The Compose
 [chat example](https://github.com/JetBrains/compose-multiplatform/blob/68f7214b0a/examples/chat/shared/src/commonMain/kotlin/Messages.kt#L31)
 keeps list scroll state separately and keys each message by domain ID.
 
-Astra's [view tree](../submodules/astra-widgets/src/view.rs) uses positional
+Astra's [view tree](../core/astra-widgets/src/view.rs) uses positional
 IDs. Changing child count can trigger a full mount. Named fields and scroll IDs
 already recover selected state; use that behavior as a compatibility test.
 
@@ -131,8 +131,8 @@ Its [string API](https://github.com/JetBrains/compose-multiplatform/blob/68f7214
 supports both composable and explicit-environment access. Flutter
 [provides directionality alongside localized resources](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/widgets/localizations.dart#L473).
 
-Reuse Astra's [catalog and locale fallback](../submodules/astra-platform/src/i18n.rs)
-and [plural/formatting support](../submodules/astra-platform/src/i18n_format.rs).
+Reuse Astra's [catalog and locale fallback](../core/astra-platform/src/i18n.rs)
+and [plural/formatting support](../core/astra-platform/src/i18n_format.rs).
 Provide an overridable environment per host containing locale preferences,
 direction, theme, density and a catalog revision. Start with a localized label
 that resolves the same message for painting and accessibility. A catalog edit
@@ -160,7 +160,7 @@ keyboard and accessibility actions.
 
 **Split panes.** Compose's experimental [splitter API](https://github.com/JetBrains/compose-multiplatform/blob/68f7214b0a/components/SplitPane/library/src/commonMain/kotlin/org/jetbrains/compose/splitpane/SplitPaneDSL.kt#L57)
 separates the measured divider from an overlaid drag handle and accounts for
-RTL movement. Astra's [SplitPane](../submodules/astra-widgets/src/layout_widgets.rs)
+RTL movement. Astra's [SplitPane](../core/astra-widgets/src/layout_widgets.rs)
 currently emits a leaf. Give it two real child builders, minimum extents, a
 visible divider and a separately sized hit target. Keep magnetic detents and
 product-specific dock policy in shared design engines. Test drag cancellation,
@@ -168,7 +168,7 @@ keyboard resizing, RTL, 85–135% UI zoom and zero space consumed by the overlay
 
 **Accessible actions.** Flutter's [action dispatcher](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/widgets/actions.dart#L636)
 checks whether a command is enabled in context. Astra already has
-[shortcut descriptors](../submodules/astra-widgets/src/shortcuts.rs) and a
+[shortcut descriptors](../core/astra-widgets/src/shortcuts.rs) and a
 [focus tree](../crates/astra/src/hit_test.rs). Route pointer, keyboard and
 accessibility activation through the same enabled action. Let a clickable
 container expose an explicit role, label and state; `semantics_role_for` otherwise

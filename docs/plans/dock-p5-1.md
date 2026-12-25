@@ -5,12 +5,12 @@ Status: planning. Finishes the two items deferred from the P5 Dock feature
 
 ## 0. Verified current state
 
-- **Tab semantics:** `submodules/astra-widgets/src/layout/dock/view.rs` assigns dock tabs
+- **Tab semantics:** `core/astra-widgets/src/layout/dock/view.rs` assigns dock tabs
   `SemanticsRoleTag::ListItem` (line ~154) and the tab bar maps (via `semantics_role_for` on
   the `"DockTabBar"` kind) to `List`. The platform `SemanticsRole` enum
-  (`submodules/astra-platform/src/os_services/accessibility.rs`) has `List`, `ListItem`,
+  (`core/astra-platform/src/os_services/accessibility.rs`) has `List`, `ListItem`,
   `Button`, `Splitter`, `Link`, etc., but **no `Tab`/`TabList`**.
-- **Role plumbing:** `SemanticsRoleTag` (`submodules/astra-widgets/src/core/semantics.rs`,
+- **Role plumbing:** `SemanticsRoleTag` (`core/astra-widgets/src/core/semantics.rs`,
   `#[non_exhaustive]`) is mapped to `SemanticsRole` by `map_role_tag` in
   `crates/astra/src/layout/reconcile.rs` (has a `_ => Group` fallback for unmapped tags).
   `is_interactive()` on the tag drives focusability.
@@ -109,11 +109,11 @@ actions). Unchanged frames are unaffected. No new per-node state, no label chang
 
 ## 3. File-by-file change map (all ≤500 lines; scoped diff)
 
-- `submodules/astra-platform/src/os_services/accessibility.rs` — add `Tab`, `TabList` to
+- `core/astra-platform/src/os_services/accessibility.rs` — add `Tab`, `TabList` to
   `SemanticsRole`; fix any now-non-exhaustive matches in this crate's AX/AccessKit bridges.
-- `submodules/astra-widgets/src/core/semantics.rs` — add `Tab`, `TabList` to `SemanticsRoleTag`;
+- `core/astra-widgets/src/core/semantics.rs` — add `Tab`, `TabList` to `SemanticsRoleTag`;
   extend `is_interactive()`.
-- `submodules/astra-widgets/src/layout/dock/view.rs` — tab item role `ListItem` → `Tab`.
+- `core/astra-widgets/src/layout/dock/view.rs` — tab item role `ListItem` → `Tab`.
 - `crates/astra/src/layout/reconcile.rs` — `map_role_tag`: add `Tab`/`TabList` arms;
   `semantics_role_for`: `"DockTabBar"` → `TabList`.
 - `crates/astra/src/layout/dock_input.rs` — `handle_dock_tab_key`: add `alt` param + split-out

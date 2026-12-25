@@ -59,11 +59,11 @@ All paths relative to repo root unless noted.
     only on an actual change; `cache_key() = (revision, catalog.revision())`.
   - `is_rtl()` derives from `effective_direction()` (explicit override or primary
     locale's `layout_direction()`).
-- `submodules/astra-style-layout/src/style_sys/tokens.rs`:
+- `core/astra-style-layout/src/style_sys/tokens.rs`:
   - `ThemeTokens::dark()` / `ThemeTokens::light()` (both `const fn`); `pub mode: ThemeMode`.
   - **No `ThemeVariant` type exists yet.** We introduce one in the testing layer only
     (see section 4), mapping to `ThemeTokens::dark()/light()`. We do not touch tokens.rs.
-- `astra_platform::Locale` (`submodules/astra-platform/src/i18n_sys/i18n.rs`):
+- `astra_platform::Locale` (`core/astra-platform/src/i18n_sys/i18n.rs`):
   - `Locale::parse(tag: &str) -> Option<Self>` (note: `Option`, must be unwrapped or
     handled), `Locale::new(lang, Some(region))`, `Locale::layout_direction()`.
   - `LayoutDirection::is_rtl(self) -> bool`.

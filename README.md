@@ -65,11 +65,11 @@ understanding the pipeline, not for seeing a UI. Use the `astra-app` examples ab
 
 ## Ecosystem Map
 
-### Subsystem Crates (`submodules/`)
+### Subsystem Crates (`core/`)
 
-These are independently designed subsystem crates vendored into the workspace under
-`submodules/` and referenced by path. They are tracked directly in this repository —
-not git submodules — so a plain `git clone` gets everything, with no `git submodule update` step.
+These are independently designed first-party foundation crates under `core/`, referenced by
+path. They are tracked directly in this repository (not git submodules), so a plain `git clone`
+gets everything, with no `git submodule update` step.
 
 | Crate | Responsibility |
 | --- | --- |

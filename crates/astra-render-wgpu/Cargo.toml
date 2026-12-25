@@ -7,11 +7,11 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 astra-image = { path = "../astra-image" }
-astra-platform = { path = "../../submodules/astra-platform" }
-astra-render = { path = "../../submodules/astra-render" }
+astra-platform = { path = "../../core/astra-platform" }
+astra-render = { path = "../../core/astra-render" }
 astra-render-software = { path = "../astra-render-software" }
-astra-text = { path = "../../submodules/astra-text" }
-astra-widgets = { path = "../../submodules/astra-widgets" }
+astra-text = { path = "../../core/astra-text" }
+astra-widgets = { path = "../../core/astra-widgets" }
 wgpu = "24"
 winit = "0.30"
 pollster = "0.4"
@@ -24,8 +24,8 @@ ndk-context = "0.1"
 [dev-dependencies]
 astra = { path = "../astra" }
 astra-devtools = { path = "../astra-devtools" }
-astra-reactive = { path = "../../submodules/astra-reactive" }
-astra-style-layout = { path = "../../submodules/astra-style-layout" }
+astra-reactive = { path = "../../core/astra-reactive" }
+astra-style-layout = { path = "../../core/astra-style-layout" }
 
 # FFI crate: it needs `unsafe` for platform/dynamic-dispatch, so it cannot adopt the
 # workspace `unsafe_code = "forbid"`. It still enforces the workspace clippy rules

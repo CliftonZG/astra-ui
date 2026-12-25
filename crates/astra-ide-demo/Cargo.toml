@@ -6,10 +6,10 @@ description = "Native Rust + Metal IDE demo built on Astra UI."
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-astra-render = { path = "../../submodules/astra-render" }
+astra-render = { path = "../../core/astra-render" }
 astra-render-wgpu = { path = "../astra-render-wgpu" }
-astra-text = { path = "../../submodules/astra-text" }
-astra-widgets = { path = "../../submodules/astra-widgets" }
+astra-text = { path = "../../core/astra-text" }
+astra-widgets = { path = "../../core/astra-widgets" }
 winit = "0.30"
 
 [lints]
