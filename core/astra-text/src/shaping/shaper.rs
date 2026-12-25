@@ -178,11 +178,22 @@ impl TextEngine {
     /// (e.g. one variable file as Sans 500, SansMedium 600 and SansBold 700). `None`, or a font
     /// without that axis, uses the font's default instance.
     pub fn register_font(&mut self, style: FontStyle, bytes: Vec<u8>, weight: Option<f32>) -> bool {
+        self.register_font_shared(style, Arc::from(bytes), weight)
+    }
+
+    /// Like [`Self::register_font`], sharing one `Arc<[u8]>` buffer across multiple weight slots
+    /// so variable fonts (e.g. `SFNS.ttf`) are not duplicated in RAM per weight.
+    pub fn register_font_shared(
+        &mut self,
+        style: FontStyle,
+        bytes: Arc<[u8]>,
+        weight: Option<f32>,
+    ) -> bool {
         if HbFace::from_slice(&bytes, 0).is_none() || FontRef::from_index(&bytes, 0).is_none() {
             return false;
         }
         self.fonts[style.slot() as usize] = Some(LoadedFont {
-            data: Arc::from(bytes),
+            data: bytes,
             index: 0,
             weight: weight.filter(|w| w.is_finite()),
         });

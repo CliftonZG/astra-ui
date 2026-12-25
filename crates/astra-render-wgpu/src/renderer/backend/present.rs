@@ -29,21 +29,40 @@ impl BatchScratch {
 }
 
 impl WgpuBackend {
-    fn sync_surface_if_dirty(&mut self) {
-        if !self.surface_dirty {
-            return;
-        }
-        self.surface_dirty = false;
+    fn sync_surface_if_dirty(&mut self, allow_shrink: bool) {
         let (width, height) = (self.config.width, self.config.height);
         if width == 0 || height == 0 {
             return;
         }
-        self.surface.configure(&self.gpu.device, &self.config);
-        // Grow-only offscreen layer textures rounded up to 256px steps avoid reallocating
-        // tens of MB of Metal/Vulkan VRAM on every intermediate maximize/unmaximize frame.
-        if width > self.layers.width || height > self.layers.height {
-            let next_w = width.max(self.layers.width).div_ceil(256) * 256;
-            let next_h = height.max(self.layers.height).div_ceil(256) * 256;
+        let target_w = width.div_ceil(256) * 256;
+        let target_h = height.div_ceil(256) * 256;
+        let backing_px = (self.layers.width as u64) * (self.layers.height as u64);
+        let active_px = (width as u64) * (height as u64);
+        let should_shrink = allow_shrink
+            && !self.surface_dirty
+            && (target_w < self.layers.width || target_h < self.layers.height)
+            && active_px * 100 < backing_px * 60
+            && self.last_resize_at.elapsed() >= std::time::Duration::from_secs(60);
+
+        if !self.surface_dirty && !should_shrink {
+            return;
+        }
+        if self.surface_dirty {
+            self.surface_dirty = false;
+            self.surface.configure(&self.gpu.device, &self.config);
+        }
+        // Grow-only during active resizing (rounded to 256px steps); shrink only after 60s
+        // settled below 60% of backing area so RAM stays warm for fast re-maximize.
+        let need_grow = width > self.layers.width || height > self.layers.height;
+        if need_grow || should_shrink {
+            let (next_w, next_h) = if need_grow {
+                (
+                    width.max(self.layers.width).div_ceil(256) * 256,
+                    height.max(self.layers.height).div_ceil(256) * 256,
+                )
+            } else {
+                (target_w, target_h)
+            };
             self.layers = LayerSurfaceCache::new(
                 &self.gpu.device,
                 &self.layer_bgl,
@@ -68,7 +87,7 @@ impl WgpuBackend {
         if crate::window_chrome::is_in_fullscreen_transition() {
             return;
         }
-        self.sync_surface_if_dirty();
+        self.sync_surface_if_dirty(true);
         self.upload_atlas_if_dirty();
         self.bd_scratch.flatten(&self.backdrop_batches);
         self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
@@ -261,7 +280,7 @@ impl WgpuBackend {
             return;
         }
 
-        self.sync_surface_if_dirty();
+        self.sync_surface_if_dirty(false);
         self.upload_atlas_if_dirty();
         self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
         self.ov_scratch.flatten(&self.overlay_batches);

@@ -214,6 +214,7 @@ impl WgpuBackend {
             text_engine: TextEngine::new(),
             scale_factor,
             surface_dirty: false,
+            last_resize_at: std::time::Instant::now(),
             clear_color: wgpu::Color {
                 r: f64::from(srgb_to_linear(0.067)),
                 g: f64::from(srgb_to_linear(0.075)),

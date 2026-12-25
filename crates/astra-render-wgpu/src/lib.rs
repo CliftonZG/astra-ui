@@ -22,7 +22,7 @@ pub(crate) use renderer::{node_cache, tessellator_geom, tessellator_vector};
 
 pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};
-pub use backend::WgpuBackend;
+pub use backend::{ThreadedWgpuRenderer, WgpuBackend};
 pub use clipboard::{NativeClipboardPort, NativeSoftKeyboardPort};
 pub use dynamic_color::{
     install_system_theme_observer, read_system_seed_color, NativeSystemThemePort,

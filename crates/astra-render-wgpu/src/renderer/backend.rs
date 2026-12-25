@@ -3,6 +3,9 @@
 
 mod init;
 mod present;
+pub mod threaded;
+
+pub use threaded::ThreadedWgpuRenderer;
 
 use astra_render::{DisplayList, EffectQuality, RenderBackend};
 use astra_text::{FontStyle, TextEngine};
@@ -38,6 +41,7 @@ pub struct WgpuBackend {
     text_engine: TextEngine,
     scale_factor: f32,
     surface_dirty: bool,
+    last_resize_at: std::time::Instant,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
     backdrop_cache: BackdropNodeCache,
@@ -287,6 +291,7 @@ impl RenderBackend for WgpuBackend {
         if width > 0 && height > 0 {
             self.config.width = width;
             self.config.height = height;
+            self.last_resize_at = std::time::Instant::now();
             // Defer swapchain + offscreen layer reallocation until the next frame presents
             // so rapid maximize/unmaximize resize bursts coalesce into a single GPU rebuild.
             self.surface_dirty = true;
