@@ -33,6 +33,8 @@ struct WindowCallbacks {
     /// Field writes requested by handlers, applied by the host next frame (the symmetric write
     /// path). See [`request_set_field_value`] / [`take_pending_field_writes`].
     pending_writes: Vec<(String, String)>,
+    /// Scroll positions requested by app code, applied by the host next frame.
+    pending_scrolls: Vec<(String, f32, f32)>,
 }
 
 impl WindowCallbacks {
@@ -44,6 +46,7 @@ impl WindowCallbacks {
             texts: HashMap::new(),
             field_values: HashMap::new(),
             pending_writes: Vec::new(),
+            pending_scrolls: Vec::new(),
         }
     }
 
@@ -268,6 +271,23 @@ pub fn clear_click_handlers() {
     CLICK_REGISTRY.with(|cell| {
         cell.borrow_mut().current_mut().clear();
     });
+}
+
+/// Requests that the host scroll the container named `scroll_id` to `(x, y)` on its next frame.
+/// Offsets are clamped to the content, so `f32::MAX` means "the end" (follow new chat output).
+pub fn request_scroll_offset(scroll_id: impl Into<String>, x: f32, y: f32) {
+    CLICK_REGISTRY.with(|cell| {
+        cell.borrow_mut()
+            .current_mut()
+            .pending_scrolls
+            .push((scroll_id.into(), x, y));
+    });
+}
+
+/// Drains the queued scroll requests for the active window (host-only).
+#[must_use]
+pub fn take_pending_scrolls() -> Vec<(String, f32, f32)> {
+    CLICK_REGISTRY.with(|cell| std::mem::take(&mut cell.borrow_mut().current_mut().pending_scrolls))
 }
 
 #[cfg(test)]

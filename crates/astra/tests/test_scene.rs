@@ -232,3 +232,20 @@ fn a_handler_can_clear_a_field_via_request_set_field_value() {
         "composer cleared after send"
     );
 }
+
+#[test]
+fn a_requested_scroll_offset_is_applied_and_clamped_to_the_content() {
+    let mut scene = TestScene::new(Constraints {
+        max_width: 100.,
+        max_height: 100.,
+    });
+    let build = || {
+        scroll_view(100., 100., 500.)
+            .push(text("row"))
+            .scroll_id("log")
+    };
+    scene.render_with(build);
+    astra::widgets::request_scroll_offset("log", 0., f32::MAX);
+    scene.render_with(build);
+    assert_eq!(scene.host.app().scroll_offset("log").1, 400.);
+}

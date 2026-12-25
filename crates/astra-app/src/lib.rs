@@ -24,6 +24,13 @@ pub use plugin::{AstraPlugin, PluginRegistry};
 pub use protocol::ProtocolRegistry;
 pub use windows::{WindowEntry, WindowManager};
 
+mod clipboard;
+mod input;
+mod wake;
+pub use wake::wake;
+
+use astra::events::{KeyMods, UiEvent};
+use astra::text_input::TextInputEvent;
 use astra::AstraApp;
 use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_render_wgpu::WgpuBackend;
@@ -37,6 +44,7 @@ use std::sync::Arc;
 use winit::application::ApplicationHandler;
 
 thread_local! {
+    static WINDOW_SIZE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
     /// A theme the build closure asked the app to switch to, applied before the next frame. Lets
     /// an app reskin at runtime (e.g. a dark/light toggle) under the `run_app` model, which
     /// otherwise fixes the theme at startup.
@@ -50,11 +58,19 @@ pub fn set_app_theme(theme: ThemeTokens) {
     PENDING_THEME.with(|cell| *cell.borrow_mut() = Some(theme));
 }
 
+/// Logical size of the window being built, for layouts that need explicit extents. `(0, 0)`
+/// outside a `run_app` build.
+#[must_use]
+pub fn window_size() -> (f32, f32) {
+    WINDOW_SIZE.with(std::cell::Cell::get)
+}
+
 fn take_pending_theme() -> Option<ThemeTokens> {
     PENDING_THEME.with(|cell| cell.borrow_mut().take())
 }
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, Ime, MouseButton, WindowEvent};
+use winit::keyboard::ModifiersState;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
@@ -179,6 +195,7 @@ impl AppConfig {
 }
 
 struct ManagedApp<B> {
+    modifiers: ModifiersState,
     config: AppConfig,
     build: B,
     astra: AstraApp,
@@ -218,6 +235,7 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         // with the previous theme's colors (the "label turns gray until you navigate away and
         // back" bug), and nothing forced a corrective repaint until the next full rebuild.
         clear_click_handlers();
+        WINDOW_SIZE.with(|size| size.set((w, h)));
         let view = (self.build)();
         if let Some(theme) = take_pending_theme() {
             self.astra.set_theme(theme);
@@ -244,7 +262,25 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
     }
 }
 
+impl<V: View, B: FnMut() -> V> ManagedApp<B> {
+    /// Route a normalized input event, run the handler it activates, and repaint.
+    fn dispatch(&mut self, event: UiEvent) {
+        let outcome = self.astra.dispatch_event(event);
+        let ran = outcome.action.as_deref().is_some_and(invoke_click_handler);
+        if ran || outcome.needs_redraw {
+            self.render_now();
+        }
+    }
+}
+
 impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
+        wake::consumed();
+        if let Some(window) = self.window.as_ref() {
+            window.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -266,6 +302,9 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         self.window = Some(window);
         self.backend = Some(backend);
         event_loop.set_control_flow(ControlFlow::Wait);
+        if let Some(window) = self.window.as_ref() {
+            window.set_ime_allowed(true);
+        }
         self.plugins.init_all();
         self.render_now();
     }
@@ -356,10 +395,39 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                         self.render_now();
                     }
                 } else if let Some(action) = self.astra.pointer_click(x, y) {
-                    if invoke_click_handler(&action) {
-                        self.render_now();
-                    }
+                    invoke_click_handler(&action);
+                    self.render_now();
+                } else {
+                    // Focus or caret may have moved even though nothing was activated.
+                    self.render_now();
                 }
+            }
+            WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let mods = KeyMods {
+                    primary: if cfg!(target_os = "macos") {
+                        self.modifiers.super_key()
+                    } else {
+                        self.modifiers.control_key()
+                    },
+                    shift: self.modifiers.shift_key(),
+                    alt: self.modifiers.alt_key(),
+                };
+                if let Some(key) = input::key_name(&event.logical_key, event.text.as_deref(), mods) {
+                    self.dispatch(UiEvent::KeyDown { key, mods });
+                }
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                self.dispatch(UiEvent::Text(TextInputEvent::ImeCommit(text)));
+            }
+            WindowEvent::Ime(Ime::Preedit(text, _)) => {
+                let preedit = (!text.is_empty()).then_some(text);
+                self.dispatch(UiEvent::Text(TextInputEvent::ImePreedit(preedit)));
+            }
+            WindowEvent::MouseWheel { delta, phase, .. } => {
+                let (x, y) = self.cursor;
+                let (dx, dy) = input::scroll_delta(delta, self.scale_factor);
+                self.dispatch(UiEvent::Scroll { x, y, dx, dy, phase: input::scroll_phase(phase) });
             }
             WindowEvent::RedrawRequested if !self.is_idle() => self.render_now(),
             _ => {}
@@ -396,10 +464,14 @@ pub fn run_app_with_renderer<V: View>(
         }
     });
     let event_loop = EventLoop::new().expect("create event loop");
+    wake::install(event_loop.create_proxy());
+    let mut astra = AstraApp::new(theme, StyleSheet::default());
+    astra.clipboard = Box::new(clipboard::SystemClipboard::new());
     let mut app = ManagedApp {
+        modifiers: ModifiersState::empty(),
         config,
         build,
-        astra: AstraApp::new(theme, StyleSheet::default()),
+        astra,
         window: None,
         renderer_factory: Some(renderer_factory),
         backend: None,
