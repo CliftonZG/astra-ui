@@ -151,7 +151,7 @@ where
     ) -> ViewNode {
         let tab_mods = ViewModifier {
             key: Some(key.to_string()),
-            role: Some(SemanticsRoleTag::ListItem),
+            role: Some(SemanticsRoleTag::Tab),
             selected: Some(active),
             on_click: Some(format!("{}:activate:{}:{key}", self.command_prefix, pane.0)),
             ..ViewModifier::default()

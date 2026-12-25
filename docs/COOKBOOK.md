@@ -532,8 +532,14 @@ caller action built from `command_prefix` (default `"dock"`):
 - `dock:resize:{boundary}` fires live while a divider is dragged (reusing the split-pane drag,
   keyboard, and a11y machinery); map it to `layout.resize(pane, ratio)`.
 - `dock:movetab:{src}:{key}->{dst}#{index}` (reorder/move) and
-  `dock:splittab:{src}:{key}@{pane}:{h|v}` (edge-dock) come from a tab drag; map them to
-  `layout.move_tab(..)` / `layout.split_with_tab(..)`.
+  `dock:splittab:{src}:{key}@{pane}:{h|v}` (edge-dock) come from a tab drag or the keyboard; map
+  them to `layout.move_tab(..)` / `layout.split_with_tab(..)`.
+
+A focused tab is also keyboard-driveable (all gated behind `Ctrl`/`Cmd`): `Ctrl+Arrow` reorders
+within the pane, `Ctrl+Shift+Arrow` moves it to the adjacent pane, and `Ctrl+Alt+Arrow` splits it
+out to a pane edge (left/right → side-by-side, up/down → stacked) — the keyboard equivalent of
+dragging a tab to an edge. The split-out only fires when the tab's pane has two or more tabs.
+Screen readers announce each tab as a `Tab` inside a `TabList`, with the active tab `selected`.
 
 Your update function applies these to the owned `DockLayout` and re-renders, keeping product policy
 in the app. An unchanged dock re-renders with zero layout and zero paint work.

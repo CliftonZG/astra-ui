@@ -22,6 +22,11 @@ pub enum SemanticsRole {
     /// Interactive, resizable divider between two panes (maps to macOS AX split group,
     /// AccessKit `Splitter`, ARIA `role="separator"` with a focusable resize handle).
     Splitter,
+    /// Selectable tab inside a tab list (macOS AX `AXRadioButton`/tab, AccessKit `Tab`,
+    /// ARIA `role="tab"`).
+    Tab,
+    /// Container of selectable tabs (AccessKit `TabList`, ARIA `role="tablist"`).
+    TabList,
 }
 
 /// Dynamic accessibility state flags.

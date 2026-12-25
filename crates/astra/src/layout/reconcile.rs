@@ -229,6 +229,8 @@ pub(crate) fn map_role_tag(tag: SemanticsRoleTag) -> SemanticsRole {
         SemanticsRoleTag::Text => SemanticsRole::Text,
         SemanticsRoleTag::List => SemanticsRole::List,
         SemanticsRoleTag::ListItem => SemanticsRole::ListItem,
+        SemanticsRoleTag::Tab => SemanticsRole::Tab,
+        SemanticsRoleTag::TabList => SemanticsRole::TabList,
         // `SemanticsRoleTag` is `#[non_exhaustive]`; future tags fall back to the neutral group
         // role until this crate learns to map them.
         _ => SemanticsRole::Group,
@@ -262,7 +264,7 @@ pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
         "Switch" => SemanticsRole::Switch,
         "Slider" => SemanticsRole::Slider,
         "LazyColumn" | "LazyRow" => SemanticsRole::List,
-        "DockTabBar" => SemanticsRole::List,
+        "DockTabBar" => SemanticsRole::TabList,
         "DockTab" => SemanticsRole::ListItem,
         "SplitDivider" => SemanticsRole::Splitter,
         _ => SemanticsRole::Group,

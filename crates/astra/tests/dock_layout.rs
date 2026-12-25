@@ -53,11 +53,11 @@ fn dock_renders_pane_per_leaf_with_tabbar() {
     let snap = scene.render(view(&model));
 
     assert_eq!(
-        snap.get_all_by_role(SemanticsRole::List).len(),
+        snap.get_all_by_role(SemanticsRole::TabList).len(),
         2,
         "one tab bar per pane"
     );
-    let tabs = snap.get_all_by_role(SemanticsRole::ListItem);
+    let tabs = snap.get_all_by_role(SemanticsRole::Tab);
     assert_eq!(tabs.len(), 2, "one tab per leaf pane");
     for tab in &tabs {
         assert_eq!(tab.state.checked, Some(true), "active tab is checked");
@@ -87,7 +87,7 @@ fn tab_click_activates_via_command_path() {
     model.activate(&"b.rs".to_string());
     let snap = scene.render(view(&model));
     let b = snap
-        .get_by_role_and_label(SemanticsRole::ListItem, "b.rs")
+        .get_by_role_and_label(SemanticsRole::Tab, "b.rs")
         .expect("b.rs tab");
     assert_eq!(b.state.checked, Some(true));
 }
@@ -546,7 +546,7 @@ fn preview_matrix_renders_dock_in_every_cell() {
             .snapshot
             .semantics
             .iter()
-            .filter(|n| n.role == SemanticsRole::ListItem)
+            .filter(|n| n.role == SemanticsRole::Tab)
             .collect();
         assert_eq!(
             tabs.len(),
@@ -578,6 +578,153 @@ impl View for OwnedDock {
             .size(W, H)
             .into_node(next_id)
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// P5.1: `Tab`/`TabList` roles + keyboard edge-dock.
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn dock_tab_reports_tab_role() {
+    let model = two_pane();
+    let mut scene = TestScene::new(bounds());
+    let snap = scene.render(view(&model));
+
+    // The tab bars are `TabList` and the tabs are `Tab`; the active tab stays selected.
+    assert_eq!(snap.get_all_by_role(SemanticsRole::TabList).len(), 2);
+    let tabs = snap.get_all_by_role(SemanticsRole::Tab);
+    assert_eq!(tabs.len(), 2);
+    for tab in &tabs {
+        assert_eq!(tab.state.checked, Some(true), "active tab is selected");
+    }
+}
+
+#[test]
+fn dock_tab_role_unchanged_interaction() {
+    // Role swap is announcement-only: click-activate and close must still work (Decision A1).
+    let mut model = two_pane();
+    let mut scene = TestScene::new(bounds());
+    scene.render(view(&model));
+
+    let activate = scene.click_label("b.rs").expect("b.rs tab hit target");
+    assert!(activate
+        .action
+        .as_deref()
+        .unwrap()
+        .starts_with("dock:activate:"));
+
+    let close_b = actions(&scene)
+        .into_iter()
+        .find(|a| a.starts_with("dock:close:") && a.ends_with("b.rs"))
+        .expect("close b.rs action");
+    let closed = scene.click_action(&close_b).expect("close hit target");
+    assert_eq!(closed.action.as_deref(), Some(close_b.as_str()));
+
+    model.close_tab(&"b.rs".to_string());
+    let snap = scene.render(view(&model));
+    assert!(snap.get_by_label("b.rs").is_none(), "closed tab is gone");
+}
+
+/// A dock whose first pane keeps two tabs (so it can split out via the keyboard): pane 1 holds
+/// "a.rs" + "a2.rs"; "b.rs" is split off into its own pane.
+fn two_tab_first_pane() -> DockLayout<String> {
+    let (mut dock, _p1) = DockLayout::new(vec![
+        "a.rs".to_string(),
+        "a2.rs".to_string(),
+        "b.rs".to_string(),
+    ]);
+    dock.split_with_tab(&"b.rs".to_string(), SplitAxis::Horizontal);
+    dock
+}
+
+#[test]
+fn keyboard_edge_dock_splits_tab() {
+    let model = two_tab_first_pane();
+    let mut scene = TestScene::new(bounds());
+    scene.render(view(&model));
+    let a = tab_target(&scene, "a.rs");
+    scene.host.hit_targets.set_focus(Some(a.id));
+
+    // Ctrl+Alt+Right -> horizontal split-out of the focused tab's own pane.
+    let right = scene.dispatch(UiEvent::KeyDown {
+        key: "ArrowRight".to_string(),
+        mods: KeyMods {
+            primary: true,
+            alt: true,
+            ..Default::default()
+        },
+    });
+    let action = right.action.expect("splittab action");
+    assert!(action.starts_with("dock:splittab:"), "got {action}");
+    assert!(action.ends_with(":h"), "horizontal axis: {action}");
+    // Source pane is both source and split target: `splittab:{pane}:{key}@{pane}:h`.
+    assert!(action.contains("@"), "encodes the split target: {action}");
+
+    // Ctrl+Alt+Down -> vertical split-out.
+    let down = scene.dispatch(UiEvent::KeyDown {
+        key: "ArrowDown".to_string(),
+        mods: KeyMods {
+            primary: true,
+            alt: true,
+            ..Default::default()
+        },
+    });
+    assert!(down.action.as_deref().unwrap().ends_with(":v"), "vertical");
+}
+
+#[test]
+fn keyboard_edge_dock_noop_on_lone_tab() {
+    // "b.rs" is the only tab in pane 2: a keyboard split-out is unhandled (Decision B1).
+    let model = two_pane();
+    let mut scene = TestScene::new(bounds());
+    scene.render(view(&model));
+    let b = tab_target(&scene, "b.rs");
+    scene.host.hit_targets.set_focus(Some(b.id));
+
+    let outcome = scene.dispatch(UiEvent::KeyDown {
+        key: "ArrowRight".to_string(),
+        mods: KeyMods {
+            primary: true,
+            alt: true,
+            ..Default::default()
+        },
+    });
+    assert_eq!(outcome.action, None, "lone-tab pane does not split out");
+}
+
+#[test]
+fn keyboard_edge_dock_alt_beats_shift() {
+    // When both alt and shift are held, alt (split-out) wins over shift (move) (Decision B2).
+    let model = two_tab_first_pane();
+    let mut scene = TestScene::new(bounds());
+    scene.render(view(&model));
+    let a = tab_target(&scene, "a.rs");
+    scene.host.hit_targets.set_focus(Some(a.id));
+
+    let outcome = scene.dispatch(UiEvent::KeyDown {
+        key: "ArrowRight".to_string(),
+        mods: KeyMods {
+            primary: true,
+            shift: true,
+            alt: true,
+        },
+    });
+    let action = outcome.action.expect("action emitted");
+    assert!(
+        action.starts_with("dock:splittab:"),
+        "split-out wins: {action}"
+    );
+}
+
+#[test]
+fn dock_roles_zero_work_repeat() {
+    // Role is a static per-node attribute: rendering an unchanged dock twice stays zero-work.
+    let model = two_pane();
+    let mut scene = TestScene::new(bounds());
+    scene.render(view(&model));
+    let second = scene.render(view(&model));
+    assert_eq!(second.profile.layouts_recomputed, 0, "no layout recompute");
+    assert_eq!(second.profile.nodes_repainted, 0, "no repaint");
 }
 
 #[test]

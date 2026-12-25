@@ -31,6 +31,10 @@ pub enum SemanticsRoleTag {
     List,
     /// Single item inside a list.
     ListItem,
+    /// Selectable tab within a tab list.
+    Tab,
+    /// Container of selectable tabs.
+    TabList,
 }
 
 impl SemanticsRoleTag {
@@ -46,6 +50,7 @@ impl SemanticsRoleTag {
                 | SemanticsRoleTag::Slider
                 | SemanticsRoleTag::Link
                 | SemanticsRoleTag::ListItem
+                | SemanticsRoleTag::Tab
         )
     }
 }
@@ -59,8 +64,10 @@ mod tests {
         assert!(SemanticsRoleTag::Button.is_interactive());
         assert!(SemanticsRoleTag::Link.is_interactive());
         assert!(SemanticsRoleTag::ListItem.is_interactive());
+        assert!(SemanticsRoleTag::Tab.is_interactive());
         assert!(!SemanticsRoleTag::Group.is_interactive());
         assert!(!SemanticsRoleTag::Text.is_interactive());
         assert!(!SemanticsRoleTag::List.is_interactive());
+        assert!(!SemanticsRoleTag::TabList.is_interactive());
     }
 }
