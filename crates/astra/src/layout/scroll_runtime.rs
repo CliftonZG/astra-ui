@@ -454,7 +454,7 @@ impl AstraApp {
         }
     }
 
-    pub(crate) fn sync_scroll_geometry(&mut self) {
+    pub(crate) fn sync_scroll_geometry(&mut self, force_semantics: bool) {
         if self.has_scroll_views {
             for node in self
                 .nodes
@@ -474,11 +474,13 @@ impl AstraApp {
         let Some(root) = self.widgets.root() else {
             return;
         };
-        let mut rects = BTreeMap::new();
-        let mut extents = if self.extent_caches.is_empty() {
-            BTreeMap::new()
-        } else {
+        let mut rects = std::mem::take(&mut self.scratch_rects);
+        rects.clear();
+        let has_extents = !self.extent_caches.is_empty();
+        let mut extents = if has_extents {
             self.extent_caches.clone()
+        } else {
+            BTreeMap::new()
         };
         collect_rects(
             root,
@@ -486,27 +488,46 @@ impl AstraApp {
             &self.scroll_states,
             (0., 0.),
             &mut rects,
-            if self.extent_caches.is_empty() {
-                None
-            } else {
+            if has_extents {
                 Some(&mut extents)
+            } else {
+                None
             },
         );
-        if !self.extent_caches.is_empty() {
+        if has_extents {
             self.extent_caches = extents;
         }
         let mut changed = rects.len() != self.last_rects.len();
-        for (&id, &rect) in &rects {
-            if self.last_rects.get(&id) != Some(&rect) {
+        for (id, rect) in rects.iter() {
+            let prev = self.last_rects.get_val(id);
+            if prev != Some(rect) {
                 changed = true;
                 self.render.update_bounds(id, rect);
+                let next_bounds = rect_to_semantics_bounds(rect);
+                if force_semantics || prev.map(rect_to_semantics_bounds) != Some(next_bounds) {
+                    self.semantics.set_bounds(id, next_bounds);
+                }
+            } else if force_semantics {
+                self.semantics
+                    .set_bounds(id, rect_to_semantics_bounds(rect));
             }
         }
         if changed {
             self.hit_targets.rebuild_from_rects(root, &rects);
-            self.last_rects = rects;
+            std::mem::swap(&mut self.last_rects, &mut rects);
         }
+        self.scratch_rects = rects;
     }
+}
+
+#[inline]
+fn rect_to_semantics_bounds(rect: astra_render::Rect) -> [i32; 4] {
+    [
+        rect.x.round() as i32,
+        rect.y.round() as i32,
+        rect.width.round().max(0.0) as i32,
+        rect.height.round().max(0.0) as i32,
+    ]
 }
 
 /// Grows `(right, bottom)` to cover `node` and its descendants in layout space. A nested scroll

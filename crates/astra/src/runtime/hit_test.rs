@@ -82,14 +82,10 @@ impl HitTestTree {
         );
     }
 
-    pub(crate) fn rebuild_from_rects(
-        &mut self,
-        root: &ViewNode,
-        rects: &std::collections::BTreeMap<u64, Rect>,
-    ) {
+    pub(crate) fn rebuild_from_rects(&mut self, root: &ViewNode, rects: &crate::runtime::rect_map::RectMap) {
         self.targets.clear();
         self.scroll_parents.clear();
-        collect_targets(root, &|id| rects.get(&id).copied(), None, None, self);
+        collect_targets(root, &|id| rects.get_val(id), None, None, self);
     }
 
     pub(crate) fn scroll_parent(&self, id: u64) -> Option<u64> {

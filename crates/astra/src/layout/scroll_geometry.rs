@@ -1,6 +1,7 @@
 //! Scroll geometry collection and variable-extent measurement logic for `AstraApp`.
 
 use crate::lazy::LazyMeta;
+use crate::runtime::rect_map::RectMap;
 use crate::scroll::{is_scroll_kind, ScrollSpec};
 use astra_render::Rect;
 use astra_style_layout::LayoutTree;
@@ -12,7 +13,7 @@ pub(crate) fn collect_rects(
     layout: &LayoutTree,
     states: &BTreeMap<u64, ScrollState2D>,
     offset: (f32, f32),
-    out: &mut BTreeMap<u64, Rect>,
+    out: &mut RectMap,
     mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
 ) {
     if let Some(rect) = layout.rect(node.id.0) {
@@ -121,7 +122,7 @@ fn collect_split_rects(
     layout: &LayoutTree,
     states: &BTreeMap<u64, ScrollState2D>,
     offset: (f32, f32),
-    out: &mut BTreeMap<u64, Rect>,
+    out: &mut RectMap,
     mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
 ) {
     let spec = node

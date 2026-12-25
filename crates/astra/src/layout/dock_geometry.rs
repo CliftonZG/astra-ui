@@ -4,6 +4,7 @@
 //! All model rects in a [`DockSpec`] are dock-local (origin `0,0`); the collector offsets them by
 //! the dock node's rendered origin so panes and dividers land in screen space.
 
+use crate::runtime::rect_map::RectMap;
 use astra_render::Rect;
 use astra_style_layout::LayoutTree;
 use astra_widgets::{BoundaryAxis, DockBoundary, DockSpec, PaneRect, ScrollState2D, ViewNode};
@@ -63,7 +64,7 @@ pub(crate) fn collect_dock_rects(
     layout: &LayoutTree,
     states: &BTreeMap<u64, ScrollState2D>,
     offset: (f32, f32),
-    out: &mut BTreeMap<u64, Rect>,
+    out: &mut RectMap,
     mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
 ) {
     let Some(spec) = node.label.as_deref().and_then(DockSpec::decode) else {
@@ -125,7 +126,7 @@ fn place_pane(
     layout: &LayoutTree,
     states: &BTreeMap<u64, ScrollState2D>,
     offset: (f32, f32),
-    out: &mut BTreeMap<u64, Rect>,
+    out: &mut RectMap,
     mut extents: Option<&mut BTreeMap<u64, astra_widgets::ExtentCache>>,
 ) {
     let Some(pane_id) = pane_id_of(pane) else {

@@ -112,7 +112,8 @@ pub struct AstraApp {
     /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
     pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
     pub(crate) nodes: BTreeMap<u64, ViewNode>,
-    pub(crate) last_rects: BTreeMap<u64, Rect>,
+    pub(crate) last_rects: runtime::rect_map::RectMap,
+    pub(crate) scratch_rects: runtime::rect_map::RectMap,
     last_display_list: DisplayList,
     last_viewport: Option<Rect>,
     last_semantics_focus: Option<u64>,
@@ -183,7 +184,8 @@ impl AstraApp {
             split_drag_origin: None,
             dragging_tab: None,
             nodes: BTreeMap::new(),
-            last_rects: BTreeMap::new(),
+            last_rects: runtime::rect_map::RectMap::new(),
+            scratch_rects: runtime::rect_map::RectMap::new(),
             last_display_list: DisplayList::new(),
             last_viewport: None,
             last_semantics_focus: None,
@@ -235,6 +237,7 @@ impl AstraApp {
         self.dragging_tab = None;
         self.nodes.clear();
         self.last_rects.clear();
+        self.scratch_rects.clear();
         self.last_display_list = DisplayList::new();
         self.last_reconcile = ReconcileStats::default();
         self.last_damage_rect = None;
@@ -331,29 +334,20 @@ impl AstraApp {
                 self.set_scroll_offset(&name, x, y);
             }
         }
-        if layout_stats.recomputed > 0 || was_dirty_compose || has_pending_scrolls || self.has_scroll_views {
-            self.sync_scroll_geometry();
+        if layout_stats.recomputed > 0
+            || was_dirty_compose
+            || has_pending_scrolls
+            || self.has_scroll_views
+        {
+            self.sync_scroll_geometry(was_dirty_compose);
         }
 
-        // Keep accessibility focus synchronized in O(1) when focus changes, and bounds
-        // synchronized only when layout or remount updated geometry.
+        // Keep accessibility focus synchronized in O(1) when focus changes; bounds are updated
+        // incrementally inside `sync_scroll_geometry`.
         let focused_id = self.hit_targets.focused_id();
         if focused_id != self.last_semantics_focus || was_dirty_compose {
             self.last_semantics_focus = focused_id;
             self.semantics.set_focused(focused_id);
-        }
-        if layout_stats.recomputed > 0 || was_dirty_compose {
-            for (&id, rect) in &self.last_rects {
-                self.semantics.set_bounds(
-                    id,
-                    [
-                        rect.x.round() as i32,
-                        rect.y.round() as i32,
-                        rect.width.round().max(0.0) as i32,
-                        rect.height.round().max(0.0) as i32,
-                    ],
-                );
-            }
         }
 
         let hovered = self.hit_targets.hovered_id();
