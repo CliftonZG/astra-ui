@@ -20,3 +20,6 @@ png = ["dep:image"]
 
 [dev-dependencies]
 astra = { path = "../astra" }
+
+[lints]
+workspace = true
