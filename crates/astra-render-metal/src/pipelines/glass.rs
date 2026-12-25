@@ -52,16 +52,23 @@ pub mod native {
     use super::MetalGlassVertex;
     use crate::encoders::draw::native::MetalBufferRing;
     use metal::{
-        CommandBufferRef, Device, MTLBlendFactor, MTLBlendOperation, MTLLoadAction,
-        MTLPixelFormat, MTLPrimitiveType, MTLSamplerAddressMode, MTLSamplerMinMagFilter,
-        MTLStorageMode, MTLStoreAction, MTLTextureUsage, MTLVertexFormat, MTLVertexStepFunction,
-        RenderCommandEncoderRef, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, SamplerDescriptor, SamplerState, Texture, TextureDescriptor,
-        VertexDescriptor,
+        CommandBufferRef, Device, Heap, HeapDescriptor, MTLBlendFactor, MTLBlendOperation,
+        MTLHazardTrackingMode, MTLHeapType, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
+        MTLSamplerAddressMode, MTLSamplerMinMagFilter, MTLStorageMode, MTLStoreAction,
+        MTLTextureUsage, MTLVertexFormat, MTLVertexStepFunction, RenderCommandEncoderRef,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor,
+        SamplerState, Texture, TextureDescriptor, VertexDescriptor,
     };
 
     const KAWASE_MSL: &str = include_str!("../shaders/kawase.metal");
     const GLASS_MSL: &str = include_str!("../shaders/glass.metal");
+
+    struct BlurPyramid {
+        /// Backing private heap keeping all 4 Kawase mip textures in a single driver allocation.
+        #[allow(dead_code)]
+        heap: Option<Heap>,
+        levels: [Texture; 4],
+    }
 
     /// Native Metal Dual Kawase blur pyramid, Liquid Glass compositor, and fullscreen layer blit.
     pub struct GlassPipeline {
@@ -71,7 +78,7 @@ pub mod native {
         glass_state: RenderPipelineState,
         linear_sampler: SamplerState,
         nearest_sampler: SamplerState,
-        pyramid: Option<[Texture; 4]>,
+        pyramid: Option<BlurPyramid>,
         format: MTLPixelFormat,
         size: (u32, u32),
         blur_dirty: bool,
@@ -211,7 +218,11 @@ pub mod native {
                 self.size = (width, height);
                 self.pyramid = Some(create_pyramid(device, self.format, width, height));
             }
-            let Some([half, quarter, eighth, sixteenth]) = self.pyramid.as_ref() else {
+            let Some(BlurPyramid {
+                levels: [half, quarter, eighth, sixteenth],
+                ..
+            }) = self.pyramid.as_ref()
+            else {
                 return;
             };
             let passes: [(&Texture, &Texture, u32, &RenderPipelineState); 7] = [
@@ -269,8 +280,8 @@ pub mod native {
             encoder.set_render_pipeline_state(&self.glass_state);
             encoder.set_vertex_buffer(0, Some(buffer), offset);
             encoder.set_fragment_texture(0, Some(backdrop));
-            encoder.set_fragment_texture(1, Some(&pyramid[1]));
-            encoder.set_fragment_texture(2, Some(&pyramid[0]));
+            encoder.set_fragment_texture(1, Some(&pyramid.levels[1]));
+            encoder.set_fragment_texture(2, Some(&pyramid.levels[0]));
             encoder.set_fragment_sampler_state(0, Some(&self.linear_sampler));
             encoder.set_fragment_bytes(
                 0,
@@ -305,16 +316,57 @@ pub mod native {
         }
     }
 
-    fn create_pyramid(device: &Device, format: MTLPixelFormat, w: u32, h: u32) -> [Texture; 4] {
-        std::array::from_fn(|i| {
+    fn create_pyramid(device: &Device, format: MTLPixelFormat, w: u32, h: u32) -> BlurPyramid {
+        let descs: [TextureDescriptor; 4] = std::array::from_fn(|i| {
             let desc = TextureDescriptor::new();
             desc.set_pixel_format(format);
             desc.set_width(u64::from((w >> (i + 1)).max(1)));
             desc.set_height(u64::from((h >> (i + 1)).max(1)));
             desc.set_storage_mode(MTLStorageMode::Private);
             desc.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-            device.new_texture(&desc)
-        })
+            desc
+        });
+
+        // Compute aligned placement offsets inside one Private MTLHeap to avoid 4 separate
+        // driver sub-allocations for the Kawase mip chain.
+        let mut offsets = [0u64; 4];
+        let mut total_size = 0u64;
+        for (i, desc) in descs.iter().enumerate() {
+            let sa = device.heap_texture_size_and_align(desc);
+            let align = sa.align.max(1);
+            let aligned = total_size.div_ceil(align) * align;
+            offsets[i] = aligned;
+            total_size = aligned + sa.size;
+        }
+
+        let heap_desc = HeapDescriptor::new();
+        heap_desc.set_storage_mode(MTLStorageMode::Private);
+        heap_desc.set_heap_type(MTLHeapType::Placement);
+        heap_desc.set_hazard_tracking_mode(MTLHazardTrackingMode::Tracked);
+        heap_desc.set_size(total_size.max(1));
+        let heap = device.new_heap(&heap_desc);
+
+        let mut placed = Vec::with_capacity(4);
+        let mut all_placed = true;
+        for (desc, offset) in descs.iter().zip(offsets) {
+            if let Some(tex) = heap.new_texture_with_offset(desc, offset) {
+                placed.push(tex);
+            } else {
+                all_placed = false;
+                break;
+            }
+        }
+        if all_placed && placed.len() == 4 {
+            let levels: [Texture; 4] = placed.try_into().expect("4 pyramid levels");
+            return BlurPyramid {
+                heap: Some(heap),
+                levels,
+            };
+        }
+
+        // Fallback if the device/driver refuses heap placement for this format.
+        let levels = std::array::from_fn(|i| device.new_texture(&descs[i]));
+        BlurPyramid { heap: None, levels }
     }
 
     #[cfg(test)]
@@ -327,9 +379,37 @@ pub mod native {
             let device = Device::system_default().expect("Metal device");
             let mut pipe = GlassPipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL glass + kawase pipelines");
+            let pyramid = create_pyramid(&device, MTLPixelFormat::BGRA8Unorm_sRGB, 640, 480);
+            assert!(pyramid.heap.is_some(), "Kawase pyramid should live inside a single MTLHeap");
+            let heap = pyramid.heap.as_ref().unwrap();
+            assert!(
+                heap.size() > 0 && heap.current_allocated_size() > 0,
+                "expected non-zero MTLHeap backing allocation (size={}, alloc={})",
+                heap.size(),
+                heap.current_allocated_size()
+            );
+            assert_eq!(pyramid.levels[0].width(), 320);
+            assert_eq!(pyramid.levels[3].width(), 40);
+
+            // Execute one real Kawase blur rebuild on the heap-backed pyramid.
+            let bdesc = TextureDescriptor::new();
+            bdesc.set_pixel_format(MTLPixelFormat::BGRA8Unorm_sRGB);
+            bdesc.set_width(640);
+            bdesc.set_height(480);
+            bdesc.set_storage_mode(MTLStorageMode::Private);
+            bdesc.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+            let backdrop = device.new_texture(&bdesc);
+            let queue = device.new_command_queue();
+            let cmd = queue.new_command_buffer();
+            pipe.rebuild_blur_if_needed(&device, cmd, &backdrop, 640, 480);
+            cmd.commit();
+            cmd.wait_until_completed();
+            assert_eq!(pipe.blur_rebuilds, 1);
+            assert_eq!(cmd.status(), metal::MTLCommandBufferStatus::Completed);
+
             pipe.resize(640, 480);
             pipe.drop_pyramid();
-            assert_eq!(pipe.blur_rebuilds, 0);
+            assert!(pipe.pyramid.is_none());
         }
     }
 }
