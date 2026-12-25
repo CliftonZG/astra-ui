@@ -322,9 +322,12 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        let mut attrs = Window::default_attributes()
             .with_title(&self.config.title)
             .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
+        if cfg!(feature = "accesskit") {
+            attrs = attrs.with_visible(false);
+        }
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         self.scale_factor = window.scale_factor();
         let phys = window.inner_size();
@@ -343,6 +346,7 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                 &window,
                 self.config.title.clone(),
             ));
+            window.set_visible(true);
         }
         self.window = Some(window);
         self.backend = Some(backend);
