@@ -1,12 +1,12 @@
-//! Frame submission, partial-damage overlay compositing, and atlas upload for [`WgpuBackend`].
+//! Frame submission, direct-to-swapchain fast path, lazy offscreen layer lifecycle,
+//! and incremental glyph-atlas upload for [`WgpuBackend`].
 
 use super::WgpuBackend;
-use crate::glass::GlassPassTargets;
-use crate::gpu_cache::LayerSurfaceCache;
 use crate::tessellator::{DrawBatch, Vertex};
 use astra_render::Rect;
+use std::time::{Duration, Instant};
 
-type ClipRange = (Option<Rect>, u32, u32);
+pub(super) type ClipRange = (Option<Rect>, u32, u32);
 
 /// Reusable per-layer flatten scratch buffers so steady-state frames avoid heap allocations.
 #[derive(Default)]
@@ -28,22 +28,63 @@ impl BatchScratch {
     }
 }
 
-const LAYER_SHRINK_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+/// Cooldown before releasing idle offscreen `LayerSurfaceCache` + Kawase blur pyramid textures.
+const LAYER_RECLAIM_IDLE: Duration = Duration::from_secs(15);
+/// Cooldown before shrinking an oversized `LayerSurfaceCache` while glass stays open.
+const LAYER_SHRINK_IDLE: Duration = Duration::from_secs(60);
 
 impl WgpuBackend {
-    /// Returns `Some(remaining)` when `LayerSurfaceCache` is oversized relative to the current
-    /// viewport (`< 75%` area) and scheduled to shrink once [`LAYER_SHRINK_IDLE`] elapses.
-    pub(super) fn time_until_layer_shrink(&self) -> Option<std::time::Duration> {
+    /// Returns `Some(remaining)` when offscreen layers were allocated for Liquid Glass but
+    /// glass is no longer active, so the worker thread can release them once [`LAYER_RECLAIM_IDLE`]
+    /// elapses.
+    pub(super) fn time_until_layer_reclaim(&self) -> Option<Duration> {
+        if self.layers.is_none() || !self.overlay_glass_batches.is_empty() {
+            return None;
+        }
+        let elapsed = self
+            .last_glass_used_at
+            .map(|t| t.elapsed())
+            .unwrap_or(LAYER_RECLAIM_IDLE);
+        Some(LAYER_RECLAIM_IDLE.saturating_sub(elapsed))
+    }
+
+    /// Drops idle offscreen layer textures and the Kawase blur pyramid, then waits for any
+    /// in-flight GPU work on the background render thread to retire so Metal/Vulkan immediately
+    /// frees the backing VRAM heaps.
+    pub(super) fn reclaim_idle_layers(&mut self) {
+        if self.time_until_layer_reclaim() == Some(Duration::ZERO) {
+            self.layers = None;
+            self.layers_backdrop_valid = false;
+            self.layers_uv_size = (0, 0);
+            self.last_glass_used_at = None;
+            self.glass.drop_pyramid();
+            self.gpu.device.poll(wgpu::Maintain::Wait);
+        }
+    }
+
+    /// Non-blocking poll run shortly after frames go quiet so Metal/Vulkan reaps completed
+    /// command buffers and transient staging pools instead of holding them while idle.
+    pub(super) fn poll_idle_reclaim(&mut self) {
+        self.gpu.device.poll(wgpu::Maintain::Poll);
+    }
+
+    /// Returns `Some(remaining)` when an active `LayerSurfaceCache` (glass currently open) is
+    /// oversized relative to the current viewport (`< 75%` area) and scheduled to shrink.
+    pub(super) fn time_until_layer_shrink(&self) -> Option<Duration> {
+        let layers = self.layers.as_ref()?;
+        if self.overlay_glass_batches.is_empty() {
+            // Glass is closed: `reclaim_idle_layers` will release the layers entirely in 15s.
+            return None;
+        }
         let (width, height) = (self.config.width, self.config.height);
         if width == 0 || height == 0 || self.surface_dirty {
             return None;
         }
         let target_w = width.div_ceil(256) * 256;
         let target_h = height.div_ceil(256) * 256;
-        let backing_px = (self.layers.width as u64) * (self.layers.height as u64);
+        let backing_px = (layers.width as u64) * (layers.height as u64);
         let active_px = (width as u64) * (height as u64);
-        if (target_w < self.layers.width || target_h < self.layers.height)
-            && active_px * 100 < backing_px * 75
+        if (target_w < layers.width || target_h < layers.height) && active_px * 100 < backing_px * 75
         {
             Some(LAYER_SHRINK_IDLE.saturating_sub(self.last_resize_at.elapsed()))
         } else {
@@ -51,77 +92,41 @@ impl WgpuBackend {
         }
     }
 
-    /// Shrinks oversized offscreen layer textures while idle and re-populates `backdrop_tex` /
-    /// `composed_tex` from retained cached backdrop nodes without requiring a new UI frame.
+    /// Shrinks oversized active glass offscreen layer textures while idle.
     pub(super) fn shrink_layers_if_due(&mut self) {
-        if self.time_until_layer_shrink() == Some(std::time::Duration::ZERO) {
-            self.submit_cached_backdrop();
+        if self.time_until_layer_shrink() == Some(Duration::ZERO) {
+            self.refresh_backdrop_if_cached();
             self.present_full_backdrop();
         }
     }
 
-    fn sync_surface_if_dirty(&mut self, allow_shrink: bool) {
-        let (width, height) = (self.config.width, self.config.height);
-        if width == 0 || height == 0 {
-            return;
+    fn refresh_backdrop_if_cached(&mut self) {
+        if !self.backdrop_cache.is_empty() {
+            self.submit_cached_backdrop();
         }
-        let target_w = width.div_ceil(256) * 256;
-        let target_h = height.div_ceil(256) * 256;
-        let should_shrink =
-            allow_shrink && self.time_until_layer_shrink() == Some(std::time::Duration::ZERO);
+    }
 
-        if !self.surface_dirty && !should_shrink {
-            return;
-        }
-        if self.surface_dirty {
+    fn sync_surface_if_dirty(&mut self) {
+        if self.surface_dirty && self.config.width > 0 && self.config.height > 0 {
             self.surface_dirty = false;
             self.surface.configure(&self.gpu.device, &self.config);
         }
-        // Grow-only during active resizing (512px steps halve realloc churn during drag-resize);
-        // shrink after 60s settled below 75% of backing area. Dropping the old `LayerSurfaceCache`
-        // lets `wgpu` release Metal/Vulkan textures safely once in-flight command buffers retire
-        // (calling `.destroy()` early while a prior frame is still in flight corrupts frames).
-        let need_grow = width > self.layers.width || height > self.layers.height;
-        if need_grow || should_shrink {
-            let (next_w, next_h) = if need_grow {
-                (
-                    width.max(self.layers.width).div_ceil(512) * 512,
-                    height.max(self.layers.height).div_ceil(512) * 512,
-                )
-            } else {
-                (target_w, target_h)
-            };
-            self.layers = LayerSurfaceCache::new(
-                &self.gpu.device,
-                &self.layer_bgl,
-                &self.layer_sampler,
-                next_w,
-                next_h,
-                self.config.format,
-            );
-            self.glass
-                .resize(&self.gpu.device, self.config.format, next_w, next_h);
-        }
-        let u_max = (width as f32 / self.layers.width.max(1) as f32).clamp(0.0, 1.0);
-        let v_max = (height as f32 / self.layers.height.max(1) as f32).clamp(0.0, 1.0);
-        let verts = super::init::fullscreen_blit_vertices(u_max, v_max);
-        self.gpu
-            .queue
-            .write_buffer(&self.blit_vbuf, 0, bytemuck::cast_slice(&verts));
     }
 
-    /// Full frame path: rebuilds `backdrop_tex`, copies to `composed_tex`, renders overlay, presents.
+    /// Full frame path: uses the zero-copy direct-to-swapchain path when no Liquid Glass
+    /// overlay is active, or lazily allocates offscreen layers when glass is present.
     pub fn present_full_backdrop(&mut self) {
         if crate::window_chrome::is_in_fullscreen_transition() {
             return;
         }
-        self.sync_surface_if_dirty(true);
+        self.sync_surface_if_dirty();
         self.upload_atlas_if_dirty();
         self.bd_scratch.flatten(&self.backdrop_batches);
         self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
         self.ov_scratch.flatten(&self.overlay_batches);
         self.backdrop_vbuf
             .upload(&self.gpu.device, &self.gpu.queue, &self.bd_scratch.verts);
+        self.backdrop_vbuf_atlas_epoch = self.text_engine.atlas_epoch();
         self.overlay_pre_vbuf
             .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
         self.overlay_vbuf
@@ -131,6 +136,87 @@ impl WgpuBackend {
             + self.ov_scratch.verts.len())
             / 6;
 
+        if self.overlay_glass_batches.is_empty() {
+            self.layers_backdrop_valid = false;
+            self.present_direct_to_swapchain(true, &[]);
+        } else {
+            self.last_glass_used_at = Some(Instant::now());
+            self.ensure_layers(true);
+            self.present_layers_full();
+            self.layers_backdrop_valid = true;
+        }
+    }
+
+    /// Partial-damage overlay fast path (e.g. blinking caret or ambient progress bar).
+    /// Replays retained GPU `backdrop_vbuf` directly to the swapchain when no glass is active
+    /// (zero offscreen VRAM, zero backdrop re-upload), or composites via `LayerSurfaceCache`
+    /// with 0 Kawase blur rebuilds when glass is open.
+    pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
+        if crate::window_chrome::is_in_fullscreen_transition() {
+            return;
+        }
+        let cfg_size = (self.config.width, self.config.height);
+        let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
+            .iter()
+            .filter_map(|r| self.clamp_scissor_to(*r, cfg_size))
+            .collect();
+        if physical_rects.is_empty() {
+            return;
+        }
+
+        if !self.overlay_glass_batches.is_empty() {
+            if self.layers.is_none()
+                || !self.layers_backdrop_valid
+                || self.time_until_layer_shrink() == Some(Duration::ZERO)
+            {
+                self.refresh_backdrop_if_cached();
+                self.present_full_backdrop();
+                return;
+            }
+            self.last_glass_used_at = Some(Instant::now());
+            self.sync_surface_if_dirty();
+            if self.ensure_layers(false) {
+                self.refresh_backdrop_if_cached();
+                self.present_full_backdrop();
+                return;
+            }
+            self.upload_atlas_if_dirty();
+            self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
+            self.ov_scratch.flatten(&self.overlay_batches);
+            self.overlay_pre_vbuf
+                .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
+            self.overlay_vbuf
+                .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
+            self.last_quad_count =
+                (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
+            self.present_layers_partial(damage_rects, &physical_rects);
+            return;
+        }
+
+        // Direct-to-swapchain overlay path (no offscreen layers allocated).
+        self.sync_surface_if_dirty();
+        if self.text_engine.atlas_epoch() != self.backdrop_vbuf_atlas_epoch {
+            self.refresh_backdrop_if_cached();
+            self.present_full_backdrop();
+            return;
+        }
+        self.upload_atlas_if_dirty();
+        self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
+        self.ov_scratch.flatten(&self.overlay_batches);
+        self.overlay_pre_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
+        self.overlay_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
+        self.last_quad_count =
+            (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
+        self.present_direct_to_swapchain(false, &physical_rects);
+    }
+
+    fn present_direct_to_swapchain(
+        &mut self,
+        is_full_backdrop: bool,
+        physical_damage: &[(u32, u32, u32, u32)],
+    ) {
         let frame = match self.surface.get_current_texture() {
             Ok(t) => t,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -139,6 +225,13 @@ impl WgpuBackend {
             }
             Err(_) => return,
         };
+        let target_size = (
+            self.config.width.min(frame.texture.width()),
+            self.config.height.min(frame.texture.height()),
+        );
+        if target_size.0 == 0 || target_size.1 == 0 {
+            return;
+        }
         let swap_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -146,15 +239,15 @@ impl WgpuBackend {
             .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("astra-full-encoder"),
+                label: Some("astra-direct-encoder"),
             });
 
-        // 1. Render backdrop into retained offscreen texture.
+        // Single render pass directly into the swapchain: zero offscreen textures, zero copies.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-backdrop-pass"),
+                label: Some("astra-direct-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.backdrop_view,
+                    view: &swap_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(self.clear_color),
@@ -165,81 +258,26 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_ranges(&mut pass, self.backdrop_vbuf.buffer(), &self.bd_scratch.ranges);
-        }
-
-        // 2. Copy retained backdrop -> composed layer & mark cached glass blur pyramid dirty.
-        self.glass.mark_blur_dirty();
-        encoder.copy_texture_to_texture(
-            self.layers.backdrop_tex.as_image_copy(),
-            self.layers.composed_tex.as_image_copy(),
-            wgpu::Extent3d {
-                width: self.config.width.min(self.layers.width),
-                height: self.config.height.min(self.layers.height),
-                depth_or_array_layers: 1,
-            },
-        );
-
-        // 3. Draw pre-glass overlay UI (e.g., soft shadows underneath glass cards).
-        if !self.ov_pre_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-overlay-pre-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_ranges(&mut pass, self.overlay_pre_vbuf.buffer(), &self.ov_pre_scratch.ranges);
-        }
-
-        // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
-        if !self.overlay_glass_batches.is_empty() {
-            self.glass.rebuild_blur_if_needed(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &mut encoder,
-                &self.layers.backdrop_view,
-                self.layers.width,
-                self.layers.height,
+            self.draw_ranges(
+                &mut pass,
+                self.backdrop_vbuf.buffer(),
+                &self.bd_scratch.ranges,
+                target_size,
             );
-            let full_scissor = [(None, 0, 0, self.config.width, self.config.height)];
-            self.glass.draw_glass_pass(
-                &self.gpu,
-                &mut encoder,
-                GlassPassTargets {
-                    backdrop_view: &self.layers.backdrop_view,
-                    target_view: &self.layers.composed_view,
-                },
-                &self.overlay_glass_batches,
-                &full_scissor,
+            self.draw_ranges(
+                &mut pass,
+                self.overlay_pre_vbuf.buffer(),
+                &self.ov_pre_scratch.ranges,
+                target_size,
+            );
+            self.draw_ranges(
+                &mut pass,
+                self.overlay_vbuf.buffer(),
+                &self.ov_scratch.ranges,
+                target_size,
             );
         }
 
-        // 5. Draw overlay UI text/controls and images on top of composed layer.
-        if !self.ov_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-overlay-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_ranges(&mut pass, self.overlay_vbuf.buffer(), &self.ov_scratch.ranges);
-        }
         if !self.overlay_image_batches.is_empty() {
             let draws = self.image_pipeline.upload_batches(
                 &self.gpu.device,
@@ -247,228 +285,44 @@ impl WgpuBackend {
                 &self.overlay_image_batches,
             );
             if !draws.is_empty() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("astra-overlay-image-pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.layers.composed_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                for (batch_idx, tex_id, byte_offset, vert_count) in draws {
-                    if let Some(clip) = self.overlay_image_batches[batch_idx].clip {
-                        let Some((sx, sy, sw, sh)) = self.clamp_scissor(clip) else {
-                            continue;
-                        };
-                        pass.set_scissor_rect(sx, sy, sw, sh);
-                    } else {
-                        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
-                    }
-                    self.image_pipeline.draw_uploaded_batch(
-                        &mut pass,
-                        tex_id,
-                        byte_offset,
-                        vert_count,
-                    );
-                }
+                self.record_overlay_images(&mut encoder, &swap_view, target_size, draws);
             }
         }
 
-        // 6. Present composed texture to swapchain.
-        let swap_size = (frame.texture.width(), frame.texture.height());
-        self.blit_composed_to_swapchain(&mut encoder, &swap_view, swap_size);
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
-        // Non-blocking reclaim of completed Metal staging buffers / command pools.
         self.gpu.device.poll(wgpu::Maintain::Poll);
 
-        let total_px = (self.layers.width as u64) * (self.layers.height as u64);
+        let total_px = (target_size.0 as u64) * (target_size.1 as u64);
         self.frames_presented += 1;
-        self.stats.last_path = "full_backdrop";
-        self.stats.full_backdrop_renders += 1;
         self.stats.overlay_vertices = self.ov_scratch.verts.len();
-        self.stats.damage_pixels = total_px;
         self.stats.total_pixels = total_px;
-    }
-
-    /// Partial-damage fast path (e.g., blinking caret): zero backdrop work, sub-rect DMA restore,
-    /// and hardware scissored overlay draw directly into the cached `composed_tex`.
-    pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
-        if self.time_until_layer_shrink() == Some(std::time::Duration::ZERO) {
-            // Promote this single frame so oversized `LayerSurfaceCache` textures actually
-            // shrink even when only continuous `OverlayPartial` animations (e.g. Ambient bar) run.
-            self.submit_cached_backdrop();
-            self.present_full_backdrop();
-            return;
-        }
-        let mut damage_px: u64 = 0;
-        let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
-            .iter()
-            .filter_map(|r| self.clamp_scissor(*r))
-            .collect();
-        if physical_rects.is_empty() || crate::window_chrome::is_in_fullscreen_transition() {
-            return;
-        }
-
-        self.sync_surface_if_dirty(false);
-        self.upload_atlas_if_dirty();
-        self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
-        self.ov_scratch.flatten(&self.overlay_batches);
-        self.overlay_pre_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
-        self.overlay_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
-        self.last_quad_count =
-            (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
-
-        let frame = match self.surface.get_current_texture() {
-            Ok(t) => t,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.gpu.device, &self.config);
-                return;
-            }
-            Err(_) => return,
-        };
-        let swap_view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("astra-partial-encoder"),
-            });
-
-        // 1. Restore exact backdrop pixels only inside damaged sub-rects.
-        for &(sx, sy, sw, sh) in &physical_rects {
-            damage_px += (sw as u64) * (sh as u64);
-            let mut src = self.layers.backdrop_tex.as_image_copy();
-            src.origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
-            let mut dst = self.layers.composed_tex.as_image_copy();
-            dst.origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
-            encoder.copy_texture_to_texture(
-                src,
-                dst,
-                wgpu::Extent3d {
-                    width: sw,
-                    height: sh,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-
-        // 2a. Draw pre-glass overlay UI (shadows underneath glass), strictly scissored.
-        if !self.ov_pre_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-partial-overlay-pre-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_damaged_ranges(
-                &mut pass,
-                self.overlay_pre_vbuf.buffer(),
-                &self.ov_pre_scratch.ranges,
-                damage_rects,
-            );
-        }
-
-        // 2b. Draw frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
-        if !self.overlay_glass_batches.is_empty() {
-            self.glass.rebuild_blur_if_needed(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &mut encoder,
-                &self.layers.backdrop_view,
-                self.layers.width,
-                self.layers.height,
-            );
-            let glass_scissors: Vec<(Option<Rect>, u32, u32, u32, u32)> = physical_rects
+        if is_full_backdrop {
+            self.stats.last_path = "direct_swapchain";
+            self.stats.full_backdrop_renders += 1;
+            self.stats.damage_pixels = total_px;
+        } else {
+            self.stats.last_path = "direct_overlay";
+            self.stats.backdrop_cache_hits += 1;
+            self.stats.damage_pixels = physical_damage
                 .iter()
-                .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
-                .collect();
-            self.glass.draw_glass_pass(
-                &self.gpu,
-                &mut encoder,
-                GlassPassTargets {
-                    backdrop_view: &self.layers.backdrop_view,
-                    target_view: &self.layers.composed_view,
-                },
-                &self.overlay_glass_batches,
-                &glass_scissors,
-            );
+                .map(|&(_, _, w, h)| (w as u64) * (h as u64))
+                .sum();
         }
-
-        // 3. Redraw only overlay vertices, scissored strictly to (damage_rect ∩ batch_clip).
-        if !self.ov_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-partial-overlay-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_damaged_ranges(
-                &mut pass,
-                self.overlay_vbuf.buffer(),
-                &self.ov_scratch.ranges,
-                damage_rects,
-            );
-        }
-
-        // 4. Present cached composed texture to swapchain (single 6-vertex blit).
-        let swap_size = (frame.texture.width(), frame.texture.height());
-        self.blit_composed_to_swapchain(&mut encoder, &swap_view, swap_size);
-        self.gpu.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
-        // Non-blocking reclaim of completed Metal staging buffers / command pools.
-        self.gpu.device.poll(wgpu::Maintain::Poll);
-
-        let total_px = (self.layers.width as u64) * (self.layers.height as u64);
-        self.frames_presented += 1;
-        self.stats.last_path = "overlay_partial";
-        self.stats.backdrop_cache_hits += 1;
-        self.stats.overlay_vertices = self.ov_scratch.verts.len();
-        self.stats.damage_pixels = damage_px;
-        self.stats.total_pixels = total_px;
     }
 
-    fn draw_damaged_ranges<'a>(
+    pub(super) fn draw_damaged_ranges<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         buf: &'a wgpu::Buffer,
         ranges: &[ClipRange],
         damage_rects: &[Rect],
+        target_size: (u32, u32),
     ) {
-        pass.set_viewport(
-            0.0,
-            0.0,
-            self.config.width.min(self.layers.width) as f32,
-            self.config.height.min(self.layers.height) as f32,
-            0.0,
-            1.0,
-        );
+        if ranges.is_empty() || target_size.0 == 0 || target_size.1 == 0 {
+            return;
+        }
+        pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.atlas_bind_group, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
@@ -484,7 +338,7 @@ impl WgpuBackend {
                     },
                     None => dmg,
                 };
-                if let Some((sx, sy, sw, sh)) = self.clamp_scissor(effective) {
+                if let Some((sx, sy, sw, sh)) = self.clamp_scissor_to(effective, target_size) {
                     pass.set_scissor_rect(sx, sy, sw, sh);
                     pass.draw(start..start + count, 0..1);
                 }
@@ -492,23 +346,17 @@ impl WgpuBackend {
         }
     }
 
-    fn draw_ranges<'a>(
+    pub(super) fn draw_ranges<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         buf: &'a wgpu::Buffer,
         ranges: &[ClipRange],
+        target_size: (u32, u32),
     ) {
-        if ranges.is_empty() {
+        if ranges.is_empty() || target_size.0 == 0 || target_size.1 == 0 {
             return;
         }
-        pass.set_viewport(
-            0.0,
-            0.0,
-            self.config.width.min(self.layers.width) as f32,
-            self.config.height.min(self.layers.height) as f32,
-            0.0,
-            1.0,
-        );
+        pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.atlas_bind_group, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
@@ -517,47 +365,15 @@ impl WgpuBackend {
                 continue;
             }
             if let Some(rect) = clip {
-                let Some((sx, sy, sw, sh)) = self.clamp_scissor(rect) else {
+                let Some((sx, sy, sw, sh)) = self.clamp_scissor_to(rect, target_size) else {
                     continue;
                 };
                 pass.set_scissor_rect(sx, sy, sw, sh);
             } else {
-                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+                pass.set_scissor_rect(0, 0, target_size.0, target_size.1);
             }
             pass.draw(start..start + count, 0..1);
         }
-    }
-
-    fn blit_composed_to_swapchain(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        swap_view: &wgpu::TextureView,
-        swap_size: (u32, u32),
-    ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("astra-swapchain-blit"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: swap_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.clear_color),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        pass.set_pipeline(&self.blit_pipeline);
-        pass.set_bind_group(0, &self.layers.composed_bind_group, &[]);
-        pass.set_scissor_rect(
-            0,
-            0,
-            self.config.width.min(swap_size.0),
-            self.config.height.min(swap_size.1),
-        );
-        pass.set_vertex_buffer(0, self.blit_vbuf.slice(..));
-        pass.draw(0..6, 0..1);
     }
 
     fn upload_atlas_if_dirty(&mut self) {
@@ -594,9 +410,12 @@ impl WgpuBackend {
         self.text_engine.atlas_mut().clear_dirty();
     }
 
-    fn clamp_scissor(&self, clip: Rect) -> Option<(u32, u32, u32, u32)> {
-        let max_w = self.config.width;
-        let max_h = self.config.height;
+    pub(super) fn clamp_scissor_to(
+        &self,
+        clip: Rect,
+        target_size: (u32, u32),
+    ) -> Option<(u32, u32, u32, u32)> {
+        let (max_w, max_h) = target_size;
         let x0 = (clip.x * self.scale_factor).floor().max(0.0) as u32;
         let y0 = (clip.y * self.scale_factor).floor().max(0.0) as u32;
         let x1 = ((clip.x + clip.width) * self.scale_factor).ceil().max(0.0) as u32;

@@ -6,7 +6,7 @@ use winit::window::Window;
 
 use super::WgpuBackend;
 use crate::glass::GlassPipeline;
-use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
+use crate::gpu_cache::{GpuFrameStats, ReusableVertexBuffer};
 use crate::gpu_context::GpuContext;
 use crate::image_pipeline::ImagePipeline;
 use crate::node_cache::BackdropNodeCache;
@@ -95,14 +95,6 @@ impl WgpuBackend {
             min_filter: wgpu::FilterMode::Nearest,
             ..wgpu::SamplerDescriptor::default()
         });
-        let layers = LayerSurfaceCache::new(
-            device,
-            &layer_bgl,
-            &layer_sampler,
-            config.width,
-            config.height,
-            config.format,
-        );
         let glass = GlassPipeline::new(device, config.format, config.width, config.height);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -204,7 +196,11 @@ impl WgpuBackend {
             atlas_bind_group,
             layer_bgl,
             layer_sampler,
-            layers,
+            layers: None,
+            layers_backdrop_valid: false,
+            layers_uv_size: (0, 0),
+            last_glass_used_at: None,
+            backdrop_vbuf_atlas_epoch: text_engine.atlas_epoch(),
             glass,
             image_pipeline,
             effect_quality: EffectQuality::Ultra,

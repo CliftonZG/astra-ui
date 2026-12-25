@@ -42,6 +42,10 @@ impl BackdropNodeCache {
         }
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
     pub(crate) fn update_node(
         &mut self,
         node_id: u64,

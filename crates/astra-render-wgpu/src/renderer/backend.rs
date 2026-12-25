@@ -2,6 +2,7 @@
 //! scissor passes, grow-only GPU vertex buffers, Swash R8 glyph atlas, and SDF shapes.
 
 mod init;
+mod layers_pass;
 mod mailbox;
 mod present;
 pub mod threaded;
@@ -31,7 +32,13 @@ pub struct WgpuBackend {
     atlas_bind_group: wgpu::BindGroup,
     layer_bgl: wgpu::BindGroupLayout,
     layer_sampler: wgpu::Sampler,
-    layers: LayerSurfaceCache,
+    /// Offscreen backdrop + composed textures, lazily allocated only when Liquid Glass
+    /// overlays are active and reclaimed after going idle.
+    layers: Option<LayerSurfaceCache>,
+    layers_backdrop_valid: bool,
+    layers_uv_size: (u32, u32),
+    last_glass_used_at: Option<std::time::Instant>,
+    backdrop_vbuf_atlas_epoch: u64,
     glass: GlassPipeline,
     image_pipeline: ImagePipeline,
     effect_quality: EffectQuality,

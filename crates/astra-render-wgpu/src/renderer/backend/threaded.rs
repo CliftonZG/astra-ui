@@ -10,6 +10,16 @@ use astra_text::FontStyle;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const IDLE_GPU_POLL_DELAY: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Copy)]
+enum IdleAction {
+    PollGpu,
+    ReclaimLayers,
+    ShrinkLayers,
+}
 
 struct SharedTelemetry {
     atlas_glyphs: AtomicUsize,
@@ -181,22 +191,49 @@ impl Drop for ThreadedWgpuRenderer {
     }
 }
 
+fn next_idle_wakeup(
+    backend: &WgpuBackend,
+    idle_poll_deadline: Option<Instant>,
+) -> Option<(Duration, IdleAction)> {
+    let mut best: Option<(Duration, IdleAction)> = None;
+    let mut consider = |dur: Duration, action: IdleAction| {
+        if best.is_none_or(|(b, _)| dur < b) {
+            best = Some((dur, action));
+        }
+    };
+    if let Some(deadline) = idle_poll_deadline {
+        consider(
+            deadline.saturating_duration_since(Instant::now()),
+            IdleAction::PollGpu,
+        );
+    }
+    if let Some(dur) = backend.time_until_layer_reclaim() {
+        consider(dur, IdleAction::ReclaimLayers);
+    }
+    if let Some(dur) = backend.time_until_layer_shrink() {
+        consider(dur, IdleAction::ShrinkLayers);
+    }
+    best
+}
+
 fn render_thread_loop(
     mut backend: WgpuBackend,
     mailbox: Arc<(Mutex<Mailbox>, Condvar)>,
     telemetry: Arc<SharedTelemetry>,
 ) {
+    let mut idle_poll_deadline: Option<Instant> = None;
     loop {
-        let mut idle_shrink_due = false;
+        let mut idle_action: Option<IdleAction> = None;
         let batch = {
             let Ok(mut guard) = mailbox.0.lock() else {
                 return;
             };
             while !guard.has_work() {
                 if !guard.paused {
-                    if let Some(wait_dur) = backend.time_until_layer_shrink() {
+                    if let Some((wait_dur, action)) = next_idle_wakeup(&backend, idle_poll_deadline)
+                    {
                         if wait_dur.is_zero() {
-                            idle_shrink_due = true;
+                            idle_action = Some(action);
                             break;
                         }
                         guard = match mailbox.1.wait_timeout(guard, wait_dur) {
@@ -214,14 +251,32 @@ fn render_thread_loop(
             if guard.shutdown {
                 return;
             }
-            (!idle_shrink_due).then(|| guard.take_batch())
+            idle_action.is_none().then(|| guard.take_batch())
         };
 
         with_autorelease_pool(|| {
             if let Some(batch) = batch {
+                let presented = batch.pending_frame.is_some();
                 apply_work_batch(&mut backend, batch);
+                if presented {
+                    idle_poll_deadline = Some(Instant::now() + IDLE_GPU_POLL_DELAY);
+                }
             } else {
-                backend.shrink_layers_if_due();
+                match idle_action {
+                    Some(IdleAction::PollGpu) => {
+                        idle_poll_deadline = None;
+                        backend.poll_idle_reclaim();
+                    }
+                    Some(IdleAction::ReclaimLayers) => {
+                        idle_poll_deadline = None;
+                        backend.reclaim_idle_layers();
+                    }
+                    Some(IdleAction::ShrinkLayers) => {
+                        backend.shrink_layers_if_due();
+                        idle_poll_deadline = Some(Instant::now() + IDLE_GPU_POLL_DELAY);
+                    }
+                    None => {}
+                }
             }
         });
         telemetry
