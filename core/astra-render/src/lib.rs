@@ -32,7 +32,10 @@ pub mod retained;
 pub mod tree_sys;
 
 pub use core::scale::PixelScale;
-pub use core::{backend, display_list, rich_text, transform};
+pub use core::{backend, display_list, image_source, rich_text, transform};
+pub use image_source::{
+    allocate_image_id, submit_rgba_image, take_pending_rgba_images, PendingRgbaImage,
+};
 pub use fx::{effects, interaction};
 #[allow(unused_imports)]
 pub(crate) use tree_sys::tree_lifecycle;

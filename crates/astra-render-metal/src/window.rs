@@ -106,6 +106,16 @@ pub mod native {
             self.surface.resize(width, height);
         }
 
+        /// Uploads any dynamic RGBA8 images queued via `astra_render::submit_rgba_image`.
+        pub fn drain_pending_images(&mut self) -> usize {
+            let pending = astra_render::take_pending_rgba_images();
+            let count = pending.len();
+            for img in pending {
+                self.upload_image_rgba8(img.id, img.width, img.height, &img.rgba);
+            }
+            count
+        }
+
         /// Uploads or replaces an RGBA8 image texture referenced by `ImageBlit`/`RoundedImage`.
         pub fn upload_image_rgba8(&mut self, texture_id: u64, width: u32, height: u32, rgba: &[u8]) {
             let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);

@@ -125,6 +125,16 @@ pub fn image_view(texture_id: u64, width: f32, height: f32) -> ImageView {
     ImageView::new(texture_id, width, height)
 }
 
+/// Queues a dynamic RGBA8 bitmap (e.g. a QR code, chart, or `image::DynamicImage::into_rgba8()`)
+/// for upload into the active renderer backend and returns a declarative [`ImageView`].
+///
+/// Updates sharing the same `texture_id` coalesce cleanly before the next frame.
+#[must_use]
+pub fn rgba_image(texture_id: u64, width: u32, height: u32, rgba: Vec<u8>) -> ImageView {
+    let _ = astra_render::submit_rgba_image(texture_id, width, height, rgba);
+    ImageView::new(texture_id, width as f32, height as f32)
+}
+
 /// Decodes a serialized [`ImageView`] label (`"{texture_id},{width:.1},{height:.1},{fit}"`).
 #[must_use]
 pub fn decode_image_spec(raw: &str) -> Option<(u64, f32, f32, ImageFit)> {

@@ -89,6 +89,9 @@ impl AppRenderer for WgpuBackend {
     }
 
     fn render_frame(&mut self, frame: FrameContext<'_>) {
+        for img in astra_render::take_pending_rgba_images() {
+            self.upload_image(img.id, img.width, img.height, &img.rgba);
+        }
         self.begin_backdrop();
         self.begin_overlay();
         self.swap_text_engine(frame.text_engine);

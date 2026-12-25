@@ -6,7 +6,9 @@
 pub use crate::events::{EventOutcome, PointerButton, UiEvent};
 pub use crate::lazy::{lazy_column, lazy_row, LazyColumn, LazyRow};
 pub use crate::rich_text::{rich_text, rich_text_from_styled, shared_text, RichText};
-pub use crate::rich_widgets::{grid, image_view, text_editor, Grid, ImageView, TextEditor};
+pub use crate::rich_widgets::{
+    grid, image_view, rgba_image, text_editor, Grid, ImageView, TextEditor,
+};
 pub use crate::text_area::{text_area, TextArea};
 pub use crate::scroll::{scroll_view, ScrollView};
 pub use crate::ui::{
