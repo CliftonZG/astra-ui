@@ -487,6 +487,21 @@ impl AstraApp {
         self.text_states.get(&id).map(|s| s.text.as_str())
     }
 
+    /// Returns the logical viewport bounds of the currently focused text input so OS hosts
+    /// can position IME candidate windows (`set_ime_cursor_area`) next to the active field.
+    #[must_use]
+    pub fn focused_ime_cursor_rect(&self) -> Option<Rect> {
+        let fid = self.hit_targets.focused_id()?;
+        let node = self.nodes.get(&fid)?;
+        if !matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
+            return None;
+        }
+        self.last_rects
+            .get(&fid)
+            .copied()
+            .filter(|r| r.width > 0.0 && r.height > 0.0)
+    }
+
     /// Returns the composed [`DisplayList`] produced by the latest frame.
     #[must_use]
     pub fn display_list(&self) -> &DisplayList {

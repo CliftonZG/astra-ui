@@ -199,6 +199,8 @@ struct ManagedApp<B> {
     started: std::time::Instant,
     /// The last build asked for another animation frame; the loop keeps drawing while true.
     animating: bool,
+    /// Cached IME cursor rect last pushed to the OS window (avoids redundant platform calls).
+    last_ime_rect: Option<Rect>,
 }
 
 impl<V: View, B: FnMut() -> V> ManagedApp<B> {
@@ -248,6 +250,17 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
             max_height: h,
         };
         let _ = self.astra.mount_and_render(view, bounds);
+
+        let ime_rect = self.astra.focused_ime_cursor_rect();
+        if ime_rect != self.last_ime_rect {
+            self.last_ime_rect = ime_rect;
+            if let (Some(window), Some(r)) = (self.window.as_ref(), ime_rect) {
+                window.set_ime_cursor_area(
+                    winit::dpi::LogicalPosition::new(r.x, r.y),
+                    winit::dpi::LogicalSize::new(r.width.max(1.0), r.height.max(1.0)),
+                );
+            }
+        }
 
         let dl = self.astra.display_list().clone();
         backend.render_frame(FrameContext {
@@ -514,6 +527,7 @@ pub fn run_app_with_renderer<V: View>(
         plugins,
         started: std::time::Instant::now(),
         animating: false,
+        last_ime_rect: None,
     };
     event_loop.run_app(&mut app).expect("run event loop");
 }
