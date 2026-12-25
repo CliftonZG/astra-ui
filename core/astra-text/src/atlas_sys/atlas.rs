@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 /// Default atlas width and height in texels.
-pub const ATLAS_SIZE: u32 = 2048;
+pub const ATLAS_SIZE: u32 = 1024;
 
 /// Cache key uniquely identifying a rasterized glyph bitmap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

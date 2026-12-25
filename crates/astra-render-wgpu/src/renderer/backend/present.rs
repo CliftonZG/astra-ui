@@ -28,7 +28,38 @@ impl BatchScratch {
     }
 }
 
+const LAYER_SHRINK_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl WgpuBackend {
+    /// Returns `Some(remaining)` when `LayerSurfaceCache` is oversized relative to the current
+    /// viewport (`< 75%` area) and scheduled to shrink once [`LAYER_SHRINK_IDLE`] elapses.
+    pub(super) fn time_until_layer_shrink(&self) -> Option<std::time::Duration> {
+        let (width, height) = (self.config.width, self.config.height);
+        if width == 0 || height == 0 || self.surface_dirty {
+            return None;
+        }
+        let target_w = width.div_ceil(256) * 256;
+        let target_h = height.div_ceil(256) * 256;
+        let backing_px = (self.layers.width as u64) * (self.layers.height as u64);
+        let active_px = (width as u64) * (height as u64);
+        if (target_w < self.layers.width || target_h < self.layers.height)
+            && active_px * 100 < backing_px * 75
+        {
+            Some(LAYER_SHRINK_IDLE.saturating_sub(self.last_resize_at.elapsed()))
+        } else {
+            None
+        }
+    }
+
+    /// Shrinks oversized offscreen layer textures while idle and re-populates `backdrop_tex` /
+    /// `composed_tex` from retained cached backdrop nodes without requiring a new UI frame.
+    pub(super) fn shrink_layers_if_due(&mut self) {
+        if self.time_until_layer_shrink() == Some(std::time::Duration::ZERO) {
+            self.submit_cached_backdrop();
+            self.present_full_backdrop();
+        }
+    }
+
     fn sync_surface_if_dirty(&mut self, allow_shrink: bool) {
         let (width, height) = (self.config.width, self.config.height);
         if width == 0 || height == 0 {
@@ -36,13 +67,8 @@ impl WgpuBackend {
         }
         let target_w = width.div_ceil(256) * 256;
         let target_h = height.div_ceil(256) * 256;
-        let backing_px = (self.layers.width as u64) * (self.layers.height as u64);
-        let active_px = (width as u64) * (height as u64);
-        let should_shrink = allow_shrink
-            && !self.surface_dirty
-            && (target_w < self.layers.width || target_h < self.layers.height)
-            && active_px * 100 < backing_px * 75
-            && self.last_resize_at.elapsed() >= std::time::Duration::from_secs(60);
+        let should_shrink =
+            allow_shrink && self.time_until_layer_shrink() == Some(std::time::Duration::ZERO);
 
         if !self.surface_dirty && !should_shrink {
             return;
@@ -271,6 +297,13 @@ impl WgpuBackend {
     /// Partial-damage fast path (e.g., blinking caret): zero backdrop work, sub-rect DMA restore,
     /// and hardware scissored overlay draw directly into the cached `composed_tex`.
     pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
+        if self.time_until_layer_shrink() == Some(std::time::Duration::ZERO) {
+            // Promote this single frame so oversized `LayerSurfaceCache` textures actually
+            // shrink even when only continuous `OverlayPartial` animations (e.g. Ambient bar) run.
+            self.submit_cached_backdrop();
+            self.present_full_backdrop();
+            return;
+        }
         let mut damage_px: u64 = 0;
         let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
             .iter()

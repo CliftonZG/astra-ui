@@ -323,11 +323,25 @@ fn render_thread_loop(
     telemetry: Arc<SharedTelemetry>,
 ) {
     loop {
+        let mut idle_shrink_due = false;
         let batch = {
             let Ok(mut guard) = mailbox.0.lock() else {
                 return;
             };
             while !guard.has_work() {
+                if !guard.paused {
+                    if let Some(wait_dur) = backend.time_until_layer_shrink() {
+                        if wait_dur.is_zero() {
+                            idle_shrink_due = true;
+                            break;
+                        }
+                        guard = match mailbox.1.wait_timeout(guard, wait_dur) {
+                            Ok((g, _)) => g,
+                            Err(_) => return,
+                        };
+                        continue;
+                    }
+                }
                 guard = match mailbox.1.wait(guard) {
                     Ok(g) => g,
                     Err(_) => return,
@@ -336,11 +350,15 @@ fn render_thread_loop(
             if guard.shutdown {
                 return;
             }
-            guard.take_batch()
+            (!idle_shrink_due).then(|| guard.take_batch())
         };
 
         with_autorelease_pool(|| {
-            apply_work_batch(&mut backend, batch);
+            if let Some(batch) = batch {
+                apply_work_batch(&mut backend, batch);
+            } else {
+                backend.shrink_layers_if_due();
+            }
         });
         telemetry
             .atlas_glyphs

@@ -74,10 +74,10 @@ pub(crate) struct LoadedFont {
 
 #[derive(Default)]
 struct LazyFallbacks {
-    db: Option<Database>,
+    initialized: bool,
+    candidates: Vec<(PathBuf, u32)>,
+    next_candidate: usize,
     loaded: Vec<(u8, LoadedFont)>,
-    seen_ids: HashSet<ID>,
-    next_family: usize,
 }
 
 fn shared_file_cache() -> &'static Mutex<HashMap<PathBuf, Weak<[u8]>>> {
@@ -109,8 +109,8 @@ fn fallback_state() -> &'static Mutex<LazyFallbacks> {
 
 /// Lazily loads the next system fallback font family on demand (100% safe, zero SIGBUS).
 ///
-/// Returns `Some((slot, font))` when a new fallback font becomes available, or `None`
-/// when all [`FALLBACK_FAMILIES`] have been exhausted.
+/// Resolves candidate `(PathBuf, index)` entries once and immediately drops the ~15 MB
+/// `fontdb::Database` metadata index instead of retaining it across the process lifetime.
 pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)> {
     let mut state = fallback_state()
         .lock()
@@ -118,36 +118,46 @@ pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)
     if existing_len < state.loaded.len() {
         return state.loaded.get(existing_len).cloned();
     }
-    if state.next_family >= FALLBACK_FAMILIES.len() {
-        state.db = None;
-        return None;
-    }
-    if state.db.is_none() {
+    if !state.initialized {
+        state.initialized = true;
         let mut db = Database::new();
         db.load_system_fonts();
         #[cfg(target_os = "android")]
         db.load_fonts_dir("/system/fonts");
-        state.db = Some(db);
-    }
-    while state.next_family < FALLBACK_FAMILIES.len() {
-        let family = FALLBACK_FAMILIES[state.next_family];
-        state.next_family += 1;
-        let query = Query {
-            families: &[Family::Name(family)],
-            weight: Weight::NORMAL,
-            style: Style::Normal,
-            ..Query::default()
-        };
-        let found = state.db.as_ref().and_then(|d| load_query(d, &query));
-        if let Some((id, font)) = found {
-            if state.seen_ids.insert(id) {
-                let slot = FALLBACK_SLOT_BASE.saturating_add(state.loaded.len() as u8);
-                state.loaded.push((slot, font.clone()));
-                return Some((slot, font));
+        let mut seen_ids = HashSet::new();
+        for &family in FALLBACK_FAMILIES {
+            let query = Query {
+                families: &[Family::Name(family)],
+                weight: Weight::NORMAL,
+                style: Style::Normal,
+                ..Query::default()
+            };
+            if let Some(id) = db.query(&query) {
+                if seen_ids.insert(id) {
+                    if let Some(face) = db.face(id) {
+                        if let Source::File(path) | Source::SharedFile(path, _) = &face.source {
+                            state.candidates.push((path.clone(), face.index));
+                        }
+                    }
+                }
             }
         }
+        // `db` drops right here, freeing ~15 MB of fontdb metadata immediately!
     }
-    state.db = None;
+    while state.next_candidate < state.candidates.len() {
+        let (path, index) = state.candidates[state.next_candidate].clone();
+        state.next_candidate += 1;
+        if let Some(data) = load_shared_font_file(&path) {
+            let slot = FALLBACK_SLOT_BASE.saturating_add(state.loaded.len() as u8);
+            let font = LoadedFont {
+                data,
+                index,
+                weight: None,
+            };
+            state.loaded.push((slot, font.clone()));
+            return Some((slot, font));
+        }
+    }
     None
 }
 
