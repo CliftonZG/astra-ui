@@ -4,8 +4,9 @@ pub use crate::layout_node::{
     AlignItems, Constraints, DisplayMode, FlexDirection, FlexWrap, JustifyContent, LayoutNode,
     LayoutRect, LayoutStats,
 };
+use super::dense_map::DenseIdMap;
 use crate::tokens::{Edges, Length};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ChildFlexMeta {
@@ -20,7 +21,7 @@ pub(crate) struct ChildFlexMeta {
 /// Retained layout tree supporting subtree-only dirty invalidation and relayout boundaries.
 #[derive(Debug, Clone, Default)]
 pub struct LayoutTree {
-    pub(super) nodes: HashMap<u64, LayoutNode>,
+    pub(super) nodes: DenseIdMap<LayoutNode>,
     pub(super) dirty_boundaries: BTreeSet<u64>,
     pub(super) is_rtl: bool,
 }
