@@ -210,18 +210,22 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
             return;
         };
 
-        // Apply a theme the app requested via `set_app_theme` before painting, so a runtime
-        // dark/light switch reskins widgets (not only the app's explicitly-colored views).
+        backend.set_effect_quality(self.config.effect_quality);
+
+        // Build FIRST, then apply any theme the build requested via `set_app_theme`, so a runtime
+        // dark/light switch takes effect on the SAME frame that flips it. Applying the pending
+        // theme before the build lagged it by one frame: the toggle frame painted the new palette
+        // with the previous theme's colors (the "label turns gray until you navigate away and
+        // back" bug), and nothing forced a corrective repaint until the next full rebuild.
+        clear_click_handlers();
+        let view = (self.build)();
         if let Some(theme) = take_pending_theme() {
             self.astra.set_theme(theme);
         }
 
         let bg = self.astra.theme.background;
         backend.set_clear_color(f64::from(bg.r), f64::from(bg.g), f64::from(bg.b), 1.0);
-        backend.set_effect_quality(self.config.effect_quality);
 
-        clear_click_handlers();
-        let view = (self.build)();
         let bounds = Constraints {
             max_width: w,
             max_height: h,

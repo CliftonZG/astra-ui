@@ -59,6 +59,43 @@ fn off_switch_track_is_distinct_from_the_surface_in_light_mode() {
 }
 
 #[test]
+fn set_theme_after_mount_repaints_widget_colors_on_refresh() {
+    // The run_app frame fix relies on this contract: a theme set between the view build and the
+    // paint must reskin already-mounted widgets on the same pass. Mount under dark, switch to
+    // light, refresh, and assert the switch label repainted in the light theme's foreground
+    // (not the stale dark one — the "label stays gray until a full rebuild" bug).
+    let mut scene = TestScene::new(Constraints {
+        max_width: 240.,
+        max_height: 40.,
+    });
+    scene.host.set_theme(ThemeTokens::dark());
+    scene.render(
+        switch("Dark theme", true)
+            .a11y_label("Dark theme")
+            .size(220., 28.),
+    );
+
+    scene.host.set_theme(ThemeTokens::light());
+    let frame = scene
+        .resize(Constraints {
+            max_width: 240.,
+            max_height: 40.,
+        })
+        .expect("refresh");
+
+    let label = frame.display_list.commands.iter().find_map(|c| match c {
+        DrawCommand::AlignedTextRun { text, color, .. } if text == "Dark theme" => Some(*color),
+        _ => None,
+    });
+    let label = label.expect("label paints");
+    let light_fg = ThemeTokens::light().foreground;
+    assert!(
+        approx_eq(label, ColorRgba { r: light_fg.r, g: light_fg.g, b: light_fg.b, a: light_fg.a }),
+        "after set_theme(light)+refresh the label {label:?} should use the light foreground {light_fg:?}"
+    );
+}
+
+#[test]
 fn on_switch_track_uses_the_accent() {
     let light = ThemeTokens::light();
     let accent = ColorRgba {
