@@ -23,7 +23,7 @@ impl AstraApp {
         let mut incoming = view.into_node(&mut next);
         crate::mount::validate_view(&incoming);
         if self.nodes.is_empty() {
-            return self.mount_view_node(incoming, constraints);
+            return self.mount_view_node_validated(incoming, constraints);
         }
         let keyed = incoming.has_keys() || self.widgets.root().is_some_and(ViewNode::has_keys);
         if keyed {
@@ -35,7 +35,7 @@ impl AstraApp {
             return if keyed {
                 self.reconcile_structure_with_offsets(incoming, pending_lazy, constraints)
             } else {
-                let profile = self.mount_view_node(incoming, constraints);
+                let profile = self.mount_view_node_validated(incoming, constraints);
                 if !pending_lazy.is_empty() {
                     self.apply_lazy_pending_offsets(pending_lazy);
                     if let Some(root) = self.widgets.root().map(|r| r.id.0) {
@@ -108,7 +108,7 @@ impl AstraApp {
         if dir_changed {
             self.mark_subtree_paint_dirty(node);
         }
-        self.nodes.insert(node.id.0, node.clone());
+        self.nodes.insert(node.id.0, crate::mount::clone_for_map(node));
     }
 
     fn mark_subtree_paint_dirty(&mut self, node: &ViewNode) {

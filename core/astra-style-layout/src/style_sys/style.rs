@@ -4,7 +4,6 @@ use crate::tokens::{
     Color, Edges, FontWeight, Length, SelectorState, Shadow, StyleSheet, ThemeTokens,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Content-box overflow policy. Defaults to [`Overflow::Clip`] so content never bleeds past rounded cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -327,8 +326,8 @@ struct StyleEntry {
 /// Retained style tree that recalculates only nodes marked dirty.
 #[derive(Debug, Clone, Default)]
 pub struct StyleTree {
-    entries: BTreeMap<u64, StyleEntry>,
-    dirty_ids: std::collections::BTreeSet<u64>,
+    entries: crate::layout_sys::dense_map::DenseIdMap<StyleEntry>,
+    dirty_ids: Vec<u64>,
 }
 
 impl StyleTree {
@@ -339,12 +338,14 @@ impl StyleTree {
 
     /// Release computed style and selector state for an unmounted node.
     pub fn remove(&mut self, id: u64) -> bool {
-        self.dirty_ids.remove(&id);
         self.entries.remove(&id).is_some()
     }
 
     pub fn upsert(&mut self, id: u64, classes: Vec<String>, state: SelectorState, inline: Style) {
-        self.dirty_ids.insert(id);
+        let was_dirty = self.entries.get(&id).is_some_and(|e| e.dirty);
+        if !was_dirty {
+            self.dirty_ids.push(id);
+        }
         self.entries.insert(
             id,
             StyleEntry {
@@ -359,15 +360,18 @@ impl StyleTree {
 
     pub fn mark_dirty(&mut self, id: u64) {
         if let Some(entry) = self.entries.get_mut(&id) {
-            entry.dirty = true;
-            self.dirty_ids.insert(id);
+            if !entry.dirty {
+                entry.dirty = true;
+                self.dirty_ids.push(id);
+            }
         }
     }
 
     pub fn mark_all_dirty(&mut self) {
-        for (&id, entry) in &mut self.entries {
+        self.dirty_ids.clear();
+        for (id, entry) in self.entries.iter_mut() {
             entry.dirty = true;
-            self.dirty_ids.insert(id);
+            self.dirty_ids.push(id);
         }
     }
 
@@ -375,8 +379,10 @@ impl StyleTree {
         if let Some(entry) = self.entries.get_mut(&id) {
             if entry.state != state {
                 entry.state = state;
-                entry.dirty = true;
-                self.dirty_ids.insert(id);
+                if !entry.dirty {
+                    entry.dirty = true;
+                    self.dirty_ids.push(id);
+                }
             }
         }
     }
@@ -389,9 +395,9 @@ impl StyleTree {
                 cached: self.entries.len(),
             };
         }
-        let dirty = std::mem::take(&mut self.dirty_ids);
+        let mut dirty = std::mem::take(&mut self.dirty_ids);
         let mut recalculated = 0usize;
-        for id in dirty {
+        for &id in &dirty {
             if let Some(entry) = self.entries.get_mut(&id) {
                 if entry.dirty || entry.computed.is_none() {
                     entry.computed = Some(ComputedStyle::resolve(
@@ -406,6 +412,8 @@ impl StyleTree {
                 }
             }
         }
+        dirty.clear();
+        self.dirty_ids = dirty;
         StyleStats {
             recalculated,
             cached: self.entries.len().saturating_sub(recalculated),

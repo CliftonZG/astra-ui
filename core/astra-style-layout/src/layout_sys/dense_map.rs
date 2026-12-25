@@ -115,6 +115,16 @@ impl<V> DenseIdMap<V> {
             .chain(self.overflow.values_mut())
     }
 
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut V)> {
+        let dense = self
+            .dense
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(idx, slot)| slot.as_mut().map(|v| (idx as u64, v)));
+        let overflow = self.overflow.iter_mut().map(|(&id, v)| (id, v));
+        dense.chain(overflow)
+    }
+
     #[allow(dead_code)]
     pub(crate) fn clear(&mut self) {
         self.dense.clear();

@@ -434,7 +434,7 @@ impl AstraApp {
                 let frame = self.layout.rect(node.id.0)?;
                 let (mut right, mut bottom) = (frame.x, frame.y);
                 for child in &node.children {
-                    extend_bounds(child, &self.layout, &mut right, &mut bottom);
+                    extend_bounds(child.id.0, &self.nodes, &self.layout, &mut right, &mut bottom);
                 }
                 let pad = crate::reconcile::node_padding_for_dir(
                     node,
@@ -533,21 +533,25 @@ fn rect_to_semantics_bounds(rect: astra_render::Rect) -> [i32; 4] {
 /// Grows `(right, bottom)` to cover `node` and its descendants in layout space. A nested scroll
 /// container counts only as its own frame: its children scroll inside it.
 fn extend_bounds(
-    node: &ViewNode,
+    id: u64,
+    nodes: &BTreeMap<u64, ViewNode>,
     layout: &astra_style_layout::LayoutTree,
     right: &mut f32,
     bottom: &mut f32,
 ) {
-    if let Some(rect) = layout.rect(node.id.0) {
+    if let Some(rect) = layout.rect(id) {
         if rect.width.is_finite() && rect.height.is_finite() {
             *right = right.max(rect.x + rect.width);
             *bottom = bottom.max(rect.y + rect.height);
         }
     }
+    let Some(node) = nodes.get(&id) else {
+        return;
+    };
     if is_scroll_kind(&node.kind) {
         return;
     }
     for child in &node.children {
-        extend_bounds(child, layout, right, bottom);
+        extend_bounds(child.id.0, nodes, layout, right, bottom);
     }
 }

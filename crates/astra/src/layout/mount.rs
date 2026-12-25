@@ -16,15 +16,23 @@ use astra_widgets::ViewNode;
 impl AstraApp {
     pub(crate) fn mount_view_node(
         &mut self,
-        mut incoming: ViewNode,
+        incoming: ViewNode,
         constraints: Constraints,
     ) -> FrameProfile {
         validate_view(&incoming);
+        self.mount_view_node_validated(incoming, constraints)
+    }
+
+    pub(crate) fn mount_view_node_validated(
+        &mut self,
+        mut incoming: ViewNode,
+        constraints: Constraints,
+    ) -> FrameProfile {
         let pending_lazy = crate::scroll_runtime::extract_lazy_pending_offsets(&mut incoming);
         let fields = self.take_named_fields();
         let scrolls = self.take_named_scrolls();
         self.text_states.clear();
-        let root_id = self.widgets.mount(PrebuiltView(incoming));
+        let root_id = incoming.id;
         // A full mount reuses positional IDs. Drop removed siblings and their cached paint.
         if !self.nodes.is_empty() {
             self.render = astra_render::RenderTree::new();
@@ -48,9 +56,8 @@ impl AstraApp {
         self.nodes.clear();
         self.last_rects.clear();
         self.has_scroll_views = false;
-        if let Some(root) = self.widgets.root().cloned() {
-            self.lower_view_node(&root, None);
-        }
+        self.lower_view_node(&incoming, None);
+        self.widgets.mount(PrebuiltView(incoming));
         self.restore_named_fields(fields);
         self.restore_named_scrolls(scrolls);
         self.apply_lazy_pending_offsets(pending_lazy);
@@ -133,7 +140,39 @@ impl AstraApp {
                 state.offset_y = y;
             }
         }
-        self.nodes.insert(node.id.0, node.clone());
+        self.nodes.insert(node.id.0, clone_for_map(node));
+    }
+}
+
+/// Copies `node` into the flat `AstraApp::nodes` lookup map without recursively cloning deep
+/// child subtrees (which are already retained in `self.widgets`). Dock and SplitPane nodes keep
+/// their direct children so divider/tab queries continue to work without extra indirection.
+pub(crate) fn clone_for_map(node: &ViewNode) -> ViewNode {
+    let children = if matches!(
+        node.kind.as_str(),
+        "Dock" | "DockPane" | "DockTabBar" | "SplitPane"
+    ) {
+        node.children.clone()
+    } else {
+        node.children
+            .iter()
+            .map(|c| ViewNode {
+                id: c.id,
+                kind: c.kind.clone(),
+                label: None,
+                spacing: 0.0,
+                modifiers: Default::default(),
+                children: Vec::new(),
+            })
+            .collect()
+    };
+    ViewNode {
+        id: node.id,
+        kind: node.kind.clone(),
+        label: node.label.clone(),
+        spacing: node.spacing,
+        modifiers: node.modifiers.clone(),
+        children,
     }
 }
 
