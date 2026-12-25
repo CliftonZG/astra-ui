@@ -225,6 +225,40 @@ impl TestScene {
         Some(outcome)
     }
 
+    /// Clicks the node with semantic `label` AND runs the `on_click` closure the click resolves
+    /// to, exactly as `astra-app` does on a real pointer click (dispatch → resolve action →
+    /// `invoke_click_handler`). Use this to test `on_click(|| ..)` side effects; `click_label`
+    /// alone only reports the action id and never runs the handler. Refreshes afterward so the
+    /// closure's state writes are visible to the next `render`/`render_with`.
+    ///
+    /// Returns `true` when a closure handler was found and invoked for the resolved action.
+    pub fn click_label_action(&mut self, label: &str) -> bool {
+        let Some(action) = self.click_label(label).and_then(|o| o.action) else {
+            return false;
+        };
+        self.invoke_action(&action)
+    }
+
+    /// Clicks the first target for `action` AND runs the closure it resolves to (see
+    /// [`Self::click_label_action`]). Returns `true` when a handler ran.
+    pub fn click_action_handler(&mut self, action: &str) -> bool {
+        let Some(resolved) = self.click_action(action).and_then(|o| o.action) else {
+            return false;
+        };
+        self.invoke_action(&resolved)
+    }
+
+    /// Runs the registered `on_click` closure for `action` (if any) and refreshes the scene so its
+    /// state writes take effect. Returns whether a handler was found. Exposed for tests that
+    /// already hold an action id and want to drive its handler without a synthetic pointer event.
+    pub fn invoke_action(&mut self, action: &str) -> bool {
+        let ran = astra_widgets::invoke_click_handler(action);
+        if ran {
+            self.host.refresh(self.constraints);
+        }
+        ran
+    }
+
     /// Deterministically refreshes layout/state until no further redraw is needed (up to `max_passes`).
     ///
     /// Inspired by Floem's `settle.rs` to eliminate sleep-based flakiness in headless UI tests.

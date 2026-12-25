@@ -1,6 +1,6 @@
-use astra::text_input::TextInputEvent;
 use astra::prelude::*;
 use astra::testing::TestScene;
+use astra::text_input::TextInputEvent;
 
 #[component]
 fn preview_label() -> impl View {
@@ -9,7 +9,10 @@ fn preview_label() -> impl View {
 
 #[test]
 fn scene_can_scope_component_builders_without_losing_retained_frames() {
-    let mut scene = TestScene::new(Constraints { max_width: 300., max_height: 80. });
+    let mut scene = TestScene::new(Constraints {
+        max_width: 300.,
+        max_height: 80.,
+    });
     scene.render_with(preview_label);
     let repeated = scene.render_with(preview_label);
     assert_eq!(repeated.profile.layouts_recomputed, 0);
@@ -65,4 +68,53 @@ fn scene_uses_the_real_text_input_path_and_named_state_survives_resize() {
     assert_eq!(scene.host.field_value("query"), Some("draft"));
     assert_eq!(frame.hit_targets[0].rect.width, 180.);
     assert_eq!(frame.focused, Some(frame.hit_targets[0].id));
+}
+
+#[test]
+fn click_label_action_runs_the_on_click_closure() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // A button whose on_click closure flips a flag. click_label alone must not run it
+    // (the harness reports the action but never simulates the handler); click_label_action
+    // resolves the action and invokes the registered closure, as astra-app does live.
+    let fired = Rc::new(RefCell::new(0u32));
+    let sink = Rc::clone(&fired);
+    let mut scene = TestScene::new(Constraints {
+        max_width: 200.,
+        max_height: 60.,
+    });
+
+    let build = {
+        let sink = Rc::clone(&sink);
+        move || {
+            let sink = Rc::clone(&sink);
+            button("Go")
+                .a11y_label("Go")
+                .on_click(move || *sink.borrow_mut() += 1)
+                .size(120., 40.)
+        }
+    };
+
+    scene.render_with(build.clone());
+    assert!(
+        scene.click_label("Go").is_some(),
+        "the button should be hittable"
+    );
+    assert_eq!(
+        *fired.borrow(),
+        0,
+        "click_label must not run the on_click closure"
+    );
+
+    scene.render_with(build);
+    assert!(
+        scene.click_label_action("Go"),
+        "a handler should be found and run"
+    );
+    assert_eq!(
+        *fired.borrow(),
+        1,
+        "click_label_action runs the on_click closure exactly once"
+    );
 }
