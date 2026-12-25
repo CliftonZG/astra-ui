@@ -24,11 +24,11 @@
 pub mod cx;
 pub mod mapped;
 pub mod memo;
+pub mod radio;
 pub mod resource;
 pub mod scheduler;
 pub mod scope;
 pub mod signal;
-pub mod radio;
 pub mod store;
 pub use radio::{RadioListener, RadioStation};
 pub use store::{FieldLens, Store as LensStore};
@@ -111,7 +111,12 @@ mod tests {
         let root = rt.create_scope(None);
         let leaf = rt.create_scope(Some(root));
         rt.provide_context(root, "dark".to_string());
-        assert_eq!(rt.use_context::<String>(leaf).as_deref().map(String::as_str), Some("dark"));
+        assert_eq!(
+            rt.use_context::<String>(leaf)
+                .as_deref()
+                .map(String::as_str),
+            Some("dark")
+        );
 
         let store = Store::new(&rt);
         store.set("user", "Alex".to_string());

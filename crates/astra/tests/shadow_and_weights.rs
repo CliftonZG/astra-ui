@@ -3,7 +3,10 @@ use astra_render::{DrawCommand, TextWeightStyle};
 
 fn mount(view: impl View) -> (AstraApp, Constraints) {
     let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-    let constraints = Constraints { max_width: 400.0, max_height: 300.0 };
+    let constraints = Constraints {
+        max_width: 400.0,
+        max_height: 300.0,
+    };
     app.mount_and_render(view, constraints);
     (app, constraints)
 }
@@ -35,11 +38,22 @@ fn shadow_paints_behind_rounded_background_with_matching_geometry() {
         .iter()
         .position(|command| matches!(command, DrawCommand::RoundedRect { .. }))
         .expect("background command");
-    assert!(shadow_index < background_index, "shadow must paint behind the background");
+    assert!(
+        shadow_index < background_index,
+        "shadow must paint behind the background"
+    );
 
     match commands[shadow_index] {
-        DrawCommand::Shadow { rect: r, radius, blur, color } => {
-            assert_eq!((r.x, r.y, r.width, r.height), (rect.x, rect.y, rect.width, rect.height));
+        DrawCommand::Shadow {
+            rect: r,
+            radius,
+            blur,
+            color,
+        } => {
+            assert_eq!(
+                (r.x, r.y, r.width, r.height),
+                (rect.x, rect.y, rect.width, rect.height)
+            );
             assert_eq!(radius, 14.0);
             assert_eq!(blur, 10.0);
             assert_eq!((color.r, color.g, color.b, color.a), (0.0, 0.0, 0.0, 0.35));
@@ -67,8 +81,15 @@ fn shadow_applies_to_buttons_and_backed_text_and_clamps_color() {
 
 #[test]
 fn shadow_degrades_when_no_background_or_disabled() {
-    let (no_bg, _) = mount(box_view().size(80.0, 40.0).shadow(8.0, [0.0, 0.0, 0.0, 0.4]));
-    assert!(shadow_commands(&no_bg).is_empty(), "no background means no shadow");
+    let (no_bg, _) = mount(
+        box_view()
+            .size(80.0, 40.0)
+            .shadow(8.0, [0.0, 0.0, 0.0, 0.4]),
+    );
+    assert!(
+        shadow_commands(&no_bg).is_empty(),
+        "no background means no shadow"
+    );
 
     let (zero_blur, _) = mount(
         box_view()
@@ -77,7 +98,11 @@ fn shadow_degrades_when_no_background_or_disabled() {
             .shadow(0.0, [0.0, 0.0, 0.0, 0.4]),
     );
     assert!(shadow_commands(&zero_blur).is_empty());
-    assert!(zero_blur.display_list().commands.iter().any(|c| matches!(c, DrawCommand::RoundedRect { .. })));
+    assert!(zero_blur
+        .display_list()
+        .commands
+        .iter()
+        .any(|c| matches!(c, DrawCommand::RoundedRect { .. })));
 
     let (negative_blur, _) = mount(
         box_view()
@@ -96,13 +121,19 @@ fn shadow_degrades_when_no_background_or_disabled() {
     assert!(shadow_commands(&transparent).is_empty());
 
     let (shape, _) = mount(divider().shadow(8.0, [0.0, 0.0, 0.0, 0.4]));
-    assert!(shadow_commands(&shape).is_empty(), "non-box shapes ignore shadow");
+    assert!(
+        shadow_commands(&shape).is_empty(),
+        "non-box shapes ignore shadow"
+    );
 }
 
 #[test]
 fn shadow_changes_repaint_only_the_patched_node() {
     let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-    let constraints = Constraints { max_width: 400.0, max_height: 300.0 };
+    let constraints = Constraints {
+        max_width: 400.0,
+        max_height: 300.0,
+    };
     let view = |blur: f32| {
         col![8.0;
             box_view().size(100.0, 50.0).background([0.2, 0.2, 0.2, 1.0]).shadow(blur, [0.0, 0.0, 0.0, 0.3]),
@@ -155,14 +186,12 @@ fn font_weight_modifiers_set_expected_weights_without_manual_strings() {
 #[test]
 fn modifier_weights_match_manual_font_weight_nodes() {
     let mut tree = astra_widgets::WidgetTree::new();
-    tree.mount(
-        col![4.0;
-            Text::new("A").medium(),
-            Text::new("B").semibold(),
-            Text::new("C").regular(),
-            Text::new("D").bold(),
-        ],
-    );
+    tree.mount(col![4.0;
+        Text::new("A").medium(),
+        Text::new("B").semibold(),
+        Text::new("C").regular(),
+        Text::new("D").bold(),
+    ]);
     let expected = [
         FontWeightMode::Medium,
         FontWeightMode::SemiBold,

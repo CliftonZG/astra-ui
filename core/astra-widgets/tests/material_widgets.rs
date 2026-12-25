@@ -3,8 +3,8 @@ use astra_widgets::{
     CircularProgress, ColorPickerState, ContextMenu, DatePickerState, Dialog, DragDropState,
     DropdownSelect, LazyGridState, LazyListState, MenuItem, ModalBottomSheet, NavigationDrawer,
     NavigationRail, OverlayPlacement, Popover, ProgressBar, RadioGroup, Scaffold, SegmentedControl,
-    SheetDetent, Slider, SnackbarHost, SortDirection, SplitOrientation, SplitPane, Switch,
-    TabItem, TabRow, TableColumn, TableState, ToastQueue, ToastSeverity, Tooltip, WidgetTree,
+    SheetDetent, Slider, SnackbarHost, SortDirection, SplitOrientation, SplitPane, Switch, TabItem,
+    TabRow, TableColumn, TableState, ToastQueue, ToastSeverity, Tooltip, WidgetTree,
 };
 
 #[test]
@@ -76,13 +76,17 @@ fn selection_controls_and_view_lowering() {
 
 #[test]
 fn overlays_navigation_and_toast_queue() {
-    let mut dialog = Dialog::new("Settings").body("Update prefs").dismissible(false);
+    let mut dialog = Dialog::new("Settings")
+        .body("Update prefs")
+        .dismissible(false);
     dialog.open();
     assert!(!dialog.dismiss());
     dialog.close();
     assert!(!dialog.open);
 
-    let mut alert = AlertDialog::new("Delete?", "Cannot undo").destructive(true).actions("Delete", "Keep");
+    let mut alert = AlertDialog::new("Delete?", "Cannot undo")
+        .destructive(true)
+        .actions("Delete", "Keep");
     alert.open();
     assert!(alert.destructive);
     assert_eq!(alert.confirm_label, "Delete");
@@ -106,7 +110,9 @@ fn overlays_navigation_and_toast_queue() {
     let mut menu = ContextMenu::new(vec![
         MenuItem::new("copy", "Copy").shortcut("Cmd+C"),
         MenuItem::new("paste", "Paste").enabled(false),
-        MenuItem::new("del", "Delete").destructive(true).separator_before(true),
+        MenuItem::new("del", "Delete")
+            .destructive(true)
+            .separator_before(true),
     ]);
     menu.open_at(10.0, 20.0);
     assert_eq!(menu.highlighted_index, Some(0));
@@ -165,8 +171,16 @@ fn layout_widgets_and_lazy_containers() {
 
     let mut acc = Accordion::new(
         vec![
-            AccordionSection { id: "a".into(), title: "A".into(), expanded: true },
-            AccordionSection { id: "b".into(), title: "B".into(), expanded: false },
+            AccordionSection {
+                id: "a".into(),
+                title: "A".into(),
+                expanded: true,
+            },
+            AccordionSection {
+                id: "b".into(),
+                title: "B".into(),
+                expanded: false,
+            },
         ],
         false,
     );

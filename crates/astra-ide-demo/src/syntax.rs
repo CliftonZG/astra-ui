@@ -12,11 +12,59 @@ pub enum TokenKind {
 }
 
 const KEYWORDS: &[&str] = &[
-    "fn", "pub", "use", "mod", "impl", "trait", "struct", "enum", "let", "mut", "const", "if",
-    "else", "match", "for", "while", "loop", "in", "return", "where", "async", "await", "move",
-    "true", "false", "self", "Self", "crate", "super", "as", "ref", "extern", "type", "func",
-    "var", "import", "class", "protocol", "extension", "guard", "switch", "case", "default",
-    "private", "public", "internal", "fun", "val", "object", "package", "override", "null", "nil",
+    "fn",
+    "pub",
+    "use",
+    "mod",
+    "impl",
+    "trait",
+    "struct",
+    "enum",
+    "let",
+    "mut",
+    "const",
+    "if",
+    "else",
+    "match",
+    "for",
+    "while",
+    "loop",
+    "in",
+    "return",
+    "where",
+    "async",
+    "await",
+    "move",
+    "true",
+    "false",
+    "self",
+    "Self",
+    "crate",
+    "super",
+    "as",
+    "ref",
+    "extern",
+    "type",
+    "func",
+    "var",
+    "import",
+    "class",
+    "protocol",
+    "extension",
+    "guard",
+    "switch",
+    "case",
+    "default",
+    "private",
+    "public",
+    "internal",
+    "fun",
+    "val",
+    "object",
+    "package",
+    "override",
+    "null",
+    "nil",
 ];
 
 /// Splits a single line into colored token slices covering the full line verbatim.
@@ -116,9 +164,17 @@ mod tests {
     #[test]
     fn tokenizes_rust_keywords_strings_and_comments() {
         let toks = tokenize_line("pub fn hi() { println!(\"ok\"); } // note", "rs");
-        assert!(toks.iter().any(|&(t, k)| t == "pub" && k == TokenKind::Keyword));
-        assert!(toks.iter().any(|&(t, k)| t == "println!" && k == TokenKind::MacroOrAttr));
-        assert!(toks.iter().any(|&(t, k)| t == "\"ok\"" && k == TokenKind::StringLit));
-        assert!(toks.iter().any(|&(t, k)| t == "// note" && k == TokenKind::Comment));
+        assert!(toks
+            .iter()
+            .any(|&(t, k)| t == "pub" && k == TokenKind::Keyword));
+        assert!(toks
+            .iter()
+            .any(|&(t, k)| t == "println!" && k == TokenKind::MacroOrAttr));
+        assert!(toks
+            .iter()
+            .any(|&(t, k)| t == "\"ok\"" && k == TokenKind::StringLit));
+        assert!(toks
+            .iter()
+            .any(|&(t, k)| t == "// note" && k == TokenKind::Comment));
     }
 }

@@ -35,15 +35,23 @@ pub struct AutomationNode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum AutomationResponse {
-    Ok { message: String },
-    Nodes { nodes: Vec<AutomationNode> },
+    Ok {
+        message: String,
+    },
+    Nodes {
+        nodes: Vec<AutomationNode>,
+    },
     Metrics {
         node_count: usize,
         frame_ms: f64,
         hit_target_count: usize,
     },
-    NotFound { query: String },
-    Error { message: String },
+    NotFound {
+        query: String,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// Trait implemented by any host (GUI window or headless `TestScene`) accepting automation commands.
@@ -59,9 +67,8 @@ pub fn dispatch_automation_json(handler: &mut impl AutomationHandler, raw_json: 
             message: format!("invalid automation command: {err}"),
         },
     };
-    serde_json::to_string(&resp).unwrap_or_else(|e| {
-        format!(r#"{{"status":"error","message":"serialize failed: {e}"}}"#)
-    })
+    serde_json::to_string(&resp)
+        .unwrap_or_else(|e| format!(r#"{{"status":"error","message":"serialize failed: {e}"}}"#))
 }
 
 #[cfg(test)]

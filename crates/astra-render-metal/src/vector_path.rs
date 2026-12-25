@@ -146,6 +146,9 @@ mod tests {
             a: 1.0,
         };
         assert_eq!(tessellate_path_fill(&tri, (200.0, 200.0), c).len(), 3);
-        assert_eq!(tessellate_path_stroke(&tri, 2.0, (200.0, 200.0), c).len(), 18);
+        assert_eq!(
+            tessellate_path_stroke(&tri, 2.0, (200.0, 200.0), c).len(),
+            18
+        );
     }
 }

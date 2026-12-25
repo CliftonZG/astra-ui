@@ -37,7 +37,11 @@ impl SparklineModel {
             min_y = 0.0;
             max_y = 0.0;
         }
-        Self { points, min_y, max_y }
+        Self {
+            points,
+            min_y,
+            max_y,
+        }
     }
 
     /// Maps data points into normalized `[0.0, 1.0]` coordinates (`y = 0.0` at bottom, `1.0` at top).
@@ -52,7 +56,11 @@ impl SparklineModel {
         self.points
             .iter()
             .map(|p| {
-                let nx = if n == 1 { 0.5 } else { (p.x / max_x).clamp(0.0, 1.0) };
+                let nx = if n == 1 {
+                    0.5
+                } else {
+                    (p.x / max_x).clamp(0.0, 1.0)
+                };
                 let ny = ((p.y - self.min_y) / span_y).clamp(0.0, 1.0);
                 (nx, ny)
             })
@@ -93,7 +101,13 @@ impl BarChartModel {
     pub fn new(bars: Vec<BarDatum>) -> Self {
         let max_value = bars
             .iter()
-            .map(|b| if b.value.is_finite() { b.value.max(0.0) } else { 0.0 })
+            .map(|b| {
+                if b.value.is_finite() {
+                    b.value.max(0.0)
+                } else {
+                    0.0
+                }
+            })
             .fold(0.0_f32, f32::max);
         Self { bars, max_value }
     }
@@ -144,13 +158,23 @@ impl PieChartModel {
         let total: f32 = self
             .slices
             .iter()
-            .map(|s| if s.value.is_finite() { s.value.max(0.0) } else { 0.0 })
+            .map(|s| {
+                if s.value.is_finite() {
+                    s.value.max(0.0)
+                } else {
+                    0.0
+                }
+            })
             .sum();
         if total <= 1e-6 {
             return self
                 .slices
                 .iter()
-                .map(|_| PieArc { start_rad: 0.0, sweep_rad: 0.0, fraction: 0.0 })
+                .map(|_| PieArc {
+                    start_rad: 0.0,
+                    sweep_rad: 0.0,
+                    fraction: 0.0,
+                })
                 .collect();
         }
         let mut cursor = 0.0_f32;
@@ -159,7 +183,11 @@ impl PieChartModel {
             .map(|s| {
                 let fraction = (s.value.max(0.0) / total).clamp(0.0, 1.0);
                 let sweep_rad = fraction * std::f32::consts::TAU;
-                let arc = PieArc { start_rad: cursor, sweep_rad, fraction };
+                let arc = PieArc {
+                    start_rad: cursor,
+                    sweep_rad,
+                    fraction,
+                };
                 cursor += sweep_rad;
                 arc
             })
@@ -186,15 +214,27 @@ mod tests {
     #[test]
     fn bar_and_pie_models_compute_normalized_ratios_and_arcs() {
         let bars = BarChartModel::new(vec![
-            BarDatum { label: "A".into(), value: 25.0 },
-            BarDatum { label: "B".into(), value: 50.0 },
+            BarDatum {
+                label: "A".into(),
+                value: 25.0,
+            },
+            BarDatum {
+                label: "B".into(),
+                value: 50.0,
+            },
         ]);
         let h = bars.normalized_heights();
         assert!((h[0] - 0.5).abs() < 1e-5 && (h[1] - 1.0).abs() < 1e-5);
 
         let pie = PieChartModel::new(vec![
-            PieSlice { label: "Rust".into(), value: 3.0 },
-            PieSlice { label: "Other".into(), value: 1.0 },
+            PieSlice {
+                label: "Rust".into(),
+                value: 3.0,
+            },
+            PieSlice {
+                label: "Other".into(),
+                value: 1.0,
+            },
         ]);
         let arcs = pie.arcs();
         assert!((arcs[0].fraction - 0.75).abs() < 1e-5);

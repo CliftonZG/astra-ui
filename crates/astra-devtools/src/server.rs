@@ -91,9 +91,13 @@ mod tests {
         fn handle_command(&mut self, cmd: AutomationCommand) -> AutomationResponse {
             if let AutomationCommand::ClickLabel { label } = cmd {
                 self.0.push(label.clone());
-                AutomationResponse::Ok { message: format!("clicked {label}") }
+                AutomationResponse::Ok {
+                    message: format!("clicked {label}"),
+                }
             } else {
-                AutomationResponse::NotFound { query: "other".into() }
+                AutomationResponse::NotFound {
+                    query: "other".into(),
+                }
             }
         }
     }
@@ -104,7 +108,9 @@ mod tests {
         assert!(server.addr().ip().is_loopback());
 
         let mut client = TcpStream::connect(server.addr()).expect("connect");
-        client.set_read_timeout(Some(Duration::from_secs(5))).expect("timeout");
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("timeout");
         writeln!(client, r#"{{"cmd":"click_label","label":"Save"}}"#).expect("write");
         writeln!(client, "not json").expect("write");
 

@@ -266,7 +266,9 @@ impl EditableTextState {
                 line_start = idx + 1;
             }
         }
-        let line_end = self.text[line_start..].find('\n').map_or(self.text.len(), |i| line_start + i);
+        let line_end = self.text[line_start..]
+            .find('\n')
+            .map_or(self.text.len(), |i| line_start + i);
         let line_slice = &self.text[line_start..line_end];
         let byte_offset = line_slice
             .char_indices()
@@ -359,7 +361,10 @@ impl EditableTextState {
     pub fn line_col(&self) -> (usize, usize) {
         let before = &self.text[..self.cursor.min(self.text.len())];
         let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-        let col = before.rsplit('\n').next().map_or(1, |seg| seg.chars().count() + 1);
+        let col = before
+            .rsplit('\n')
+            .next()
+            .map_or(1, |seg| seg.chars().count() + 1);
         (line, col)
     }
 
@@ -407,7 +412,11 @@ impl EditableTextState {
         let mut p = pos.min(self.text.len());
         while p > 0 {
             let prev = self.prev_char_boundary(p);
-            if self.text[prev..p].chars().next().is_some_and(|c| script_class(c) != ScriptClass::Space) {
+            if self.text[prev..p]
+                .chars()
+                .next()
+                .is_some_and(|c| script_class(c) != ScriptClass::Space)
+            {
                 break;
             }
             p = prev;

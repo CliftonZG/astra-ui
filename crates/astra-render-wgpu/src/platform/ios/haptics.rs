@@ -71,7 +71,11 @@ pub fn play_ios_haptic(effect: &HapticEffect, policy: HapticPolicy) {
                             HapticStyle::Warning => 1,
                             _ => 2,
                         };
-                        msg_isize_void(obj, sel_registerName(c"notificationOccurred:".as_ptr()), kind);
+                        msg_isize_void(
+                            obj,
+                            sel_registerName(c"notificationOccurred:".as_ptr()),
+                            kind,
+                        );
                         msg_void(obj, sel_release);
                     }
                 }
@@ -87,7 +91,11 @@ pub fn play_ios_haptic(effect: &HapticEffect, policy: HapticPolicy) {
                             HapticStyle::Medium => 1,
                             _ => 2,
                         };
-                        let obj = msg_isize_ret(raw, sel_registerName(c"initWithStyle:".as_ptr()), impact);
+                        let obj = msg_isize_ret(
+                            raw,
+                            sel_registerName(c"initWithStyle:".as_ptr()),
+                            impact,
+                        );
                         if !obj.is_null() {
                             msg_void(obj, sel_registerName(c"impactOccurred".as_ptr()));
                             msg_void(obj, sel_release);

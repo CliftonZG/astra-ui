@@ -125,11 +125,7 @@ fn prepend_above_viewport_anchors_top_key_and_intra_row_offset() {
 
     let after = render_list(&mut scene, &mut ctrl, &keys);
     assert!(!after.reconcile.remounted);
-    let after_target = scene
-        .host
-        .hit_targets
-        .target_by_action("msg-11")
-        .unwrap();
+    let after_target = scene.host.hit_targets.target_by_action("msg-11").unwrap();
     assert_eq!(after_target.id, before_id);
     assert!(
         (after_target.rect.y - before_rect.y).abs() < 0.1,
@@ -170,11 +166,20 @@ fn pinned_and_focused_rows_survive_offscreen_scroll_and_dispose_when_released() 
     };
 
     render_notes(&mut scene, &mut ctrl);
-    let note1_id = scene.host.hit_targets.targets().iter().find(|t| t.action.as_deref() == Some("note-1")).unwrap().id;
+    let note1_id = scene
+        .host
+        .hit_targets
+        .targets()
+        .iter()
+        .find(|t| t.action.as_deref() == Some("note-1"))
+        .unwrap()
+        .id;
     scene.host.hit_targets.set_focus(Some(note1_id));
     scene.dispatch(UiEvent::Text(TextInputEvent::Insert("keep me".into())));
     scene.dispatch(UiEvent::Text(TextInputEvent::MoveWordLeft { extend: true }));
-    scene.dispatch(UiEvent::Text(TextInputEvent::ImePreedit(Some("かな".into()))));
+    scene.dispatch(UiEvent::Text(TextInputEvent::ImePreedit(Some(
+        "かな".into(),
+    ))));
 
     // Pin note-1, scroll far away to row 150.
     ctrl.pin_key("note-1");
@@ -225,7 +230,11 @@ fn lazy_row_mirrors_in_rtl_and_keyboard_and_a11y_scroll_to_offscreen_indices() {
                     ctrl,
                     |i| keys[i].clone(),
                     |k| k.strip_prefix("tab-")?.parse().ok(),
-                    |i| button(format!("T{i}")).size(80., 40.).on_click_id(keys[i].clone()),
+                    |i| {
+                        button(format!("T{i}"))
+                            .size(80., 40.)
+                            .on_click_id(keys[i].clone())
+                    },
                 ),
             bounds,
         );
@@ -400,7 +409,8 @@ fn extent_cache_prepend_anchoring_with_mixed_heights_and_zero_work_repeats() {
 }
 
 #[test]
-fn content_type_prevents_misattribution_and_forces_node_replacement_when_type_changes_for_same_key() {
+fn content_type_prevents_misattribution_and_forces_node_replacement_when_type_changes_for_same_key()
+{
     let mut ctrl = LazyListController::new("mixed_types");
     let bounds = Constraints {
         max_width: 320.,
@@ -408,52 +418,79 @@ fn content_type_prevents_misattribution_and_forces_node_replacement_when_type_ch
     };
     let mut scene = TestScene::new(bounds);
 
-    let render_type = |scene: &mut TestScene, ctrl: &mut LazyListController, item_type: &'static str| {
-        scene.render(
-            lazy_column(320., 160., 1, 40.)
-                .items_keyed_typed(
-                    ctrl,
-                    |_| "shared-key".to_string(),
-                    |_| Some(0),
-                    |_| Some(item_type.to_string()),
-                    move |_, ct| {
-                        if ct == Some("header") {
-                            button("Header Item").size(300., 60.).on_click_id("header-action")
-                        } else {
-                            button("Normal Item").size(300., 40.).on_click_id("normal-action")
-                        }
-                    },
-                ),
-        )
-    };
+    let render_type =
+        |scene: &mut TestScene, ctrl: &mut LazyListController, item_type: &'static str| {
+            scene.render(lazy_column(320., 160., 1, 40.).items_keyed_typed(
+                ctrl,
+                |_| "shared-key".to_string(),
+                |_| Some(0),
+                |_| Some(item_type.to_string()),
+                move |_, ct| {
+                    if ct == Some("header") {
+                        button("Header Item")
+                            .size(300., 60.)
+                            .on_click_id("header-action")
+                    } else {
+                        button("Normal Item")
+                            .size(300., 40.)
+                            .on_click_id("normal-action")
+                    }
+                },
+            ))
+        };
 
     // Render 1: header type
     let _first = render_type(&mut scene, &mut ctrl, "header");
-    let first_id = scene.host.hit_targets.target_by_action("header-action").unwrap().id;
+    let first_id = scene
+        .host
+        .hit_targets
+        .target_by_action("header-action")
+        .unwrap()
+        .id;
 
     // Render 2: identical key and type does zero layout/paint work and reuses ID
     let second = render_type(&mut scene, &mut ctrl, "header");
     assert_eq!(second.profile.layouts_recomputed, 0);
     assert_eq!(second.profile.nodes_repainted, 0);
-    let second_id = scene.host.hit_targets.target_by_action("header-action").unwrap().id;
+    let second_id = scene
+        .host
+        .hit_targets
+        .target_by_action("header-action")
+        .unwrap()
+        .id;
     assert_eq!(first_id, second_id);
 
     // Render 3: same key "shared-key" but content_type changes to "normal"
     let _third = render_type(&mut scene, &mut ctrl, "normal");
-    let third_target = scene.host.hit_targets.target_by_action("normal-action").unwrap();
-    assert_ne!(third_target.id, first_id, "node ID must be replaced when content_type differs");
+    let third_target = scene
+        .host
+        .hit_targets
+        .target_by_action("normal-action")
+        .unwrap();
+    assert_ne!(
+        third_target.id, first_id,
+        "node ID must be replaced when content_type differs"
+    );
 
     // Verify extent_cache namespacing by content_type
     let mut cache = ExtentCache::new(30.0, 0.0);
     cache.record_measured("shared-key", Some("header"), 60.0);
     cache.record_measured("shared-key", Some("normal"), 40.0);
-    
+
     let mut header_cache = cache.clone();
-    header_cache.ensure_prefix_offsets_typed(1, |_| "shared-key".to_string(), |_| Some("header".to_string()));
+    header_cache.ensure_prefix_offsets_typed(
+        1,
+        |_| "shared-key".to_string(),
+        |_| Some("header".to_string()),
+    );
     assert_eq!(header_cache.start_offset(0), 0.0);
     assert_eq!(header_cache.content_extent(1), 60.0);
 
     let mut normal_cache = cache.clone();
-    normal_cache.ensure_prefix_offsets_typed(1, |_| "shared-key".to_string(), |_| Some("normal".to_string()));
+    normal_cache.ensure_prefix_offsets_typed(
+        1,
+        |_| "shared-key".to_string(),
+        |_| Some("normal".to_string()),
+    );
     assert_eq!(normal_cache.content_extent(1), 40.0);
 }

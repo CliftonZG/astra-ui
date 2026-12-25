@@ -223,7 +223,13 @@ impl ColorPicker {
         if (a - 1.0).abs() < 1e-3 {
             format!("#{:02X}{:02X}{:02X}", to_u8(r), to_u8(g), to_u8(b))
         } else {
-            format!("#{:02X}{:02X}{:02X}{:02X}", to_u8(r), to_u8(g), to_u8(b), to_u8(a))
+            format!(
+                "#{:02X}{:02X}{:02X}{:02X}",
+                to_u8(r),
+                to_u8(g),
+                to_u8(b),
+                to_u8(a)
+            )
         }
     }
 }
@@ -234,7 +240,11 @@ mod tests {
 
     #[test]
     fn drag_value_clamps_snaps_and_formats_suffix() {
-        let dv = DragValue::new(10.0).range(0.0, 100.0).speed(0.5).step(2.5).suffix("px");
+        let dv = DragValue::new(10.0)
+            .range(0.0, 100.0)
+            .speed(0.5)
+            .step(2.5)
+            .suffix("px");
         assert!((dv.apply_drag(10.0) - 15.0).abs() < 1e-6);
         assert!((dv.apply_drag(500.0) - 100.0).abs() < 1e-6);
         assert!((dv.apply_drag(-500.0) - 0.0).abs() < 1e-6);

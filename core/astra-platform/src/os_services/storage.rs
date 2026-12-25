@@ -21,7 +21,8 @@ pub trait KeyValueStoragePort {
 
     /// Serializes `value` as JSON and writes it under `key`.
     fn set_json<T: Serialize>(&mut self, key: &str, value: &T) -> Result<(), String> {
-        let raw = serde_json::to_string(value).map_err(|e| format!("storage serialize failed: {e}"))?;
+        let raw =
+            serde_json::to_string(value).map_err(|e| format!("storage serialize failed: {e}"))?;
         self.set_string(key, &raw);
         Ok(())
     }
@@ -91,7 +92,10 @@ mod tests {
         store.set_string("locale", "en-SG");
         assert_eq!(store.get_string("locale").as_deref(), Some("en-SG"));
 
-        let prefs = Prefs { theme: "dark".into(), font_size: 14 };
+        let prefs = Prefs {
+            theme: "dark".into(),
+            font_size: 14,
+        };
         store.set_json("prefs", &prefs).expect("serialize prefs");
         assert_eq!(store.get_json::<Prefs>("prefs"), Some(prefs));
         assert_eq!(store.keys(), vec!["locale", "prefs"]);

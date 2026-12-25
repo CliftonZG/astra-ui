@@ -50,7 +50,9 @@ pub(super) fn paint_text_field(ctx: TextFieldPaintCtx<'_>, dl: &mut DisplayList)
     });
     let (width, color) = match node.modifiers.border {
         // A visible explicit border still turns into the focus ring; a transparent one opts out.
-        Some((width, [_, _, _, a])) if focused && a > 0.0 => (width.max(1.5), to_rgba(theme.accent)),
+        Some((width, [_, _, _, a])) if focused && a > 0.0 => {
+            (width.max(1.5), to_rgba(theme.accent))
+        }
         Some((width, [r, g, b, a])) => (width, ColorRgba { r, g, b, a }),
         None if focused => (1.5, to_rgba(theme.accent)),
         None => (1.0, with_alpha(text_col, 0.25)),
@@ -216,9 +218,8 @@ pub(super) fn paint_text_field(ctx: TextFieldPaintCtx<'_>, dl: &mut DisplayList)
                         } else {
                             inner.x
                         };
-                        (line_x
-                            + visual_caret_x(&ed.text, c, base_dir, font_style, font_size, te))
-                        .clamp(inner.x, inner.x + inner.width)
+                        (line_x + visual_caret_x(&ed.text, c, base_dir, font_style, font_size, te))
+                            .clamp(inner.x, inner.x + inner.width)
                     } else {
                         inner.x
                     }

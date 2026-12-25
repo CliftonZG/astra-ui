@@ -56,7 +56,9 @@ pub(crate) fn collect_rects(
         let fallback_extent = spec.map_or(1.0, |s| s.item_extent.max(1.0));
         let stride = fallback_extent + node.spacing.max(0.0);
         let is_rtl = layout.effective_rtl(node.id.0);
-        let cache_snapshot = extents.as_deref().and_then(|map| map.get(&node.id.0).cloned());
+        let cache_snapshot = extents
+            .as_deref()
+            .and_then(|map| map.get(&node.id.0).cloned());
         for (pos, child) in node.children.iter().enumerate() {
             let idx = meta.indices.get(pos).copied().unwrap_or(pos);
             let slot_offset = cache_snapshot
@@ -73,7 +75,8 @@ pub(crate) fn collect_rects(
                 (offset.0, offset.1 + state.offset_y - slot_offset)
             };
             collect_rects(child, layout, states, child_offset, out, None);
-            if let (Some(map), Some(key)) = (extents.as_deref_mut(), child.modifiers.key.as_deref()) {
+            if let (Some(map), Some(key)) = (extents.as_deref_mut(), child.modifiers.key.as_deref())
+            {
                 if let Some(child_rect) = layout.rect(child.id.0) {
                     let measured = if is_row {
                         child_rect.width
@@ -96,7 +99,14 @@ pub(crate) fn collect_rects(
         .filter(|_| is_scroll_kind(&node.kind));
     let child_offset = scroll.map_or(offset, |s| (offset.0 + s.offset_x, offset.1 + s.offset_y));
     for child in &node.children {
-        collect_rects(child, layout, states, child_offset, out, extents.as_deref_mut());
+        collect_rects(
+            child,
+            layout,
+            states,
+            child_offset,
+            out,
+            extents.as_deref_mut(),
+        );
     }
 }
 

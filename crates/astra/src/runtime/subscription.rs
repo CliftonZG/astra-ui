@@ -103,7 +103,11 @@ mod tests {
 
         let d3 = mgr.reconcile(&["tick"], |_, _| {});
         assert_eq!(d3.stopped, vec!["socket"]);
-        let socket = tokens.iter().find(|(k, _)| k == "socket").map(|(_, t)| t).expect("token");
+        let socket = tokens
+            .iter()
+            .find(|(k, _)| k == "socket")
+            .map(|(_, t)| t)
+            .expect("token");
         assert!(socket.is_cancelled());
         assert!(!tokens[0].1.is_cancelled());
 

@@ -14,7 +14,9 @@ use crate::measure::resolve_line_height;
 pub use crate::measure::{measure_view_node, measure_view_node_with_engine};
 use crate::rich_widgets::{decode_editor_spec, decode_image_spec, paint_text_editor, ImageFit};
 use crate::scroll::{paint_scroll_chrome_for_dir, ScrollSpec};
-use crate::text_layout::{resolve_font_style, resolve_text_align_for_dir, wrap_text_lines, WrapOptions};
+use crate::text_layout::{
+    resolve_font_style, resolve_text_align_for_dir, wrap_text_lines, WrapOptions,
+};
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
 use astra_text::TextEngine;
@@ -222,7 +224,11 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
                 // so an app can lay a scroll view flush on its own surface.
                 if let Some(bg) = explicit_bg {
                     if bg.a > 0.0 {
-                        dl.push(DrawCommand::RoundedRect { rect, radius, color: bg });
+                        dl.push(DrawCommand::RoundedRect {
+                            rect,
+                            radius,
+                            color: bg,
+                        });
                     }
                     if let Some((bw, [r, g, b, a])) = node.modifiers.border {
                         if bw > 0.0 && a > 0.0 {

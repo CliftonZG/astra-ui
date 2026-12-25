@@ -27,12 +27,12 @@ pub mod runtime;
 pub mod text;
 pub mod ui_widgets;
 
-pub use layout::{lazy, measure, mount, reconcile, scroll};
 pub(crate) use layout::{dock_geometry, scroll_geometry, scroll_runtime, split};
-pub use paint::{overlays, painter};
+pub use layout::{lazy, measure, mount, reconcile, scroll};
 pub(crate) use paint::shadow;
-pub use runtime::{events, hit_test, host, reactive_bind, resources};
+pub use paint::{overlays, painter};
 pub(crate) use runtime::text_keymap;
+pub use runtime::{events, hit_test, host, reactive_bind, resources};
 pub mod recording;
 pub mod testing;
 pub use text::{text_input, text_layout};
@@ -248,12 +248,8 @@ impl AstraApp {
             }
             node.label = Some(new_label.clone().into());
             let is_rtl = self.layout.effective_rtl(id);
-            let (iw, ih) = measure_view_node_with_env(
-                node,
-                &mut self.text_engine,
-                &self.resource_env,
-                is_rtl,
-            );
+            let (iw, ih) =
+                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
             self.semantics.upsert(SemanticsNode {
                 id,
@@ -379,6 +375,11 @@ impl AstraApp {
     }
 
     /// Dispatches a primary click at `(x, y)`, updating focus and placing `TextField` caret.
+    /// Resolve an `on_right_click` action at `(x, y)` without moving focus (for context menus).
+    pub fn pointer_right_click(&mut self, x: f32, y: f32) -> Option<String> {
+        self.hit_targets.dispatch_right_click(x, y)
+    }
+
     pub fn pointer_click(&mut self, x: f32, y: f32) -> Option<String> {
         let outcome = self.hit_targets.dispatch_click(x, y);
         if let Some((prev, next)) = outcome.focus_change {

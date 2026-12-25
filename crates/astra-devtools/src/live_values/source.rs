@@ -25,9 +25,7 @@ impl LiveValues {
 }
 
 /// Parsing stays on the watcher thread, including the compiled baseline.
-pub(crate) fn source_parser(
-    compiled: &str,
-) -> impl Fn(&str) -> ParseResult + Send + 'static {
+pub(crate) fn source_parser(compiled: &str) -> impl Fn(&str) -> ParseResult + Send + 'static {
     let compiled = compiled.to_owned();
     let baseline = std::cell::OnceCell::new();
     move |source| {
@@ -82,9 +80,13 @@ fn find_item_line(source: &str, symbol: &str) -> Option<usize> {
         let is_word_boundary = boundary.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_');
         let prefix = trimmed[..trimmed.find(&needle)?].trim();
         let valid_prefix = prefix.is_empty()
-            || prefix
-                .split_whitespace()
-                .all(|tok| tok == "pub" || tok.starts_with("pub(") || tok == "async" || tok == "const" || tok == "unsafe");
+            || prefix.split_whitespace().all(|tok| {
+                tok == "pub"
+                    || tok.starts_with("pub(")
+                    || tok == "async"
+                    || tok == "const"
+                    || tok == "unsafe"
+            });
         (valid_prefix && is_word_boundary).then_some(idx + 1)
     })
 }
@@ -134,8 +136,12 @@ fn structure_location(
 
 impl Source {
     fn parse(source: &str) -> Result<Self, (ReloadIssue, Option<ReloadLocation>)> {
-        let mut file = syn::parse_file(source)
-            .map_err(|error| (ReloadIssue::InvalidSource(error.to_string()), syn_error_location(&error)))?;
+        let mut file = syn::parse_file(source).map_err(|error| {
+            (
+                ReloadIssue::InvalidSource(error.to_string()),
+                syn_error_location(&error),
+            )
+        })?;
         let mut literals = LiveValues::default();
         for item in &mut file.items {
             let syn::Item::Fn(function) = item else {
@@ -326,12 +332,22 @@ fn ordinary_edits_are_atomic_and_reversible() {
     assert_eq!(slots.text(2, "One"), "Two");
     assert_eq!(slots.number(3, 0.), 3.);
     assert_eq!(slots.number(4, 7.), 7.);
-    assert!(baseline.changes(&edit.replace("4.0", "4.0f64"), code).is_err());
-    assert!(baseline.changes(&edit.replace("open", "delete"), code).is_err());
-    assert!(baseline.changes(&edit.replace("record", "other-record"), code).is_err());
-    assert!(baseline.changes(&edit.replace("4.0", "1e99"), code).is_err());
+    assert!(baseline
+        .changes(&edit.replace("4.0", "4.0f64"), code)
+        .is_err());
+    assert!(baseline
+        .changes(&edit.replace("open", "delete"), code)
+        .is_err());
+    assert!(baseline
+        .changes(&edit.replace("record", "other-record"), code)
+        .is_err());
+    assert!(baseline
+        .changes(&edit.replace("4.0", "1e99"), code)
+        .is_err());
     assert_eq!(
-        baseline.changes(&format!("// saved\n{code}"), code).unwrap(),
+        baseline
+            .changes(&format!("// saved\n{code}"), code)
+            .unwrap(),
         LiveValues::default()
     );
 }

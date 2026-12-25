@@ -59,7 +59,9 @@ fn split_leaf(node: &mut Node, target: PaneId, new_id: PaneId, axis: SplitAxis) 
             true
         }
         Node::Pane(_) => false,
-        Node::Split { a, b, .. } => split_leaf(a, target, new_id, axis) || split_leaf(b, target, new_id, axis),
+        Node::Split { a, b, .. } => {
+            split_leaf(a, target, new_id, axis) || split_leaf(b, target, new_id, axis)
+        }
     }
 }
 
@@ -122,12 +124,28 @@ fn layout_node(node: &Node, r: PaneRect, out: &mut Vec<(PaneId, PaneRect)>) {
             SplitAxis::Horizontal => {
                 let aw = r.width * ratio;
                 layout_node(a, PaneRect { width: aw, ..r }, out);
-                layout_node(b, PaneRect { x: r.x + aw, width: r.width - aw, ..r }, out);
+                layout_node(
+                    b,
+                    PaneRect {
+                        x: r.x + aw,
+                        width: r.width - aw,
+                        ..r
+                    },
+                    out,
+                );
             }
             SplitAxis::Vertical => {
                 let ah = r.height * ratio;
                 layout_node(a, PaneRect { height: ah, ..r }, out);
-                layout_node(b, PaneRect { y: r.y + ah, height: r.height - ah, ..r }, out);
+                layout_node(
+                    b,
+                    PaneRect {
+                        y: r.y + ah,
+                        height: r.height - ah,
+                        ..r
+                    },
+                    out,
+                );
             }
         },
     }
@@ -221,7 +239,12 @@ impl PaneGrid {
 mod tests {
     use super::*;
 
-    const B: PaneRect = PaneRect { x: 0.0, y: 0.0, width: 200.0, height: 100.0 };
+    const B: PaneRect = PaneRect {
+        x: 0.0,
+        y: 0.0,
+        width: 200.0,
+        height: 100.0,
+    };
 
     #[test]
     fn pane_grid_splits_resizes_swaps_maximizes_and_closes() {
@@ -230,8 +253,30 @@ mod tests {
         let p3 = grid.split(p2, SplitAxis::Vertical).expect("split");
         let l = grid.layout(B);
         assert_eq!(l.len(), 3);
-        assert_eq!(l[0], (p1, PaneRect { x: 0.0, y: 0.0, width: 100.0, height: 100.0 }));
-        assert_eq!(l[2], (p3, PaneRect { x: 100.0, y: 50.0, width: 100.0, height: 50.0 }));
+        assert_eq!(
+            l[0],
+            (
+                p1,
+                PaneRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 100.0,
+                    height: 100.0
+                }
+            )
+        );
+        assert_eq!(
+            l[2],
+            (
+                p3,
+                PaneRect {
+                    x: 100.0,
+                    y: 50.0,
+                    width: 100.0,
+                    height: 50.0
+                }
+            )
+        );
 
         assert!(grid.resize(p1, 0.25));
         assert!((grid.layout(B)[0].1.width - 50.0).abs() < 1e-4);

@@ -17,7 +17,11 @@ fn main() {
 
     run_app(cfg, move || {
         VStack::new(16.0)
-            .push(Text::new("Zero-Boilerplate Astra UI").font_size(22.0).bold())
+            .push(
+                Text::new("Zero-Boilerplate Astra UI")
+                    .font_size(22.0)
+                    .bold(),
+            )
             .push(
                 Text::new(format!(
                     "Count: {}  (doubled: {})",
@@ -28,9 +32,13 @@ fn main() {
             )
             .push(
                 HStack::new(10.0)
-                    .push(button(" - ").style(ButtonStyle::Secondary).on_click(move || {
-                        count.update(|n| *n -= 1);
-                    }))
+                    .push(
+                        button(" - ")
+                            .style(ButtonStyle::Secondary)
+                            .on_click(move || {
+                                count.update(|n| *n -= 1);
+                            }),
+                    )
                     .push(
                         button(" + Increment ")
                             .style(ButtonStyle::Primary)

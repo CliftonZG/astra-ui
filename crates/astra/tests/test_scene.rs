@@ -335,3 +335,35 @@ fn a_hover_background_paints_only_while_the_pointer_is_over_the_row() {
     scene.dispatch(UiEvent::PointerMove { x: 95., y: 95. });
     assert!(!painted(&scene.render_with(build)));
 }
+
+#[test]
+fn a_right_click_runs_the_on_right_click_handler_without_moving_focus() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let menu = Rc::new(Cell::new(0));
+    let opened = Rc::clone(&menu);
+    let left = Rc::new(Cell::new(0));
+    let clicked = Rc::clone(&left);
+    let mut scene = TestScene::new(Constraints {
+        max_width: 200.,
+        max_height: 60.,
+    });
+    let build = move || {
+        let opened = Rc::clone(&opened);
+        let clicked = Rc::clone(&clicked);
+        box_view()
+            .width(160.)
+            .height(40.)
+            .a11y_label("Chat row")
+            .role(SemanticsRoleTag::ListItem)
+            .on_click(move || clicked.set(clicked.get() + 1))
+            .on_right_click(move || opened.set(opened.get() + 1))
+    };
+    scene.render_with(build);
+    assert!(
+        scene.right_click_label_action("Chat row"),
+        "right-click should resolve a handler"
+    );
+    assert_eq!(menu.get(), 1, "the context-menu handler ran");
+    assert_eq!(left.get(), 0, "a right-click never fires the left on_click");
+}

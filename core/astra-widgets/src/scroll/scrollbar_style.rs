@@ -227,7 +227,11 @@ impl ScrollbarStyle {
         let bottom = self.inset_bottom.max(0.0);
         let edge = self.inset_right.max(0.0);
         let w = self.width_for(hovered, active).max(1.0);
-        let x = if is_rtl { vx + edge } else { vx + vw - edge - w };
+        let x = if is_rtl {
+            vx + edge
+        } else {
+            vx + vw - edge - w
+        };
         (x, vy + top, w, (vh - top - bottom).max(0.0))
     }
 
@@ -305,7 +309,12 @@ impl ScrollbarStyle {
         let end = self.inset_right.max(0.0);
         let bottom = self.inset_bottom.max(0.0);
         let h = self.width_for(hovered, active).max(1.0);
-        (vx + start, vy + vh - bottom - h, (vw - start - end).max(0.0), h)
+        (
+            vx + start,
+            vy + vh - bottom - h,
+            (vw - start - end).max(0.0),
+            h,
+        )
     }
 
     /// Computes the `(x, y, width, height)` thumb rectangle for a horizontal scrollbar,
@@ -355,17 +364,23 @@ mod tests {
         s.scroll_by(0.0, 200.0, (400.0, 200.0), (400.0, 1000.0));
         let (tx, ty, tw, tl) = style.vertical_track((0.0, 0.0, 400.0, 200.0));
         assert_eq!((tx, ty, tw, tl), (386.0, 10.0, 8.0, 178.0));
-        let (rx, ry, rw, rh) = style.vertical_thumb_rect((0.0, 0.0, 400.0, 200.0), &s, 1000.0).unwrap();
+        let (rx, ry, rw, rh) = style
+            .vertical_thumb_rect((0.0, 0.0, 400.0, 200.0), &s, 1000.0)
+            .unwrap();
         assert_eq!((rx, rw), (386.0, 8.0));
         assert!(ry >= 10.0 && ry + rh <= 188.01);
         assert_eq!(style.color_for(false, false), style.color);
         assert_eq!(style.color_for(true, false), style.hover_color);
         assert_eq!(style.color_for(true, true), style.active_color);
         // Hover/active expansion grows inward while keeping the right edge anchored.
-        let (hx, _, hw, _) = style.vertical_thumb_rect_for((0.0, 0.0, 400.0, 200.0), &s, 1000.0, true, false).unwrap();
+        let (hx, _, hw, _) = style
+            .vertical_thumb_rect_for((0.0, 0.0, 400.0, 200.0), &s, 1000.0, true, false)
+            .unwrap();
         assert_eq!(hx + hw, 400.0 - 6.0);
         assert_eq!(hw, style.hover_width);
-        let (ax, _, aw, _) = style.vertical_thumb_rect_for((0.0, 0.0, 400.0, 200.0), &s, 1000.0, true, true).unwrap();
+        let (ax, _, aw, _) = style
+            .vertical_thumb_rect_for((0.0, 0.0, 400.0, 200.0), &s, 1000.0, true, true)
+            .unwrap();
         assert_eq!(ax + aw, 400.0 - 6.0);
         assert_eq!(aw, style.active_width);
     }
@@ -388,11 +403,15 @@ mod tests {
         let mut s = ScrollState2D::new();
         assert!(style.horizontal_thumb_rect(vp, &s, 300.0).is_none());
         s.scroll_by(150.0, 0.0, (400.0, 200.0), (1200.0, 200.0));
-        let (hx, hy, _, hh) = style.horizontal_thumb_rect_for(vp, &s, 1200.0, true, false).unwrap();
+        let (hx, hy, _, hh) = style
+            .horizontal_thumb_rect_for(vp, &s, 1200.0, true, false)
+            .unwrap();
         assert_eq!(hy + hh, 220.0 - 5.0);
         assert_eq!(hh, 10.0);
         assert!(hx >= 18.0);
-        let (_, ay, _, ah) = style.horizontal_thumb_rect_for(vp, &s, 1200.0, true, true).unwrap();
+        let (_, ay, _, ah) = style
+            .horizontal_thumb_rect_for(vp, &s, 1200.0, true, true)
+            .unwrap();
         assert_eq!(ay + ah, 220.0 - 5.0);
         assert_eq!(ah, 12.0);
     }
@@ -413,7 +432,10 @@ mod tests {
         assert_eq!(style.next_wakeup_secs(last, 10.5, false, false), Some(0.5));
         let mid = style.opacity_factor(last, 11.125, false, false);
         assert!((mid - 0.5).abs() < 1e-3);
-        assert_eq!(style.next_wakeup_secs(last, 11.125, false, false), Some(0.016));
+        assert_eq!(
+            style.next_wakeup_secs(last, 11.125, false, false),
+            Some(0.016)
+        );
         assert_eq!(style.opacity_factor(last, 11.3, false, false), 0.0);
         assert_eq!(style.color_for_at(last, 11.3, false, false), None);
         assert_eq!(style.next_wakeup_secs(last, 11.3, false, false), None);

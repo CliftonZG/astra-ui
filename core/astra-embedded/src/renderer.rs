@@ -122,7 +122,13 @@ fn sample_op(op: EmbeddedOp<'_>, px: u32, py: u32) -> Option<RgbColor> {
                 None
             }
         }
-        EmbeddedOp::Text5x7 { x, y, text, scale, color } => {
+        EmbeddedOp::Text5x7 {
+            x,
+            y,
+            text,
+            scale,
+            color,
+        } => {
             let s = scale.max(1);
             let h = 7 * s;
             if py < y || py >= y + h || px < x {

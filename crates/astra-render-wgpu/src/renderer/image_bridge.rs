@@ -123,7 +123,11 @@ impl GpuImageBridge {
     }
 
     fn plan_slot(&mut self, new_id: u64, width: u32, height: u32) -> SlotPlan {
-        if let Some(pos) = self.idle_pool.iter().position(|(_, w, h)| *w == width && *h == height) {
+        if let Some(pos) = self
+            .idle_pool
+            .iter()
+            .position(|(_, w, h)| *w == width && *h == height)
+        {
             let (old_id, _, _) = self.idle_pool.remove(pos).expect("index verified");
             self.live_dims.insert(new_id, (width, height));
             SlotPlan::Recycle(old_id)

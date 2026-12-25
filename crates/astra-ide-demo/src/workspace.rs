@@ -152,7 +152,15 @@ fn scan_dir(
         });
         paths_by_id.insert(rel.clone(), path.clone());
         if is_dir {
-            scan_dir(root, &path, depth + 1, max_depth, nodes, paths_by_id, searchable);
+            scan_dir(
+                root,
+                &path,
+                depth + 1,
+                max_depth,
+                nodes,
+                paths_by_id,
+                searchable,
+            );
         } else {
             searchable.push((rel, name.to_string()));
         }

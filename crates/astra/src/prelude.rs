@@ -20,6 +20,6 @@ pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, Them
 pub use astra_widgets::{
     clear_click_handlers, dock_titled, dock_view as dock, invoke_click_handler,
     register_click_handler, Button, ButtonStyle, CrossAlign, DividerStyle, DockLayout, DockPanel,
-    DockView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect, SemanticsRoleTag,
-    SplitAxis, Text, TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
+    DockView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect,
+    SemanticsRoleTag, SplitAxis, Text, TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
 };

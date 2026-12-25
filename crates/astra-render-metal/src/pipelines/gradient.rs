@@ -17,8 +17,8 @@ pub struct MetalGradientVertex {
 pub mod native {
     use super::MetalGradientVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
-        MTLVertexFormat, RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
+        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
+        RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
     };
 
     const GRAD_MSL: &str = include_str!("../shaders/gradient.metal");
@@ -57,7 +57,10 @@ pub mod native {
             set_attr(4, MTLVertexFormat::Float2, 48);
             set_attr(5, MTLVertexFormat::Float2, 56);
 
-            let layout = vdesc.layouts().object_at(0).expect("gradient vertex layout 0");
+            let layout = vdesc
+                .layouts()
+                .object_at(0)
+                .expect("gradient vertex layout 0");
             layout.set_stride(std::mem::size_of::<MetalGradientVertex>() as u64);
 
             let desc = RenderPipelineDescriptor::new();
@@ -66,7 +69,10 @@ pub mod native {
             desc.set_fragment_function(Some(&fs));
             desc.set_vertex_descriptor(Some(vdesc));
 
-            let color = desc.color_attachments().object_at(0).expect("color attachment 0");
+            let color = desc
+                .color_attachments()
+                .object_at(0)
+                .expect("color attachment 0");
             color.set_pixel_format(pixel_format);
             color.set_blending_enabled(true);
             color.set_rgb_blend_operation(MTLBlendOperation::Add);

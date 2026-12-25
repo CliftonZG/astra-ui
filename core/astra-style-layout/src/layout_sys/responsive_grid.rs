@@ -206,7 +206,12 @@ mod tests {
         let grid = GridTemplate::auto_fit(640.0, 150.0, 12.0, 16.0, 100.0);
         assert_eq!(grid.columns, 4);
 
-        let container = LayoutRect { x: 10.0, y: 20.0, width: 640.0, height: 500.0 };
+        let container = LayoutRect {
+            x: 10.0,
+            y: 20.0,
+            width: 640.0,
+            height: 500.0,
+        };
         let c0 = grid.cell_rect(container, 0);
         let c1 = grid.cell_rect(container, 1);
         let c4 = grid.cell_rect(container, 4);

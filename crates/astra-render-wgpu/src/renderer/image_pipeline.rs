@@ -27,10 +27,26 @@ impl ImageVertex {
             array_stride: std::mem::size_of::<Self>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[
-                wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x2 },
-                wgpu::VertexAttribute { offset: 8, shader_location: 1, format: wgpu::VertexFormat::Float32x2 },
-                wgpu::VertexAttribute { offset: 16, shader_location: 2, format: wgpu::VertexFormat::Float32x2 },
-                wgpu::VertexAttribute { offset: 24, shader_location: 3, format: wgpu::VertexFormat::Float32x4 },
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 0,
+                    format: wgpu::VertexFormat::Float32x2,
+                },
+                wgpu::VertexAttribute {
+                    offset: 8,
+                    shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x2,
+                },
+                wgpu::VertexAttribute {
+                    offset: 16,
+                    shader_location: 2,
+                    format: wgpu::VertexFormat::Float32x2,
+                },
+                wgpu::VertexAttribute {
+                    offset: 24,
+                    shader_location: 3,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
             ],
         }
     }
@@ -48,14 +64,29 @@ pub fn push_image_quad(
     if rect.width <= 0.0 || rect.height <= 0.0 || surface_w <= 0.0 || surface_h <= 0.0 {
         return;
     }
-    let (x0, x1) = ((rect.x / surface_w) * 2.0 - 1.0, ((rect.x + rect.width) / surface_w) * 2.0 - 1.0);
-    let (y0, y1) = (1.0 - (rect.y / surface_h) * 2.0, 1.0 - ((rect.y + rect.height) / surface_h) * 2.0);
+    let (x0, x1) = (
+        (rect.x / surface_w) * 2.0 - 1.0,
+        ((rect.x + rect.width) / surface_w) * 2.0 - 1.0,
+    );
+    let (y0, y1) = (
+        1.0 - (rect.y / surface_h) * 2.0,
+        1.0 - ((rect.y + rect.height) / surface_h) * 2.0,
+    );
     let rect_half_size = [rect.width * 0.5, rect.height * 0.5];
     let params = [radius.max(0.0), opacity.clamp(0.0, 1.0), 0.0, 0.0];
-    let v = |px, py, ux, uy| ImageVertex { pos: [px, py], uv: [ux, uy], rect_half_size, params };
+    let v = |px, py, ux, uy| ImageVertex {
+        pos: [px, py],
+        uv: [ux, uy],
+        rect_half_size,
+        params,
+    };
     out.extend_from_slice(&[
-        v(x0, y0, 0.0, 0.0), v(x0, y1, 0.0, 1.0), v(x1, y0, 1.0, 0.0),
-        v(x1, y0, 1.0, 0.0), v(x0, y1, 0.0, 1.0), v(x1, y1, 1.0, 1.0),
+        v(x0, y0, 0.0, 0.0),
+        v(x0, y1, 0.0, 1.0),
+        v(x1, y0, 1.0, 0.0),
+        v(x1, y0, 1.0, 0.0),
+        v(x0, y1, 0.0, 1.0),
+        v(x1, y1, 1.0, 1.0),
     ]);
 }
 
@@ -161,16 +192,37 @@ impl ImagePipeline {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Self { pipeline, bgl, sampler, textures: HashMap::new(), vbuf, vbuf_cap }
+        Self {
+            pipeline,
+            bgl,
+            sampler,
+            textures: HashMap::new(),
+            vbuf,
+            vbuf_cap,
+        }
     }
 
     /// Uploads or replaces an RGBA8 sRGB image in the GPU texture cache.
-    pub fn upload_rgba(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u64, width: u32, height: u32, rgba: &[u8]) {
-        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    pub fn upload_rgba(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) {
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
         if width == 0 || height == 0 || rgba.len() < expected {
             return;
         }
-        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("astra-cached-image"),
             size,
@@ -182,9 +234,18 @@ impl ImagePipeline {
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &rgba[..expected],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -192,11 +253,25 @@ impl ImagePipeline {
             label: Some("astra-image-bg"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         });
-        self.textures.insert(id, CachedTexture { _texture: texture, bind_group, width, height });
+        self.textures.insert(
+            id,
+            CachedTexture {
+                _texture: texture,
+                bind_group,
+                width,
+                height,
+            },
+        );
     }
 
     /// Recycles an existing texture slot from `old_id` into `new_id` when dimensions match,
@@ -210,13 +285,19 @@ impl ImagePipeline {
         height: u32,
         rgba: &[u8],
     ) {
-        let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
         if width == 0 || height == 0 || rgba.len() < expected {
             return;
         }
         if let Some(reused) = self.textures.remove(&old_id) {
             if reused.width == width && reused.height == height {
-                let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+                let size = wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                };
                 gpu.queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &reused._texture,
@@ -240,22 +321,32 @@ impl ImagePipeline {
     }
 
     /// Removes a cached texture by `id`, returning `true` if it was present.
-    pub fn remove(&mut self, id: u64) -> bool { self.textures.remove(&id).is_some() }
+    pub fn remove(&mut self, id: u64) -> bool {
+        self.textures.remove(&id).is_some()
+    }
 
     /// Returns the dimensions `(width, height)` of a cached image if present.
     #[must_use]
-    pub fn dimensions(&self, id: u64) -> Option<(u32, u32)> { self.textures.get(&id).map(|t| (t.width, t.height)) }
+    pub fn dimensions(&self, id: u64) -> Option<(u32, u32)> {
+        self.textures.get(&id).map(|t| (t.width, t.height))
+    }
 
     /// Number of images currently cached on the GPU.
     #[must_use]
-    pub fn len(&self) -> usize { self.textures.len() }
+    pub fn len(&self) -> usize {
+        self.textures.len()
+    }
 
     /// Returns `true` when no images are cached.
     #[must_use]
-    pub fn is_empty(&self) -> bool { self.textures.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.textures.is_empty()
+    }
 
     /// Clears all cached GPU image textures.
-    pub fn clear(&mut self) { self.textures.clear(); }
+    pub fn clear(&mut self) {
+        self.textures.clear();
+    }
 
     /// Packs all `batches` into the shared vertex buffer with a single `queue.write_buffer` call
     /// so multiple images never overwrite each other before `queue.submit()`.
@@ -316,7 +407,14 @@ impl ImagePipeline {
     }
 
     /// Draws cached image `id` into `pass` using rounded-corner SDF quads in `vertices`.
-    pub fn draw_image<'a>(&'a mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'a>, id: u64, vertices: &[ImageVertex]) {
+    pub fn draw_image<'a>(
+        &'a mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'a>,
+        id: u64,
+        vertices: &[ImageVertex],
+    ) {
         if vertices.is_empty() || !self.textures.contains_key(&id) {
             return;
         }

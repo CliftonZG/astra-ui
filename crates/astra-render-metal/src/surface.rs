@@ -20,12 +20,7 @@ pub mod native {
     impl MetalSurface {
         /// Creates a new `CAMetalLayer` bound to `device` with the given physical dimensions.
         #[must_use]
-        pub fn new(
-            device: &Device,
-            width: u32,
-            height: u32,
-            pixel_format: MTLPixelFormat,
-        ) -> Self {
+        pub fn new(device: &Device, width: u32, height: u32, pixel_format: MTLPixelFormat) -> Self {
             let layer = MetalLayer::new();
             layer.set_device(device);
             layer.set_pixel_format(pixel_format);

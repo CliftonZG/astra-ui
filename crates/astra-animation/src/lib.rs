@@ -89,7 +89,10 @@ mod tests {
             }
         }
         assert!(!active);
-        assert!(max_val <= 100.001, "critically damped spring overshot: {max_val}");
+        assert!(
+            max_val <= 100.001,
+            "critically damped spring overshot: {max_val}"
+        );
         assert_eq!(s.value, 100.0);
     }
 
@@ -128,7 +131,10 @@ mod tests {
         }
 
         assert!((CubicBezier::LINEAR.sample(0.37) - 0.37).abs() < 1e-6);
-        assert!(CubicBezier::FAST_OUT_SLOW_IN.sample(0.25) < CubicBezier::LINEAR_OUT_SLOW_IN.sample(0.25));
+        assert!(
+            CubicBezier::FAST_OUT_SLOW_IN.sample(0.25)
+                < CubicBezier::LINEAR_OUT_SLOW_IN.sample(0.25)
+        );
     }
 
     #[test]
@@ -158,7 +164,10 @@ mod tests {
         let mut color = Animatable::new([0.0_f32, 0.0, 0.0, 1.0]);
         assert!(!color.is_running());
 
-        color.animate_with_tween([1.0, 0.5, 0.0, 1.0], TweenSpec::new(0.2, CubicBezier::LINEAR));
+        color.animate_with_tween(
+            [1.0, 0.5, 0.0, 1.0],
+            TweenSpec::new(0.2, CubicBezier::LINEAR),
+        );
         assert!(color.is_running());
         assert!(color.tick(0.1));
         assert!((color.get()[0] - 0.5).abs() < 1e-5);

@@ -146,11 +146,7 @@ impl AccessKitBridgeAdapter {
                 self.last_snapshot.insert(*id, fingerprint);
             }
         }
-        let removed: Vec<u64> = self
-            .last_ids
-            .difference(&current_ids)
-            .copied()
-            .collect();
+        let removed: Vec<u64> = self.last_ids.difference(&current_ids).copied().collect();
         for id in &removed {
             self.last_snapshot.remove(id);
         }

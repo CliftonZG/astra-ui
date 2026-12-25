@@ -68,7 +68,8 @@ impl Locale {
         let mut script = None;
         let mut region = None;
         for part in parts {
-            if part.len() == 4 && part.chars().all(|c| c.is_ascii_alphabetic()) && script.is_none() {
+            if part.len() == 4 && part.chars().all(|c| c.is_ascii_alphabetic()) && script.is_none()
+            {
                 script = Some(normalize_script(part));
             } else if region.is_none() {
                 region = Some(part.to_ascii_uppercase());
@@ -432,7 +433,11 @@ mod tests {
         catalog.insert(en, greeting.clone(), "Hello");
         catalog.insert(en_sg.clone(), greeting.clone(), "Eh hello");
         catalog.insert(fr, farewell.clone(), "Au revoir");
-        catalog.insert(Locale::parse("en").unwrap(), only_default.clone(), "Fallback");
+        catalog.insert(
+            Locale::parse("en").unwrap(),
+            only_default.clone(),
+            "Fallback",
+        );
 
         assert_eq!(catalog.lookup(&en_sg, &greeting), Some("Eh hello"));
         assert_eq!(catalog.lookup(&fr_ca, &farewell), Some("Au revoir"));
@@ -446,13 +451,16 @@ mod tests {
         let en = Locale::parse("en").unwrap();
         let mut catalog = StringCatalog::new(en.clone());
         let key = ResourceKey::new("welcome");
-        catalog.insert(en.clone(), key.clone(), "Hi {name}, {count} items ({unknown}) {unclosed");
-
-        let rendered = catalog.format(
-            &en,
-            &key,
-            &[("name", "{count}"), ("count", "3")],
+        catalog.insert(
+            en.clone(),
+            key.clone(),
+            "Hi {name}, {count} items ({unknown}) {unclosed",
         );
-        assert_eq!(rendered.as_deref(), Some("Hi {count}, 3 items ({unknown}) {unclosed"));
+
+        let rendered = catalog.format(&en, &key, &[("name", "{count}"), ("count", "3")]);
+        assert_eq!(
+            rendered.as_deref(),
+            Some("Hi {count}, 3 items ({unknown}) {unclosed")
+        );
     }
 }

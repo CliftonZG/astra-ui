@@ -81,8 +81,7 @@ impl AstraApp {
             || self.layout.is_rtl(),
             |pid| self.layout.effective_rtl(pid),
         );
-        let is_rtl = parse_dir_override(node.modifiers.layout_direction)
-            .unwrap_or(parent_rtl);
+        let is_rtl = parse_dir_override(node.modifiers.layout_direction).unwrap_or(parent_rtl);
         let (iw, ih) =
             measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
         let mut layout_node = build_layout(node, (iw, ih));

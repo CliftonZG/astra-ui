@@ -10,40 +10,40 @@ pub mod surface;
 pub mod svg;
 pub mod vector_path;
 
-pub use encoders::draw::{push_metal_quad, push_metal_quad_styled, tessellate_quads};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use encoders::draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
+pub use encoders::draw::{push_metal_quad, push_metal_quad_styled, tessellate_quads};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use encoders::frame::native::{
+    encode_display_list_gradients_ring, encode_display_list_images_ring, encode_display_list_quads,
+    encode_display_list_quads_ring, QuadFrameParams,
+};
 pub use encoders::frame::{
     build_scissored_gradient_batches, build_scissored_image_batches, build_scissored_quad_batches,
     color_to_linear, srgb_to_linear, ScissoredGradientBatch, ScissoredImageBatch,
     ScissoredQuadBatch,
 };
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use encoders::frame::native::{
-    encode_display_list_gradients_ring, encode_display_list_images_ring,
-    encode_display_list_quads, encode_display_list_quads_ring, QuadFrameParams,
-};
-pub use encoders::text::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
-#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use encoders::text::native::{
     encode_display_list_text, encode_display_list_text_ring, encode_text_draw,
     encode_text_draw_ring, upload_atlas_r8, TextFrameParams,
 };
-pub use pipelines::gradient::MetalGradientVertex;
+pub use encoders::text::{build_scissored_text_batches, push_metal_glyph_quad, ScissoredTextBatch};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::gradient::native::GradientPipeline;
-pub use pipelines::image::MetalImageVertex;
+pub use pipelines::gradient::MetalGradientVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::image::native::ImagePipeline;
-pub use pipelines::quad::MetalQuadVertex;
+pub use pipelines::image::MetalImageVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::quad::native::QuadPipeline;
-pub use pipelines::text::MetalTextVertex;
+pub use pipelines::quad::MetalQuadVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use pipelines::text::native::TextPipeline;
-pub use scissor::{ClipStack, ScissorBounds};
+pub use pipelines::text::MetalTextVertex;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use scissor::apply_scissor;
+pub use scissor::{ClipStack, ScissorBounds};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use surface::native::MetalSurface;
 pub use svg::{parse_svg_path_d, parse_svg_paths, SvgPathElement};

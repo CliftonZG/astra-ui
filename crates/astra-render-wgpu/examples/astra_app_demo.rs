@@ -7,7 +7,9 @@ mod common;
 
 use astra::prelude::*;
 use astra::text_input::TextInputEvent;
-use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle};
+use astra_render::{
+    ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle,
+};
 use astra_render_wgpu::WgpuBackend;
 use astra_text::FontStyle;
 use common::{FpsWindow, ResourceMonitor};
@@ -52,9 +54,13 @@ struct DemoHost {
 
 impl DemoHost {
     fn new() -> Self {
-        let log_file = std::env::var("ASTRA_PERF_LOG")
-            .ok()
-            .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
+        let log_file = std::env::var("ASTRA_PERF_LOG").ok().and_then(|path| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+        });
         Self {
             window: None,
             backend: None,
@@ -84,7 +90,11 @@ impl DemoHost {
     }
 
     fn build_view(&self) -> impl View {
-        let mode_label = if self.state.dark { "Switch to Light" } else { "Switch to Dark" };
+        let mode_label = if self.state.dark {
+            "Switch to Light"
+        } else {
+            "Switch to Dark"
+        };
         let pct = (self.state.slider_value * 100.0).round() as u32;
         col![16.0;
             text("Astra UI — Core Spine Demo").font_size(26.0).bold(),
@@ -135,11 +145,19 @@ impl DemoHost {
             }
             "toggle_preview" => {
                 self.state.live_preview = !self.state.live_preview;
-                self.state.status = if self.state.live_preview { "Preview ON" } else { "Preview OFF" };
+                self.state.status = if self.state.live_preview {
+                    "Preview ON"
+                } else {
+                    "Preview OFF"
+                };
             }
             "toggle_motion" => {
                 self.state.reduced_motion = !self.state.reduced_motion;
-                self.state.status = if self.state.reduced_motion { "Reduced motion ON" } else { "Reduced motion OFF" };
+                self.state.status = if self.state.reduced_motion {
+                    "Reduced motion ON"
+                } else {
+                    "Reduced motion OFF"
+                };
             }
             "slider" => {
                 self.state.dragging_slider = true;
@@ -154,7 +172,11 @@ impl DemoHost {
                     ThemeTokens::light()
                 };
                 self.app.set_theme(theme);
-                self.state.status = if self.state.dark { "Dark theme" } else { "Light theme" };
+                self.state.status = if self.state.dark {
+                    "Dark theme"
+                } else {
+                    "Light theme"
+                };
                 self.backdrop_valid = false;
             }
             _ => return,
@@ -173,7 +195,8 @@ impl DemoHost {
         };
         let profile = if self.needs_remount {
             self.needs_remount = false;
-            self.app.reconcile_and_render(self.build_view(), constraints)
+            self.app
+                .reconcile_and_render(self.build_view(), constraints)
         } else {
             self.app.render_frame(1, constraints)
         };
@@ -181,7 +204,12 @@ impl DemoHost {
         let bg = self.app.theme.background;
         let surf = self.app.theme.surface;
         let text_hi = self.app.theme.foreground;
-        let border = ColorRgba { r: text_hi.r, g: text_hi.g, b: text_hi.b, a: 0.16 };
+        let border = ColorRgba {
+            r: text_hi.r,
+            g: text_hi.g,
+            b: text_hi.b,
+            a: 0.16,
+        };
         let rss_mb = self.res.rss_mb();
         let cpu_pct = self.res.cpu_pct();
 
@@ -201,7 +229,12 @@ impl DemoHost {
             let mut combined_dl = self.app.display_list().clone();
             combined_dl.push(DrawCommand::FillRect {
                 rect: hud_rect,
-                color: ColorRgba { r: surf.r, g: surf.g, b: surf.b, a: 1.0 },
+                color: ColorRgba {
+                    r: surf.r,
+                    g: surf.g,
+                    b: surf.b,
+                    a: 1.0,
+                },
             });
             combined_dl.push(DrawCommand::Hairline {
                 x0: 0.0,
@@ -222,7 +255,12 @@ impl DemoHost {
                 rec.patched,
                 u8::from(rec.remounted),
             );
-            let hud_color = ColorRgba { r: text_hi.r, g: text_hi.g, b: text_hi.b, a: 0.9 };
+            let hud_color = ColorRgba {
+                r: text_hi.r,
+                g: text_hi.g,
+                b: text_hi.b,
+                a: 0.9,
+            };
             combined_dl.push(DrawCommand::AlignedTextRun {
                 rect: Rect::new(14.0, fy + 4.0, (w - 28.0).max(120.0), 18.0),
                 text: line1,
@@ -300,7 +338,10 @@ impl ApplicationHandler for DemoHost {
         window.set_ime_allowed(true);
         self.scale = window.scale_factor();
         let phys = window.inner_size();
-        self.size = (phys.width as f32 / self.scale as f32, phys.height as f32 / self.scale as f32);
+        self.size = (
+            phys.width as f32 / self.scale as f32,
+            phys.height as f32 / self.scale as f32,
+        );
         let backend = WgpuBackend::new(Arc::clone(&window)).expect("create wgpu backend");
         self.window = Some(window);
         self.backend = Some(backend);
@@ -316,12 +357,16 @@ impl ApplicationHandler for DemoHost {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m,
             WindowEvent::Ime(ime) => {
                 let changed = match ime {
-                    Ime::Preedit(s, _) => self.app.handle_text_event(TextInputEvent::ImePreedit((!s.is_empty()).then_some(s))),
+                    Ime::Preedit(s, _) => self.app.handle_text_event(TextInputEvent::ImePreedit(
+                        (!s.is_empty()).then_some(s),
+                    )),
                     Ime::Commit(s) => self.app.handle_text_event(TextInputEvent::ImeCommit(s)),
                     Ime::Enabled | Ime::Disabled => false,
                 };
                 if changed {
-                    if let Some(ref w) = self.window { w.request_redraw(); }
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -329,20 +374,32 @@ impl ApplicationHandler for DemoHost {
                 let cmd = mods.super_key() || mods.control_key();
                 let shift = mods.shift_key();
                 let ev = match &event.logical_key {
-                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("a") => Some(TextInputEvent::SelectAll),
-                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") && shift => Some(TextInputEvent::Redo),
-                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") => Some(TextInputEvent::Undo),
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("a") => {
+                        Some(TextInputEvent::SelectAll)
+                    }
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") && shift => {
+                        Some(TextInputEvent::Redo)
+                    }
+                    Key::Character(s) if cmd && s.eq_ignore_ascii_case("z") => {
+                        Some(TextInputEvent::Undo)
+                    }
                     Key::Named(NamedKey::Backspace) => Some(TextInputEvent::Backspace),
                     Key::Named(NamedKey::Delete) => Some(TextInputEvent::DeleteForward),
-                    Key::Named(NamedKey::ArrowLeft) => Some(TextInputEvent::MoveLeft { extend: shift }),
-                    Key::Named(NamedKey::ArrowRight) => Some(TextInputEvent::MoveRight { extend: shift }),
+                    Key::Named(NamedKey::ArrowLeft) => {
+                        Some(TextInputEvent::MoveLeft { extend: shift })
+                    }
+                    Key::Named(NamedKey::ArrowRight) => {
+                        Some(TextInputEvent::MoveRight { extend: shift })
+                    }
                     Key::Named(NamedKey::Space) => Some(TextInputEvent::Insert(" ".into())),
                     Key::Character(s) if !cmd => Some(TextInputEvent::Insert(s.to_string())),
                     _ => None,
                 };
                 if let Some(text_ev) = ev {
                     if self.app.handle_text_event(text_ev) {
-                        if let Some(ref w) = self.window { w.request_redraw(); }
+                        if let Some(ref w) = self.window {
+                            w.request_redraw();
+                        }
                     }
                 }
             }
@@ -350,7 +407,10 @@ impl ApplicationHandler for DemoHost {
                 if let Some(ref mut b) = self.backend {
                     b.on_resize(sz.width, sz.height);
                 }
-                self.size = (sz.width as f32 / self.scale as f32, sz.height as f32 / self.scale as f32);
+                self.size = (
+                    sz.width as f32 / self.scale as f32,
+                    sz.height as f32 / self.scale as f32,
+                );
                 self.needs_remount = true;
                 self.backdrop_valid = false;
                 if let Some(ref w) = self.window {
@@ -358,7 +418,10 @@ impl ApplicationHandler for DemoHost {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x as f32 / self.scale as f32, position.y as f32 / self.scale as f32);
+                self.cursor = (
+                    position.x as f32 / self.scale as f32,
+                    position.y as f32 / self.scale as f32,
+                );
                 if self.state.dragging_slider {
                     self.update_slider_from_x(self.cursor.0);
                     if let Some(ref w) = self.window {
@@ -374,10 +437,18 @@ impl ApplicationHandler for DemoHost {
                     }
                 }
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
                 self.state.dragging_slider = false;
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
                 if let Some(action) = self.app.pointer_click(self.cursor.0, self.cursor.1) {
                     self.handle_action(&action);
                 }

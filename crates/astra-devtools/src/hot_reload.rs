@@ -17,9 +17,9 @@ pub use report::{ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, Rel
 mod surface;
 pub use surface::{ReloadSurface, RenderScope, SurfaceId};
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod surface_tests;
+#[cfg(test)]
+mod tests;
 
 thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
@@ -72,12 +72,18 @@ impl Module {
     fn watch(&mut self, source: &Path, compiled: &str, wake: Arc<dyn Fn() + Send + Sync>) {
         let parse = crate::live_values::source::source_parser(compiled);
         let notify = wake.clone();
-        self.subscription = match LiveFile::watch(source,
-            move |text| Ok::<_, String>(parse(text)), move || notify()) {
+        self.subscription = match LiveFile::watch(
+            source,
+            move |text| Ok::<_, String>(parse(text)),
+            move || notify(),
+        ) {
             Ok(file) => Subscription::Watching(file),
             Err(error) => {
                 wake();
-                Subscription::Failed(Some(ReloadIssue::Unavailable(format!("{}: {error}", source.display()))))
+                Subscription::Failed(Some(ReloadIssue::Unavailable(format!(
+                    "{}: {error}",
+                    source.display()
+                ))))
             }
         };
     }
@@ -171,11 +177,19 @@ impl HotReload {
     }
 
     #[doc(hidden)]
-    pub fn component_named(path: &'static str, compiled: &'static str, name: &'static str) -> Rc<LiveValues> {
+    pub fn component_named(
+        path: &'static str,
+        compiled: &'static str,
+        name: &'static str,
+    ) -> Rc<LiveValues> {
         Self::values(path, compiled, Some(name))
     }
 
-    fn values(path: &'static str, compiled: &'static str, name: Option<&'static str>) -> Rc<LiveValues> {
+    fn values(
+        path: &'static str,
+        compiled: &'static str,
+        name: Option<&'static str>,
+    ) -> Rc<LiveValues> {
         thread_local! {
             static DEFAULTS: Rc<LiveValues> = Rc::default();
         }

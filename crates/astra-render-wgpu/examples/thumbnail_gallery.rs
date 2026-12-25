@@ -5,7 +5,9 @@
 
 mod common;
 
-use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle};
+use astra_render::{
+    ColorRgba, DisplayList, DrawCommand, Rect, RenderBackend, TextAlign, TextWeightStyle,
+};
 use astra_render_wgpu::WgpuBackend;
 use astra_style_layout::{GridTemplate, LayoutRect};
 use astra_text::FontStyle;
@@ -51,7 +53,11 @@ struct LruTextureCache {
 
 impl LruTextureCache {
     fn new() -> Self {
-        Self { tick: 0, last_used: HashMap::new(), order: VecDeque::new() }
+        Self {
+            tick: 0,
+            last_used: HashMap::new(),
+            order: VecDeque::new(),
+        }
     }
 
     fn ensure_uploaded(&mut self, backend: &mut WgpuBackend, id: u64) {
@@ -63,7 +69,9 @@ impl LruTextureCache {
         let rgba = generate_thumbnail(id, TEX_W, TEX_H);
         let mut recycled = None;
         while self.last_used.len() >= MAX_GPU_TEXTURES {
-            let Some(oldest_id) = self.order.pop_front() else { break };
+            let Some(oldest_id) = self.order.pop_front() else {
+                break;
+            };
             if self.last_used.remove(&oldest_id).is_some() {
                 if recycled.is_none() {
                     recycled = Some(oldest_id);
@@ -97,14 +105,22 @@ fn generate_thumbnail(id: u64, w: u32, h: u32) -> Vec<u8> {
         for x in 0..w {
             let vx = x as f32 / w as f32;
             let t = (vx * 0.6 + vy * 0.4).clamp(0.0, 1.0);
-            let wave = if ((x + y) / stripe_freq).is_multiple_of(2) { 1.08 } else { 0.94 };
+            let wave = if ((x + y) / stripe_freq).is_multiple_of(2) {
+                1.08
+            } else {
+                0.94
+            };
             let circle_dx = vx - (0.3 + (id % 5) as f32 * 0.1);
             let circle_dy = vy - (0.35 + (id % 3) as f32 * 0.15);
-            let glow = (1.0 - (circle_dx * circle_dx + circle_dy * circle_dy).sqrt() * 2.4).max(0.0);
+            let glow =
+                (1.0 - (circle_dx * circle_dx + circle_dy * circle_dy).sqrt() * 2.4).max(0.0);
             let idx = ((y * w + x) * 4) as usize;
-            buf[idx] = ((r1 * (1.0 - t) + r2 * t) * wave * 255.0 + glow * 70.0).clamp(0.0, 255.0) as u8;
-            buf[idx + 1] = ((g1 * (1.0 - t) + g2 * t) * wave * 255.0 + glow * 70.0).clamp(0.0, 255.0) as u8;
-            buf[idx + 2] = ((b1 * (1.0 - t) + b2 * t) * wave * 255.0 + glow * 90.0).clamp(0.0, 255.0) as u8;
+            buf[idx] =
+                ((r1 * (1.0 - t) + r2 * t) * wave * 255.0 + glow * 70.0).clamp(0.0, 255.0) as u8;
+            buf[idx + 1] =
+                ((g1 * (1.0 - t) + g2 * t) * wave * 255.0 + glow * 70.0).clamp(0.0, 255.0) as u8;
+            buf[idx + 2] =
+                ((b1 * (1.0 - t) + b2 * t) * wave * 255.0 + glow * 90.0).clamp(0.0, 255.0) as u8;
             buf[idx + 3] = 255;
         }
     }
@@ -147,8 +163,8 @@ struct GalleryApp {
 
 impl GalleryApp {
     fn new() -> Self {
-        let log_path = std::env::var("ASTRA_PERF_LOG")
-            .unwrap_or_else(|_| "thumbnail_gallery_perf.log".into());
+        let log_path =
+            std::env::var("ASTRA_PERF_LOG").unwrap_or_else(|_| "thumbnail_gallery_perf.log".into());
         let log_file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -197,20 +213,66 @@ impl GalleryApp {
         let (w, h) = self.size;
         let max_s = self.max_scroll();
         self.scroll = self.scroll.clamp(0.0, max_s);
-        let Some(ref mut backend) = self.backend else { return };
+        let Some(ref mut backend) = self.backend else {
+            return;
+        };
 
-        let bg = ColorRgba { r: 0.075, g: 0.082, b: 0.102, a: 1.0 };
-        let card_bg = ColorRgba { r: 0.125, g: 0.135, b: 0.165, a: 1.0 };
-        let header_bg = ColorRgba { r: 0.10, g: 0.11, b: 0.135, a: 1.0 };
-        let border = ColorRgba { r: 0.22, g: 0.24, b: 0.30, a: 1.0 };
-        let text_hi = ColorRgba { r: 0.94, g: 0.95, b: 0.98, a: 1.0 };
-        let text_lo = ColorRgba { r: 0.64, g: 0.68, b: 0.76, a: 1.0 };
-        let accent = ColorRgba { r: 0.23, g: 0.51, b: 0.96, a: 1.0 };
+        let bg = ColorRgba {
+            r: 0.075,
+            g: 0.082,
+            b: 0.102,
+            a: 1.0,
+        };
+        let card_bg = ColorRgba {
+            r: 0.125,
+            g: 0.135,
+            b: 0.165,
+            a: 1.0,
+        };
+        let header_bg = ColorRgba {
+            r: 0.10,
+            g: 0.11,
+            b: 0.135,
+            a: 1.0,
+        };
+        let border = ColorRgba {
+            r: 0.22,
+            g: 0.24,
+            b: 0.30,
+            a: 1.0,
+        };
+        let text_hi = ColorRgba {
+            r: 0.94,
+            g: 0.95,
+            b: 0.98,
+            a: 1.0,
+        };
+        let text_lo = ColorRgba {
+            r: 0.64,
+            g: 0.68,
+            b: 0.76,
+            a: 1.0,
+        };
+        let accent = ColorRgba {
+            r: 0.23,
+            g: 0.51,
+            b: 0.96,
+            a: 1.0,
+        };
 
         let content_clip = Rect::new(0.0, HEADER_H, w, (h - HEADER_H).max(1.0));
         let mut dl = DisplayList::new();
-        dl.push(DrawCommand::FillRect { rect: Rect::new(0.0, 0.0, w, HEADER_H), color: header_bg });
-        dl.push(DrawCommand::Hairline { x0: 0.0, y0: HEADER_H - 0.5, x1: w, y1: HEADER_H - 0.5, color: border });
+        dl.push(DrawCommand::FillRect {
+            rect: Rect::new(0.0, 0.0, w, HEADER_H),
+            color: header_bg,
+        });
+        dl.push(DrawCommand::Hairline {
+            x0: 0.0,
+            y0: HEADER_H - 0.5,
+            x1: w,
+            y1: HEADER_H - 0.5,
+            color: border,
+        });
 
         let mut visible_count = 0usize;
         let first_visible;
@@ -228,25 +290,54 @@ impl GalleryApp {
                 let start_idx = (start_row * cols).min(TOTAL_ITEMS);
                 let end_idx = ((end_row + 1) * cols).min(TOTAL_ITEMS);
                 first_visible = start_idx;
-                let container = LayoutRect { x: PAD, y: HEADER_H + PAD - self.scroll, width: vp_w, height: vp_h };
+                let container = LayoutRect {
+                    x: PAD,
+                    y: HEADER_H + PAD - self.scroll,
+                    width: vp_w,
+                    height: vp_h,
+                };
                 for idx in start_idx..end_idx {
                     let cell = grid.cell_rect(container, idx);
                     let card = Rect::new(cell.x, cell.y, cell.width, cell.height);
-                    let thumb = Rect::new(card.x, card.y, card.width, (card.height - CARD_CAPTION_H).max(40.0));
+                    let thumb = Rect::new(
+                        card.x,
+                        card.y,
+                        card.width,
+                        (card.height - CARD_CAPTION_H).max(40.0),
+                    );
                     if card.y + card.height < HEADER_H || card.y > h {
                         continue;
                     }
                     self.cache.ensure_uploaded(backend, idx as u64);
-                    dl.push(DrawCommand::RoundedRect { rect: card, radius: 10.0, color: card_bg });
-                    dl.push(DrawCommand::RoundedBorder { rect: card, radius: 10.0, width: 1.0, color: border });
+                    dl.push(DrawCommand::RoundedRect {
+                        rect: card,
+                        radius: 10.0,
+                        color: card_bg,
+                    });
+                    dl.push(DrawCommand::RoundedBorder {
+                        rect: card,
+                        radius: 10.0,
+                        width: 1.0,
+                        color: border,
+                    });
                     dl.push(DrawCommand::RoundedImage {
                         rect: thumb,
                         radius: 10.0,
                         texture_id: idx as u64,
-                        tint: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                        tint: ColorRgba {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 1.0,
+                            a: 1.0,
+                        },
                     });
                     dl.push(DrawCommand::AlignedTextRun {
-                        rect: Rect::new(card.x + 10.0, thumb.y + thumb.height, card.width - 20.0, CARD_CAPTION_H),
+                        rect: Rect::new(
+                            card.x + 10.0,
+                            thumb.y + thumb.height,
+                            card.width - 20.0,
+                            CARD_CAPTION_H,
+                        ),
                         text: format!("Item #{idx:04}  ({TEX_W}×{TEX_H})"),
                         font_size: 11.5,
                         style: TextWeightStyle::SansMedium,
@@ -261,7 +352,8 @@ impl GalleryApp {
                 let card_h = (vp_h - 40.0).clamp(180.0, 260.0);
                 let stride_x = card_w + GAP;
                 let start_idx = ((self.scroll / stride_x).floor() as usize).saturating_sub(1);
-                let end_idx = (((self.scroll + vp_w) / stride_x).ceil() as usize + 2).min(TOTAL_ITEMS);
+                let end_idx =
+                    (((self.scroll + vp_w) / stride_x).ceil() as usize + 2).min(TOTAL_ITEMS);
                 first_visible = start_idx;
                 let y = HEADER_H + (h - HEADER_H - card_h) * 0.5;
                 for idx in start_idx..end_idx {
@@ -270,18 +362,42 @@ impl GalleryApp {
                         continue;
                     }
                     let card = Rect::new(x, y, card_w, card_h);
-                    let thumb = Rect::new(card.x, card.y, card.width, (card.height - CARD_CAPTION_H).max(40.0));
+                    let thumb = Rect::new(
+                        card.x,
+                        card.y,
+                        card.width,
+                        (card.height - CARD_CAPTION_H).max(40.0),
+                    );
                     self.cache.ensure_uploaded(backend, idx as u64);
-                    dl.push(DrawCommand::RoundedRect { rect: card, radius: 10.0, color: card_bg });
-                    dl.push(DrawCommand::RoundedBorder { rect: card, radius: 10.0, width: 1.0, color: border });
+                    dl.push(DrawCommand::RoundedRect {
+                        rect: card,
+                        radius: 10.0,
+                        color: card_bg,
+                    });
+                    dl.push(DrawCommand::RoundedBorder {
+                        rect: card,
+                        radius: 10.0,
+                        width: 1.0,
+                        color: border,
+                    });
                     dl.push(DrawCommand::RoundedImage {
                         rect: thumb,
                         radius: 10.0,
                         texture_id: idx as u64,
-                        tint: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                        tint: ColorRgba {
+                            r: 1.0,
+                            g: 1.0,
+                            b: 1.0,
+                            a: 1.0,
+                        },
                     });
                     dl.push(DrawCommand::AlignedTextRun {
-                        rect: Rect::new(card.x + 10.0, thumb.y + thumb.height, card.width - 20.0, CARD_CAPTION_H),
+                        rect: Rect::new(
+                            card.x + 10.0,
+                            thumb.y + thumb.height,
+                            card.width - 20.0,
+                            CARD_CAPTION_H,
+                        ),
                         text: format!("Item #{idx:04}  ({TEX_W}×{TEX_H})"),
                         font_size: 11.5,
                         style: TextWeightStyle::SansMedium,
@@ -325,7 +441,11 @@ impl GalleryApp {
             LayoutMode::Row => "Switch to Grid",
         };
         self.toggle_rect = Rect::new(w - PAD - 128.0, 11.0, 128.0, 30.0);
-        dl.push(DrawCommand::RoundedRect { rect: self.toggle_rect, radius: 7.0, color: accent });
+        dl.push(DrawCommand::RoundedRect {
+            rect: self.toggle_rect,
+            radius: 7.0,
+            color: accent,
+        });
         dl.push(DrawCommand::AlignedTextRun {
             rect: self.toggle_rect,
             text: toggle_lbl.into(),
@@ -345,7 +465,10 @@ impl GalleryApp {
 
         if t0.duration_since(self.last_log) >= Duration::from_millis(500) {
             self.last_log = t0;
-            let mode_s = match self.mode { LayoutMode::Grid => "grid", LayoutMode::Row => "row" };
+            let mode_s = match self.mode {
+                LayoutMode::Grid => "grid",
+                LayoutMode::Row => "row",
+            };
             let line = format!(
                 "mode={mode_s} first={first_visible} vis={visible_count} lru={} vram_mb={vram_mb:.1} rss_mb={rss_mb:.1} cpu_pct={cpu_pct:.1} work_ms={:.2} frame_ms={:.2} fps_avg={fps_avg:.1} fps_med={fps_med:.1} fps_min={fps_min:.1} fps_max={fps_max:.1} full={} dmg_hits={} dmg_pct={dmg_pct:.1}\n",
                 self.cache.len(),
@@ -383,7 +506,10 @@ impl ApplicationHandler for GalleryApp {
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         self.scale = window.scale_factor();
         let phys = window.inner_size();
-        self.size = (phys.width as f32 / self.scale as f32, phys.height as f32 / self.scale as f32);
+        self.size = (
+            phys.width as f32 / self.scale as f32,
+            phys.height as f32 / self.scale as f32,
+        );
         let backend = WgpuBackend::new(Arc::clone(&window)).expect("create wgpu backend");
         self.window = Some(window);
         self.backend = Some(backend);
@@ -400,8 +526,13 @@ impl ApplicationHandler for GalleryApp {
                 if let Some(ref mut b) = self.backend {
                     b.on_resize(sz.width, sz.height);
                 }
-                self.size = (sz.width as f32 / self.scale as f32, sz.height as f32 / self.scale as f32);
-                if let Some(ref w) = self.window { w.request_redraw(); }
+                self.size = (
+                    sz.width as f32 / self.scale as f32,
+                    sz.height as f32 / self.scale as f32,
+                );
+                if let Some(ref w) = self.window {
+                    w.request_redraw();
+                }
             }
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 if phase == TouchPhase::Started {
@@ -409,7 +540,10 @@ impl ApplicationHandler for GalleryApp {
                 }
                 let (dx, dy) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (-x * 48.0, -y * 48.0),
-                    MouseScrollDelta::PixelDelta(p) => (-(p.x as f32) / self.scale as f32, -(p.y as f32) / self.scale as f32),
+                    MouseScrollDelta::PixelDelta(p) => (
+                        -(p.x as f32) / self.scale as f32,
+                        -(p.y as f32) / self.scale as f32,
+                    ),
                 };
                 self.scroll += match self.mode {
                     LayoutMode::Grid => dy,
@@ -437,7 +571,9 @@ impl ApplicationHandler for GalleryApp {
                     self.scroll_axis = None;
                 }
                 self.scroll = self.scroll.clamp(0.0, self.max_scroll());
-                if let Some(ref w) = self.window { w.request_redraw(); }
+                if let Some(ref w) = self.window {
+                    w.request_redraw();
+                }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
@@ -446,17 +582,28 @@ impl ApplicationHandler for GalleryApp {
                     Key::Named(NamedKey::End) => self.scroll = self.max_scroll(),
                     _ => return,
                 }
-                if let Some(ref w) = self.window { w.request_redraw(); }
+                if let Some(ref w) = self.window {
+                    w.request_redraw();
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x as f32 / self.scale as f32, position.y as f32 / self.scale as f32);
+                self.cursor = (
+                    position.x as f32 / self.scale as f32,
+                    position.y as f32 / self.scale as f32,
+                );
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
                 let (x, y) = self.cursor;
                 let r = self.toggle_rect;
                 if x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height {
                     self.toggle_mode();
-                    if let Some(ref w) = self.window { w.request_redraw(); }
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
                 }
             }
             WindowEvent::RedrawRequested => self.render(),

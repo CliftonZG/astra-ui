@@ -29,7 +29,12 @@ impl Rect {
         let min_y = self.y.min(other.y);
         let max_x = (self.x + self.width).max(other.x + other.width);
         let max_y = (self.y + self.height).max(other.y + other.height);
-        Self::new(min_x, min_y, (max_x - min_x).max(0.0), (max_y - min_y).max(0.0))
+        Self::new(
+            min_x,
+            min_y,
+            (max_x - min_x).max(0.0),
+            (max_y - min_y).max(0.0),
+        )
     }
 
     /// Returns `true` if `self` has zero or negative area.
@@ -143,8 +148,15 @@ pub enum TextAlign {
 /// Backend-agnostic 2D draw command recorded into a retained [`DisplayList`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum DrawCommand {
-    FillRect { rect: Rect, color: ColorRgba },
-    RoundedRect { rect: Rect, radius: f32, color: ColorRgba },
+    FillRect {
+        rect: Rect,
+        color: ColorRgba,
+    },
+    RoundedRect {
+        rect: Rect,
+        radius: f32,
+        color: ColorRgba,
+    },
     /// Smooth rounded linear gradient from `start_color` to `end_color` along `angle_deg` (`0°` = left→right, `90°` = top→bottom).
     LinearGradient {
         rect: Rect,
@@ -153,7 +165,12 @@ pub enum DrawCommand {
         start_color: ColorRgba,
         end_color: ColorRgba,
     },
-    RoundedBorder { rect: Rect, radius: f32, width: f32, color: ColorRgba },
+    RoundedBorder {
+        rect: Rect,
+        radius: f32,
+        width: f32,
+        color: ColorRgba,
+    },
     /// Tiered translucent/frosted/Liquid Glass backdrop surface honoring global & per-surface policy.
     BackdropSurface {
         rect: Rect,
@@ -161,7 +178,12 @@ pub enum DrawCommand {
         material: crate::effects::BackdropMaterial,
         policy: crate::effects::EffectPolicy,
     },
-    Shadow { rect: Rect, radius: f32, blur: f32, color: ColorRgba },
+    Shadow {
+        rect: Rect,
+        radius: f32,
+        blur: f32,
+        color: ColorRgba,
+    },
     /// Radial ink ripple clipped to a rounded rectangle for touch/press feedback.
     Ripple {
         rect: Rect,
@@ -170,10 +192,25 @@ pub enum DrawCommand {
         ripple_radius: f32,
         color: ColorRgba,
     },
-    StrokeRect { rect: Rect, width: f32, color: ColorRgba },
+    StrokeRect {
+        rect: Rect,
+        width: f32,
+        color: ColorRgba,
+    },
     /// Crisp 1-physical-pixel axis-aligned divider or separator on any DPI.
-    Hairline { x0: f32, y0: f32, x1: f32, y1: f32, color: ColorRgba },
-    TextRun { origin: (f32, f32), text: String, font_size: f32, color: ColorRgba },
+    Hairline {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color: ColorRgba,
+    },
+    TextRun {
+        origin: (f32, f32),
+        text: String,
+        font_size: f32,
+        color: ColorRgba,
+    },
     /// Text run rendered with an explicit [`TextWeightStyle`] weight/family variant.
     StyledTextRun {
         origin: (f32, f32),
@@ -193,13 +230,30 @@ pub enum DrawCommand {
         color: ColorRgba,
     },
     /// Named vector/symbolic icon tinted and fitted inside `rect`.
-    Icon { rect: Rect, name: String, color: ColorRgba },
-    ImageBlit { rect: Rect, texture_id: u64 },
+    Icon {
+        rect: Rect,
+        name: String,
+        color: ColorRgba,
+    },
+    ImageBlit {
+        rect: Rect,
+        texture_id: u64,
+    },
     /// Texture blit clipped to a rounded rectangle and multiplied by `tint`.
-    RoundedImage { rect: Rect, radius: f32, texture_id: u64, tint: ColorRgba },
-    PushClip { rect: Rect },
+    RoundedImage {
+        rect: Rect,
+        radius: f32,
+        texture_id: u64,
+        tint: ColorRgba,
+    },
+    PushClip {
+        rect: Rect,
+    },
     PopClip,
-    PushLayer { layer_id: u64, opacity: f32 },
+    PushLayer {
+        layer_id: u64,
+        opacity: f32,
+    },
     PopLayer,
 }
 

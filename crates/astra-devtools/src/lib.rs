@@ -17,11 +17,11 @@ use std::collections::BTreeMap;
 pub mod automation;
 pub mod inspector;
 pub mod server;
-pub use server::DevtoolsServer;
 pub use automation::{
     dispatch_automation_json, AutomationCommand, AutomationHandler, AutomationNode,
     AutomationResponse,
 };
+pub use server::DevtoolsServer;
 #[cfg(feature = "hot-reload")]
 mod live_file;
 #[cfg(feature = "hot-reload")]
@@ -31,8 +31,8 @@ mod hot_reload;
 #[cfg(feature = "hot-reload")]
 pub use hot_reload::{
     CodePatchPort, HotReload, HybridReloadCoordinator, HybridReloadResult, JumpSlot, JumpTable,
-    PatchOutcome, ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadUpdate,
-    ReloadSurface, RenderScope, SurfaceId,
+    PatchOutcome, ReloadIssue, ReloadLocation, ReloadRejection, ReloadReport, ReloadSurface,
+    ReloadUpdate, RenderScope, SurfaceId,
 };
 mod live_values;
 #[cfg(feature = "hot-reload")]

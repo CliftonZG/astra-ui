@@ -55,9 +55,11 @@ enum Item {
 /// FNV-1a hash of a display list's debug form; stable across runs for identical frames.
 #[must_use]
 pub fn snapshot_hash(list: &DisplayList) -> u64 {
-    format!("{list:?}").bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    format!("{list:?}")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 /// Outcome of [`Recording::play`].
@@ -102,7 +104,10 @@ fn parse_mods(s: &str) -> KeyMods {
 impl Recording {
     #[must_use]
     pub fn new(width: f32, height: f32) -> Self {
-        Self { size: (width, height), items: Vec::new() }
+        Self {
+            size: (width, height),
+            items: Vec::new(),
+        }
     }
 
     pub fn step(&mut self, step: Step) -> &mut Self {
@@ -121,8 +126,16 @@ impl Recording {
             UiEvent::PointerMove { x, y } => Some(Step::Move(*x, *y)),
             UiEvent::PointerDown { x, y } => Some(Step::Down(*x, *y)),
             UiEvent::PointerUp => Some(Step::Up),
-            UiEvent::Scroll { x, y, dx, dy, .. } => Some(Step::Scroll { x: *x, y: *y, dx: *dx, dy: *dy }),
-            UiEvent::KeyDown { key, mods } => Some(Step::Key { key: key.clone(), mods: *mods }),
+            UiEvent::Scroll { x, y, dx, dy, .. } => Some(Step::Scroll {
+                x: *x,
+                y: *y,
+                dx: *dx,
+                dy: *dy,
+            }),
+            UiEvent::KeyDown { key, mods } => Some(Step::Key {
+                key: key.clone(),
+                mods: *mods,
+            }),
             UiEvent::Text(TextInputEvent::Insert(s)) => Some(Step::Text(s.clone())),
             _ => None,
         };
@@ -143,7 +156,9 @@ impl Recording {
                 Item::Step(Step::Up) => "up".to_string(),
                 Item::Step(Step::Click(x, y)) => format!("click {x} {y}"),
                 Item::Step(Step::Scroll { x, y, dx, dy }) => format!("scroll {x} {y} {dx} {dy}"),
-                Item::Step(Step::Key { key, mods }) => format!("key {key} {}", mods_to_text(*mods)).trim_end().to_string(),
+                Item::Step(Step::Key { key, mods }) => format!("key {key} {}", mods_to_text(*mods))
+                    .trim_end()
+                    .to_string(),
                 Item::Step(Step::Text(t)) => format!("text {t}"),
                 Item::Expect(Expect::Label(l)) => format!("expect label {l}"),
                 Item::Expect(Expect::NoLabel(l)) => format!("expect no-label {l}"),
@@ -161,7 +176,9 @@ impl Recording {
     pub fn parse(src: &str) -> Result<Self, String> {
         let mut rec = Self::new(320.0, 240.0);
         let num = |s: Option<&str>, n: usize| -> Result<f32, String> {
-            s.ok_or_else(|| format!("missing number #{n}"))?.parse::<f32>().map_err(|e| e.to_string())
+            s.ok_or_else(|| format!("missing number #{n}"))?
+                .parse::<f32>()
+                .map_err(|e| e.to_string())
         };
         for (no, raw) in src.lines().enumerate() {
             let line = raw.trim();
@@ -172,9 +189,17 @@ impl Recording {
             let mut args = rest.split_whitespace();
             let err = |e: String| format!("line {}: {e}", no + 1);
             match cmd {
-                "size" => rec.size = (num(args.next(), 1).map_err(err)?, num(args.next(), 2).map_err(err)?),
+                "size" => {
+                    rec.size = (
+                        num(args.next(), 1).map_err(err)?,
+                        num(args.next(), 2).map_err(err)?,
+                    )
+                }
                 "move" | "down" | "click" => {
-                    let (x, y) = (num(args.next(), 1).map_err(err)?, num(args.next(), 2).map_err(err)?);
+                    let (x, y) = (
+                        num(args.next(), 1).map_err(err)?,
+                        num(args.next(), 2).map_err(err)?,
+                    );
                     rec.step(match cmd {
                         "move" => Step::Move(x, y),
                         "down" => Step::Down(x, y),
@@ -185,13 +210,25 @@ impl Recording {
                     rec.step(Step::Up);
                 }
                 "scroll" => {
-                    let v: Result<Vec<f32>, String> = (1..=4).map(|i| num(args.next(), i)).collect();
+                    let v: Result<Vec<f32>, String> =
+                        (1..=4).map(|i| num(args.next(), i)).collect();
                     let v = v.map_err(err)?;
-                    rec.step(Step::Scroll { x: v[0], y: v[1], dx: v[2], dy: v[3] });
+                    rec.step(Step::Scroll {
+                        x: v[0],
+                        y: v[1],
+                        dx: v[2],
+                        dy: v[3],
+                    });
                 }
                 "key" => {
-                    let key = args.next().ok_or_else(|| err("missing key".into()))?.to_string();
-                    rec.step(Step::Key { key, mods: parse_mods(args.next().unwrap_or("")) });
+                    let key = args
+                        .next()
+                        .ok_or_else(|| err("missing key".into()))?
+                        .to_string();
+                    rec.step(Step::Key {
+                        key,
+                        mods: parse_mods(args.next().unwrap_or("")),
+                    });
                 }
                 "text" => {
                     rec.step(Step::Text(rest.to_string()));
@@ -203,10 +240,12 @@ impl Recording {
                         "no-label" => Expect::NoLabel(value.to_string()),
                         "action" => Expect::Action(value.to_string()),
                         "snapshot" => Expect::Snapshot(
-                            u64::from_str_radix(value.trim(), 16).map_err(|e| err(e.to_string()))?,
+                            u64::from_str_radix(value.trim(), 16)
+                                .map_err(|e| err(e.to_string()))?,
                         ),
                         "pixels" => Expect::Pixels(
-                            u64::from_str_radix(value.trim(), 16).map_err(|e| err(e.to_string()))?,
+                            u64::from_str_radix(value.trim(), 16)
+                                .map_err(|e| err(e.to_string()))?,
                         ),
                         other => return Err(err(format!("unknown expectation `{other}`"))),
                     });
@@ -231,7 +270,10 @@ impl Recording {
         mut build: impl FnMut() -> V,
         mut pixels: impl FnMut(&DisplayList) -> Option<u64>,
     ) -> PlayReport {
-        let mut scene = TestScene::new(Constraints { max_width: self.size.0, max_height: self.size.1 });
+        let mut scene = TestScene::new(Constraints {
+            max_width: self.size.0,
+            max_height: self.size.1,
+        });
         let mut report = PlayReport::default();
         let mut pending_actions: Vec<String> = Vec::new();
         scene.render(build());
@@ -246,20 +288,30 @@ impl Recording {
                     report.expectations_checked += 1;
                     let snap = scene.render(build());
                     let failure = match expect {
-                        Expect::Label(l) if snap.get_by_label(l).is_none() => Some(format!("expected label `{l}` to exist")),
-                        Expect::NoLabel(l) if snap.get_by_label(l).is_some() => Some(format!("expected label `{l}` to be absent")),
+                        Expect::Label(l) if snap.get_by_label(l).is_none() => {
+                            Some(format!("expected label `{l}` to exist"))
+                        }
+                        Expect::NoLabel(l) if snap.get_by_label(l).is_some() => {
+                            Some(format!("expected label `{l}` to be absent"))
+                        }
                         Expect::Action(a) => {
                             let hit = pending_actions.contains(a);
                             let seen = std::mem::take(&mut pending_actions);
                             (!hit).then(|| format!("expected action `{a}`, saw {seen:?}"))
                         }
-                        Expect::Snapshot(h) if snapshot_hash(&snap.display_list) != *h => Some(format!(
-                            "snapshot mismatch: expected {h:016x}, got {:016x}",
-                            snapshot_hash(&snap.display_list)
-                        )),
+                        Expect::Snapshot(h) if snapshot_hash(&snap.display_list) != *h => {
+                            Some(format!(
+                                "snapshot mismatch: expected {h:016x}, got {:016x}",
+                                snapshot_hash(&snap.display_list)
+                            ))
+                        }
                         Expect::Pixels(h) => match pixels(&snap.display_list) {
-                            None => Some("pixels expectation needs a renderer (use play_with)".to_string()),
-                            Some(got) if got != *h => Some(format!("pixel mismatch: expected {h:016x}, got {got:016x}")),
+                            None => Some(
+                                "pixels expectation needs a renderer (use play_with)".to_string(),
+                            ),
+                            Some(got) if got != *h => {
+                                Some(format!("pixel mismatch: expected {h:016x}, got {got:016x}"))
+                            }
                             Some(_) => None,
                         },
                         _ => None,
@@ -289,9 +341,24 @@ fn apply(scene: &mut TestScene, step: &Step) -> Option<String> {
             send(scene, UiEvent::PointerUp);
         }
         Step::Scroll { x, y, dx, dy } => {
-            send(scene, UiEvent::Scroll { x: *x, y: *y, dx: *dx, dy: *dy, phase: ScrollPhase::Moved });
+            send(
+                scene,
+                UiEvent::Scroll {
+                    x: *x,
+                    y: *y,
+                    dx: *dx,
+                    dy: *dy,
+                    phase: ScrollPhase::Moved,
+                },
+            );
         }
-        Step::Key { key, mods } => send(scene, UiEvent::KeyDown { key: key.clone(), mods: *mods }),
+        Step::Key { key, mods } => send(
+            scene,
+            UiEvent::KeyDown {
+                key: key.clone(),
+                mods: *mods,
+            },
+        ),
         Step::Text(t) => send(scene, UiEvent::Text(TextInputEvent::Insert(t.clone()))),
     }
     action
@@ -308,7 +375,10 @@ mod tests {
 
     #[test]
     fn recording_roundtrips_text_and_replays_with_expectations() {
-        let mut probe = TestScene::new(Constraints { max_width: 320.0, max_height: 80.0 });
+        let mut probe = TestScene::new(Constraints {
+            max_width: 320.0,
+            max_height: 80.0,
+        });
         let snap = probe.render(app());
         let rect = snap.hit_targets[0].rect;
         let (cx, cy) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
@@ -320,7 +390,13 @@ mod tests {
             .record(&UiEvent::PointerDown { x: cx, y: cy })
             .record(&UiEvent::PointerUp)
             .expect(Expect::Action("save".into()))
-            .step(Step::Key { key: "Tab".into(), mods: KeyMods { shift: true, ..KeyMods::default() } })
+            .step(Step::Key {
+                key: "Tab".into(),
+                mods: KeyMods {
+                    shift: true,
+                    ..KeyMods::default()
+                },
+            })
             .expect(Expect::NoLabel("Missing".into()));
 
         let parsed = Recording::parse(&rec.to_text()).expect("parse");
@@ -330,7 +406,8 @@ mod tests {
         assert_eq!((report.steps_run, report.expectations_checked), (3, 4));
 
         let mut bad = Recording::new(320.0, 80.0);
-        bad.expect(Expect::Label("Nope".into())).expect(Expect::Action("save".into()));
+        bad.expect(Expect::Label("Nope".into()))
+            .expect(Expect::Action("save".into()));
         assert_eq!(bad.play(app).failures.len(), 2);
         assert!(Recording::parse("bogus 1").is_err());
     }

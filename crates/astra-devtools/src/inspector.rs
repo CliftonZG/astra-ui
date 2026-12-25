@@ -334,16 +334,24 @@ mod tests {
                 .with_dirty(true),
         );
         snap.insert_node(
-            InspectedNode::new(3, "front_glass", InspectorRect::new(50.0, 50.0, 120.0, 120.0))
-                .with_parent(1)
-                .with_layer(1)
-                .with_material("glass"),
+            InspectedNode::new(
+                3,
+                "front_glass",
+                InspectorRect::new(50.0, 50.0, 120.0, 120.0),
+            )
+            .with_parent(1)
+            .with_layer(1)
+            .with_material("glass"),
         );
         snap.insert_node(
-            InspectedNode::new(4, "culled_node", InspectorRect::new(50.0, 50.0, 100.0, 100.0))
-                .with_parent(1)
-                .with_layer(5)
-                .with_culled(true),
+            InspectedNode::new(
+                4,
+                "culled_node",
+                InspectorRect::new(50.0, 50.0, 100.0, 100.0),
+            )
+            .with_parent(1)
+            .with_layer(5)
+            .with_culled(true),
         );
         snap
     }

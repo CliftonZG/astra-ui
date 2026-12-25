@@ -27,37 +27,45 @@ pub mod scroll;
 pub mod text;
 pub mod widgets;
 
-pub use core::{callbacks, keymap, modifier_types, modifiers, pseudoclass, semantics, shared_string, shortcuts, view};
-pub use semantics::SemanticsRoleTag;
-pub use pseudoclass::{resolve_style_token, PseudoClass, StyleRule};
-pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
-pub use shared_string::SharedString;
-pub use core::identity;
-pub use layout::{chrome, extent_cache, layout_widgets, lazy_controller, list_detail, navigation, split_pane, virtual_list};
-pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
-pub use layout::list_detail::{ListDetail, ListDetailLayout};
-pub use overlay::{overlay_layout, overlays};
-pub use scroll::{scroll_2d, scrollbar_style};
-pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_text};
-pub use rope_buffer::RopeBuffer;
-pub use widgets::{canvas, controls, data_viz, form_controls, ide_controls, pro_controls, rich_controls, table, tree_table, value_controls};
-pub use pro_controls::{Avatar, Knob, Rating, Spinbox, XYPad};
-pub use tree_table::{FlatTreeRow, TreeTableRow, VirtualTreeTableModel};
 pub use canvas::Canvas;
-pub use layout::pane_grid;
-pub use layout::dock;
-pub use dock::{
-    dock as dock_view, dock_titled, BoundaryAxis, DockBoundary, DockLayout, DockPanel,
-    DockPaneRect, DockSpec, DockView,
+pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
+pub use core::identity;
+pub use core::{
+    callbacks, keymap, modifier_types, modifiers, pseudoclass, semantics, shared_string, shortcuts,
+    view,
 };
+pub use dock::{
+    dock as dock_view, dock_titled, BoundaryAxis, DockBoundary, DockLayout, DockPaneRect,
+    DockPanel, DockSpec, DockView,
+};
+pub use keymap::{Action, ActionDispatcher, KeyMatch, Keymap};
+pub use layout::dock;
+pub use layout::list_detail::{ListDetail, ListDetailLayout};
+pub use layout::pane_grid;
+pub use layout::{
+    chrome, extent_cache, layout_widgets, lazy_controller, list_detail, navigation, split_pane,
+    virtual_list,
+};
+pub use overlay::{overlay_layout, overlays};
 pub use pane_grid::{PaneGrid, PaneId, PaneRect, SplitAxis};
-pub use widgets::{placeholders, wrappers};
 pub use placeholders::{Skeleton, SkeletonAnimation};
-pub use wrappers::WrapperView;
+pub use pro_controls::{Avatar, Knob, Rating, Spinbox, XYPad};
+pub use pseudoclass::{resolve_style_token, PseudoClass, StyleRule};
+pub use rope_buffer::RopeBuffer;
+pub use scroll::{scroll_2d, scrollbar_style};
+pub use semantics::SemanticsRoleTag;
+pub use shared_string::SharedString;
 pub use table::{TableModel, VirtualTableColumn};
+pub use text::{caret_blink, code_metrics, editable_text, rope_buffer, unicode_text};
+pub use tree_table::{FlatTreeRow, TreeTableRow, VirtualTreeTableModel};
 pub use value_controls::{ColorPicker, DragValue, RangeSlider};
+pub use widgets::{
+    canvas, controls, data_viz, form_controls, ide_controls, pro_controls, rich_controls, table,
+    tree_table, value_controls,
+};
+pub use widgets::{placeholders, wrappers};
+pub use wrappers::WrapperView;
 
-pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{
     clear_click_handlers, clear_window_click_handlers, current_field_value, invoke_click_handler,
     invoke_slider_handler, invoke_text_handler, is_slider_action, is_text_action,
@@ -65,10 +73,14 @@ pub use callbacks::{
     request_scroll_offset, request_set_field_value, set_active_callback_window,
     take_pending_field_writes, take_pending_scrolls,
 };
+pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use code_metrics::CodeEditorMetrics;
 pub use controls::{Button, HStack, Text, TextField, VStack, ZStack};
-pub use data_viz::{BarChartModel, BarDatum, DataPoint, PieArc, PieChartModel, PieSlice, SparklineModel};
+pub use data_viz::{
+    BarChartModel, BarDatum, DataPoint, PieArc, PieChartModel, PieSlice, SparklineModel,
+};
 pub use editable_text::EditableTextState;
+pub use extent_cache::ExtentCache;
 pub use form_controls::{
     Badge, Checkbox, Chip, ChipKind, CircularProgress, DropdownSelect, ProgressBar, RadioGroup,
     SegmentedControl, Slider, Switch,
@@ -78,14 +90,9 @@ pub use layout_widgets::{
     Accordion, AccordionSection, LazyGridState, LazyListState, NavigationDrawer, NavigationRail,
     Scaffold, TabItem, TabRow,
 };
-pub use split_pane::{
-    hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView,
-    SplitSpec,
-};
+pub use lazy_controller::{LazyListController, LazyViewportPlan, ScrollAnchor};
+pub use modifier_types::{CrossAlign, FlowDirection, FontWeightMode, MainJustify, TextAlignMode};
 pub use modifiers::{ModifiedView, ViewExt};
-pub use modifier_types::{
-    CrossAlign, FlowDirection, FontWeightMode, MainJustify, TextAlignMode,
-};
 pub use navigation::{NavRoute, NavigationStack, TabBar};
 pub use overlay_layout::{OverlayRect, TooltipState};
 pub use overlays::{
@@ -98,9 +105,10 @@ pub use rich_controls::{
 };
 pub use scroll_2d::{ScrollAxis, ScrollPhase, ScrollState2D, ScrollbarStyle, ScrollbarVisibility};
 pub use shortcuts::{FormFieldState, Shortcut, ShortcutRegistry, ValidationState};
+pub use split_pane::{
+    hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView, SplitSpec,
+};
 pub use view::{ButtonStyle, DropShadow, View, ViewId, ViewModifier, ViewNode, WidgetTree};
-pub use extent_cache::ExtentCache;
-pub use lazy_controller::{LazyListController, LazyViewportPlan, ScrollAnchor};
 pub use virtual_list::{DataGridModel, LazyMetrics, VirtualListModel, VirtualRange};
 
 #[cfg(test)]
@@ -142,8 +150,20 @@ mod tests {
         assert_eq!(input.line_col(), (1, 9));
 
         let mut tree = TreeViewState::new(vec![
-            TreeNode { id: "src".into(), label: "src".into(), is_dir: true, depth: 0, expanded: false },
-            TreeNode { id: "lib".into(), label: "lib.rs".into(), is_dir: false, depth: 1, expanded: false },
+            TreeNode {
+                id: "src".into(),
+                label: "src".into(),
+                is_dir: true,
+                depth: 0,
+                expanded: false,
+            },
+            TreeNode {
+                id: "lib".into(),
+                label: "lib.rs".into(),
+                is_dir: false,
+                depth: 1,
+                expanded: false,
+            },
         ]);
         assert_eq!(tree.visible_nodes().len(), 1);
         tree.toggle_expand("src");

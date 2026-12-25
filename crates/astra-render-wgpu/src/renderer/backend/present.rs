@@ -14,9 +14,12 @@ impl WgpuBackend {
         let (bd_verts, bd_ranges) = flatten_batches(&self.backdrop_batches);
         let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
-        self.backdrop_vbuf.upload(&self.gpu.device, &self.gpu.queue, &bd_verts);
-        self.overlay_pre_vbuf.upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
-        self.overlay_vbuf.upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
+        self.backdrop_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &bd_verts);
+        self.overlay_pre_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+        self.overlay_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
         self.last_quad_count = (bd_verts.len() + pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
@@ -27,10 +30,15 @@ impl WgpuBackend {
             }
             Err(_) => return,
         };
-        let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("astra-full-encoder"),
-        });
+        let swap_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("astra-full-encoder"),
+            });
 
         // 1. Render backdrop into retained offscreen texture.
         {
@@ -70,7 +78,10 @@ impl WgpuBackend {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.layers.composed_view,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -191,8 +202,10 @@ impl WgpuBackend {
         self.upload_atlas_if_dirty();
         let (pre_verts, pre_ranges) = flatten_batches(&self.overlay_pre_batches);
         let (ov_verts, ov_ranges) = flatten_batches(&self.overlay_batches);
-        self.overlay_pre_vbuf.upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
-        self.overlay_vbuf.upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
+        self.overlay_pre_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &pre_verts);
+        self.overlay_vbuf
+            .upload(&self.gpu.device, &self.gpu.queue, &ov_verts);
         self.last_quad_count = (pre_verts.len() + ov_verts.len()) / 6;
 
         let frame = match self.surface.get_current_texture() {
@@ -203,10 +216,15 @@ impl WgpuBackend {
             }
             Err(_) => return,
         };
-        let swap_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("astra-partial-encoder"),
-        });
+        let swap_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("astra-partial-encoder"),
+            });
 
         // 1. Restore exact backdrop pixels only inside damaged sub-rects.
         for &(sx, sy, sw, sh) in &physical_rects {
@@ -233,13 +251,21 @@ impl WgpuBackend {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.layers.composed_view,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_damaged_ranges(&mut pass, self.overlay_pre_vbuf.buffer(), &pre_ranges, damage_rects);
+            self.draw_damaged_ranges(
+                &mut pass,
+                self.overlay_pre_vbuf.buffer(),
+                &pre_ranges,
+                damage_rects,
+            );
         }
 
         // 2b. Draw frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
@@ -284,7 +310,12 @@ impl WgpuBackend {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            self.draw_damaged_ranges(&mut pass, self.overlay_vbuf.buffer(), &ov_ranges, damage_rects);
+            self.draw_damaged_ranges(
+                &mut pass,
+                self.overlay_vbuf.buffer(),
+                &ov_ranges,
+                damage_rects,
+            );
         }
 
         // 4. Present cached composed texture to swapchain (single 6-vertex blit).
@@ -361,7 +392,11 @@ impl WgpuBackend {
         }
     }
 
-    fn blit_composed_to_swapchain(&self, encoder: &mut wgpu::CommandEncoder, swap_view: &wgpu::TextureView) {
+    fn blit_composed_to_swapchain(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        swap_view: &wgpu::TextureView,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("astra-swapchain-blit"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

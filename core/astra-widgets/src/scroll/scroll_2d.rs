@@ -249,13 +249,23 @@ impl ScrollState2D {
     }
 
     /// Advances inertial momentum by `dt_secs`. Returns `false` once settled (zero idle wakeups).
-    pub fn tick_momentum(&mut self, dt_secs: f32, viewport: (f32, f32), content: (f32, f32)) -> bool {
+    pub fn tick_momentum(
+        &mut self,
+        dt_secs: f32,
+        viewport: (f32, f32),
+        content: (f32, f32),
+    ) -> bool {
         if !dt_secs.is_finite() || dt_secs <= 0.0 {
             return self.velocity_x.abs() > 1.0 || self.velocity_y.abs() > 1.0;
         }
         let prev_x = self.offset_x;
         let prev_y = self.offset_y;
-        self.scroll_by(self.velocity_x * dt_secs, self.velocity_y * dt_secs, viewport, content);
+        self.scroll_by(
+            self.velocity_x * dt_secs,
+            self.velocity_y * dt_secs,
+            viewport,
+            content,
+        );
         if (self.offset_x - prev_x).abs() <= f32::EPSILON {
             self.velocity_x = 0.0;
         }
@@ -289,7 +299,8 @@ fn compute_thumb(
             visible: false,
         };
     }
-    let length = (viewport_len / content_len * track_len).clamp(min_thumb.min(track_len), track_len);
+    let length =
+        (viewport_len / content_len * track_len).clamp(min_thumb.min(track_len), track_len);
     let progress = (offset / (content_len - viewport_len)).clamp(0.0, 1.0);
     ScrollThumbMetrics {
         offset: progress * (track_len - length),
@@ -360,7 +371,10 @@ mod tests {
         s.begin_gesture();
         assert_eq!(s.scroll_2d_axis_locked(24.0, 3.0, vp, content), (24.0, 0.0));
         assert_eq!(s.locked_axis(), Some(ScrollAxis::Horizontal));
-        assert_eq!(s.scroll_2d_axis_locked(12.0, 40.0, vp, content), (12.0, 0.0));
+        assert_eq!(
+            s.scroll_2d_axis_locked(12.0, 40.0, vp, content),
+            (12.0, 0.0)
+        );
         assert_eq!((s.offset_x, s.offset_y), (36.0, 0.0));
         s.end_gesture();
         assert_eq!(s.scroll_2d_axis_locked(4.0, 30.0, vp, content), (0.0, 30.0));

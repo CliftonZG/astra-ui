@@ -461,6 +461,14 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                     self.render_now();
                 }
             }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let (x, y) = self.cursor;
+                self.dispatch(UiEvent::PointerSecondary { x, y });
+            }
             WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let mods = KeyMods {

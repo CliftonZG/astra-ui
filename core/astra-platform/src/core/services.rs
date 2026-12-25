@@ -70,7 +70,10 @@ impl AdaptiveTokens {
 mod tests {
     use super::*;
     use crate::haptics::{HapticPort, HapticStyle, NoopHapticPort};
-    use crate::window::{DisplayId, DisplayInfo, MultiWindowRegistry, SafeAreaInsets, SurfaceMetrics, WindowId, WindowRecord};
+    use crate::window::{
+        DisplayId, DisplayInfo, MultiWindowRegistry, SafeAreaInsets, SurfaceMetrics, WindowId,
+        WindowRecord,
+    };
 
     #[test]
     fn safe_area_defaults_match_mobile_vs_desktop() {
@@ -85,15 +88,52 @@ mod tests {
         let mut reg = MultiWindowRegistry::new();
         let d1 = DisplayId(1);
         let d2 = DisplayId(2);
-        reg.register_display(DisplayInfo { id: d1, name: "Built-in".into(), width_px: 3024, height_px: 1964, scale_factor: 2.0, refresh_hz: 120.0, is_primary: true });
-        reg.register_display(DisplayInfo { id: d2, name: "External".into(), width_px: 3840, height_px: 2160, scale_factor: 2.0, refresh_hz: 60.0, is_primary: false });
+        reg.register_display(DisplayInfo {
+            id: d1,
+            name: "Built-in".into(),
+            width_px: 3024,
+            height_px: 1964,
+            scale_factor: 2.0,
+            refresh_hz: 120.0,
+            is_primary: true,
+        });
+        reg.register_display(DisplayInfo {
+            id: d2,
+            name: "External".into(),
+            width_px: 3840,
+            height_px: 2160,
+            scale_factor: 2.0,
+            refresh_hz: 60.0,
+            is_primary: false,
+        });
         assert_eq!(reg.displays().count(), 2);
 
-        let metrics = SurfaceMetrics { width: 1200.0, height: 800.0, scale_factor: 2.0, safe_area: SafeAreaInsets::default() };
+        let metrics = SurfaceMetrics {
+            width: 1200.0,
+            height: 800.0,
+            scale_factor: 2.0,
+            safe_area: SafeAreaInsets::default(),
+        };
         let w1 = WindowId(1);
         let w2 = WindowId(2);
-        reg.register_window(WindowRecord { id: w1, title: "Main".into(), display_id: d1, metrics, focused: true, minimized: false, occluded: false });
-        reg.register_window(WindowRecord { id: w2, title: "Inspector".into(), display_id: d1, metrics, focused: true, minimized: false, occluded: false });
+        reg.register_window(WindowRecord {
+            id: w1,
+            title: "Main".into(),
+            display_id: d1,
+            metrics,
+            focused: true,
+            minimized: false,
+            occluded: false,
+        });
+        reg.register_window(WindowRecord {
+            id: w2,
+            title: "Inspector".into(),
+            display_id: d1,
+            metrics,
+            focused: true,
+            minimized: false,
+            occluded: false,
+        });
         assert_eq!(reg.active_window().map(|w| w.id), Some(w2));
         assert!(reg.set_focused(w1));
         assert_eq!(reg.active_window().map(|w| w.id), Some(w1));
@@ -103,7 +143,9 @@ mod tests {
         assert!(!reg.move_window_to_display(w2, DisplayId(99)));
 
         // Per-window minimized / occluded idle tracking.
-        assert!(reg.is_window_active(w1) && reg.is_window_active(w2) && reg.has_any_active_window());
+        assert!(
+            reg.is_window_active(w1) && reg.is_window_active(w2) && reg.has_any_active_window()
+        );
         assert!(reg.set_minimized(w1, true));
         assert!(!reg.is_window_active(w1));
         assert!(reg.is_window_active(w2));

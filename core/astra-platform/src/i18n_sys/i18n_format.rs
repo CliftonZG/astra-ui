@@ -23,7 +23,11 @@ pub fn plural_category(locale: &Locale, count: u64) -> PluralCategory {
     match locale.language.as_str() {
         "ja" | "zh" | "ko" | "vi" | "th" | "id" | "ms" => PluralCategory::Other,
         "fr" | "pt" | "hi" => {
-            if count <= 1 { PluralCategory::One } else { PluralCategory::Other }
+            if count <= 1 {
+                PluralCategory::One
+            } else {
+                PluralCategory::Other
+            }
         }
         "ar" => match count {
             0 => PluralCategory::Zero,
@@ -52,7 +56,11 @@ pub fn plural_category(locale: &Locale, count: u64) -> PluralCategory {
             }
         }
         _ => {
-            if count == 1 { PluralCategory::One } else { PluralCategory::Other }
+            if count == 1 {
+                PluralCategory::One
+            } else {
+                PluralCategory::Other
+            }
         }
     }
 }
@@ -98,7 +106,10 @@ pub struct NumberFormatOptions {
 
 impl Default for NumberFormatOptions {
     fn default() -> Self {
-        Self { decimals: 2, grouping: true }
+        Self {
+            decimals: 2,
+            grouping: true,
+        }
     }
 }
 
@@ -167,7 +178,14 @@ pub fn format_number(locale: &Locale, value: f64, opts: NumberFormatOptions) -> 
 /// Formats a currency amount using `symbol` and locale placement rules.
 #[must_use]
 pub fn format_currency(locale: &Locale, amount: f64, symbol: &str) -> String {
-    let num = format_number(locale, amount.abs(), NumberFormatOptions { decimals: 2, grouping: true });
+    let num = format_number(
+        locale,
+        amount.abs(),
+        NumberFormatOptions {
+            decimals: 2,
+            grouping: true,
+        },
+    );
     let prefix_neg = if amount < 0.0 { "-" } else { "" };
     match locale.language.as_str() {
         "de" | "fr" | "ru" | "uk" | "pl" | "sv" | "fi" => {
@@ -180,7 +198,14 @@ pub fn format_currency(locale: &Locale, amount: f64, symbol: &str) -> String {
 /// Formats a ratio (`0.425` → `"42.5%"`) using locale decimal formatting.
 #[must_use]
 pub fn format_percent(locale: &Locale, ratio: f64, decimals: usize) -> String {
-    let num = format_number(locale, ratio * 100.0, NumberFormatOptions { decimals, grouping: true });
+    let num = format_number(
+        locale,
+        ratio * 100.0,
+        NumberFormatOptions {
+            decimals,
+            grouping: true,
+        },
+    );
     match locale.language.as_str() {
         "fr" | "de" | "ru" => format!("{num}\u{00A0}%"),
         _ => format!("{num}%"),
@@ -210,8 +235,7 @@ pub fn format_date(locale: &Locale, year: i32, month: u8, day: u8, style: DateSt
         },
         DateStyle::Medium => {
             const MONTHS_SHORT: [&str; 12] = [
-                "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
             ];
             let mon = MONTHS_SHORT[(m - 1) as usize];
             match (locale.language.as_str(), locale.region.as_deref()) {
@@ -227,7 +251,13 @@ pub fn format_date(locale: &Locale, year: i32, month: u8, day: u8, style: DateSt
 impl LayoutDirection {
     /// Mirrors a child rectangle's `x` coordinate within a container of `container_width` when RTL.
     #[must_use]
-    pub fn mirror_x(self, container_x: f32, container_width: f32, item_x: f32, item_width: f32) -> f32 {
+    pub fn mirror_x(
+        self,
+        container_x: f32,
+        container_width: f32,
+        item_x: f32,
+        item_width: f32,
+    ) -> f32 {
         match self {
             Self::Ltr => item_x,
             Self::Rtl => container_x + container_width - (item_x - container_x) - item_width,
@@ -317,15 +347,33 @@ mod tests {
         let de = Locale::parse("de-DE").unwrap();
         let ja = Locale::parse("ja-JP").unwrap();
 
-        assert_eq!(format_number(&en_us, 12345.67, NumberFormatOptions::default()), "12,345.67");
-        assert_eq!(format_number(&de, 12345.67, NumberFormatOptions::default()), "12.345,67");
+        assert_eq!(
+            format_number(&en_us, 12345.67, NumberFormatOptions::default()),
+            "12,345.67"
+        );
+        assert_eq!(
+            format_number(&de, 12345.67, NumberFormatOptions::default()),
+            "12.345,67"
+        );
         assert_eq!(format_currency(&en_us, 42.5, "$"), "$42.50");
         assert_eq!(format_currency(&de, 42.5, "€"), "42,50\u{00A0}€");
         assert_eq!(format_percent(&en_us, 0.425, 1), "42.5%");
-        assert_eq!(format_date(&en_us, 2026, 12, 21, DateStyle::Short), "12/21/2026");
-        assert_eq!(format_date(&en_sg, 2026, 12, 21, DateStyle::Short), "21/12/2026");
-        assert_eq!(format_date(&de, 2026, 12, 21, DateStyle::Short), "21.12.2026");
-        assert_eq!(format_date(&ja, 2026, 12, 21, DateStyle::Short), "2026-12-21");
+        assert_eq!(
+            format_date(&en_us, 2026, 12, 21, DateStyle::Short),
+            "12/21/2026"
+        );
+        assert_eq!(
+            format_date(&en_sg, 2026, 12, 21, DateStyle::Short),
+            "21/12/2026"
+        );
+        assert_eq!(
+            format_date(&de, 2026, 12, 21, DateStyle::Short),
+            "21.12.2026"
+        );
+        assert_eq!(
+            format_date(&ja, 2026, 12, 21, DateStyle::Short),
+            "2026-12-21"
+        );
     }
 
     #[test]
@@ -340,6 +388,9 @@ mod tests {
             .load_json_locale(ms.clone(), r#"{"save": "Simpan", "open": "Buka"}"#)
             .expect("valid json");
         assert_eq!(n, 2);
-        assert_eq!(catalog.lookup(&ms, &ResourceKey::new("save")), Some("Simpan"));
+        assert_eq!(
+            catalog.lookup(&ms, &ResourceKey::new("save")),
+            Some("Simpan")
+        );
     }
 }

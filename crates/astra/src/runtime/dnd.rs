@@ -136,7 +136,11 @@ mod tests {
         assert_eq!(dropped, Some((2, DragDropPayload::Text("hello".into()))));
         assert!(dnd.active_drag().is_none());
 
-        dnd.begin_drag(99, DragDropPayload::Files(vec!["a.png".into()]), (20.0, 20.0));
+        dnd.begin_drag(
+            99,
+            DragDropPayload::Files(vec!["a.png".into()]),
+            (20.0, 20.0),
+        );
         assert_eq!(dnd.active_drag().and_then(|d| d.hovered_target), Some(1));
         assert!(dnd.cancel());
         assert!(!dnd.cancel());

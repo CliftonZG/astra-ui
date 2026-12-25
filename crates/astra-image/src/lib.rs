@@ -20,7 +20,9 @@ pub struct DecodedImage {
 impl DecodedImage {
     /// Returns the size of the decoded RGBA pixel buffer in bytes.
     #[inline]
-    pub fn byte_len(&self) -> usize { self.rgba.len() }
+    pub fn byte_len(&self) -> usize {
+        self.rgba.len()
+    }
 }
 
 /// Lifecycle state of an image tracked by [`ImageCache`].
@@ -31,9 +33,20 @@ pub enum ImageState {
     Failed(String),
 }
 
-struct DecodeRequest { key: String, path: PathBuf }
-struct DecodeResult { key: String, outcome: Result<Arc<DecodedImage>, String> }
-struct CacheEntry { id: u64, state: ImageState, byte_size: usize, last_used: u64 }
+struct DecodeRequest {
+    key: String,
+    path: PathBuf,
+}
+struct DecodeResult {
+    key: String,
+    outcome: Result<Arc<DecodedImage>, String>,
+}
+struct CacheEntry {
+    id: u64,
+    state: ImageState,
+    byte_size: usize,
+    last_used: u64,
+}
 
 /// Asynchronous image cache backed by a single worker thread and an LRU byte budget.
 pub struct ImageCache {
@@ -61,7 +74,13 @@ impl ImageCache {
                     let outcome = std::fs::read(&req.path)
                         .map_err(|e| format!("failed to read {}: {e}", req.path.display()))
                         .and_then(|bytes| Self::decode_bytes(&bytes).map(Arc::new));
-                    if result_tx.send(DecodeResult { key: req.key, outcome }).is_err() {
+                    if result_tx
+                        .send(DecodeResult {
+                            key: req.key,
+                            outcome,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -85,7 +104,11 @@ impl ImageCache {
             .map_err(|e| format!("image decode failed: {e}"))?
             .into_rgba8();
         let (width, height) = img.dimensions();
-        Ok(DecodedImage { width, height, rgba: img.into_raw() })
+        Ok(DecodedImage {
+            width,
+            height,
+            rgba: img.into_raw(),
+        })
     }
 
     /// Requests an image by filesystem path without blocking the caller.
@@ -110,12 +133,23 @@ impl ImageCache {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let tick = self.next_tick();
-        let req = DecodeRequest { key: key.clone(), path: path.to_path_buf() };
+        let req = DecodeRequest {
+            key: key.clone(),
+            path: path.to_path_buf(),
+        };
         let state = match self.request_tx.send(req) {
             Ok(()) => ImageState::Loading,
             Err(_) => ImageState::Failed("image loader worker is stopped".to_string()),
         };
-        self.entries.insert(key, CacheEntry { id, state: state.clone(), byte_size: 0, last_used: tick });
+        self.entries.insert(
+            key,
+            CacheEntry {
+                id,
+                state: state.clone(),
+                byte_size: 0,
+                last_used: tick,
+            },
+        );
         (id, state)
     }
 
@@ -184,15 +218,21 @@ impl ImageCache {
 
     /// Returns the total decoded RGBA bytes currently retained in the cache.
     #[inline]
-    pub fn cached_bytes(&self) -> usize { self.total_bytes }
+    pub fn cached_bytes(&self) -> usize {
+        self.total_bytes
+    }
 
     /// Returns the number of tracked entries (including loading and failed).
     #[inline]
-    pub fn len(&self) -> usize { self.entries.len() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
 
     /// Returns `true` if no entries are currently tracked.
     #[inline]
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 
     fn next_tick(&mut self) -> u64 {
         self.access_tick = self.access_tick.wrapping_add(1);
@@ -225,7 +265,8 @@ mod tests {
     fn encode_test_png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(width, height, image::Rgba(rgba));
         let mut buf = Cursor::new(Vec::new());
-        img.write_to(&mut buf, image::ImageFormat::Png).expect("encode png");
+        img.write_to(&mut buf, image::ImageFormat::Png)
+            .expect("encode png");
         buf.into_inner()
     }
 
@@ -252,7 +293,10 @@ mod tests {
     fn decode_bytes_png_roundtrip() {
         let png = encode_test_png(2, 2, [12, 34, 56, 255]);
         let decoded = ImageCache::decode_bytes(&png).expect("decode png");
-        assert_eq!((decoded.width, decoded.height, decoded.byte_len()), (2, 2, 16));
+        assert_eq!(
+            (decoded.width, decoded.height, decoded.byte_len()),
+            (2, 2, 16)
+        );
         assert_eq!(&decoded.rgba[0..4], &[12, 34, 56, 255]);
     }
 
@@ -280,12 +324,21 @@ mod tests {
         let p3 = write_png(&dir, "three.png", 2, 2, [1, 2, 3, 255]);
         let mut cache = ImageCache::new(32); // room for 2x 16-byte images
         cache.request_path(&p1);
-        assert!(matches!(wait_for_ready(&mut cache, &p1), ImageState::Ready(_)));
+        assert!(matches!(
+            wait_for_ready(&mut cache, &p1),
+            ImageState::Ready(_)
+        ));
         cache.request_path(&p2);
-        assert!(matches!(wait_for_ready(&mut cache, &p2), ImageState::Ready(_)));
+        assert!(matches!(
+            wait_for_ready(&mut cache, &p2),
+            ImageState::Ready(_)
+        ));
         assert!(matches!(cache.get(&p1), Some(ImageState::Ready(_)))); // p2 is now LRU
         cache.request_path(&p3);
-        assert!(matches!(wait_for_ready(&mut cache, &p3), ImageState::Ready(_)));
+        assert!(matches!(
+            wait_for_ready(&mut cache, &p3),
+            ImageState::Ready(_)
+        ));
         assert_eq!(cache.cached_bytes(), 32);
         assert!(matches!(cache.get(&p1), Some(ImageState::Ready(_))));
         assert!(cache.get(&p2).is_none(), "expected p2 to be evicted");

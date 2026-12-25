@@ -39,7 +39,11 @@ impl Skeleton {
             height: height.max(1.0),
             radius: 6.0,
             animation: SkeletonAnimation::default(),
-            modifiers: ViewModifier { width: Some(width.max(1.0)), height: Some(height.max(1.0)), ..ViewModifier::default() },
+            modifiers: ViewModifier {
+                width: Some(width.max(1.0)),
+                height: Some(height.max(1.0)),
+                ..ViewModifier::default()
+            },
         }
     }
 
@@ -85,9 +89,17 @@ mod tests {
     #[test]
     fn skeleton_node_and_animation_phases() {
         let mut id = 1;
-        let node = Skeleton::new(120.0, 16.0).animation(SkeletonAnimation::Shimmer).into_node(&mut id);
-        assert_eq!((node.kind.as_str(), node.label.as_deref()), ("Skeleton", Some("shimmer")));
-        assert_eq!((node.modifiers.width, node.modifiers.height), (Some(120.0), Some(16.0)));
+        let node = Skeleton::new(120.0, 16.0)
+            .animation(SkeletonAnimation::Shimmer)
+            .into_node(&mut id);
+        assert_eq!(
+            (node.kind.as_str(), node.label.as_deref()),
+            ("Skeleton", Some("shimmer"))
+        );
+        assert_eq!(
+            (node.modifiers.width, node.modifiers.height),
+            (Some(120.0), Some(16.0))
+        );
 
         assert!((Skeleton::pulse_alpha(0.0, 2.0) - 1.0).abs() < 1e-5);
         assert!((Skeleton::pulse_alpha(1.0, 2.0) - 0.4).abs() < 1e-5);

@@ -71,7 +71,14 @@ fn extended_modifiers_populate_every_field() {
 #[test]
 fn logical_padding_and_ltr_direction_resolve() {
     let mut tree2 = WidgetTree::new();
-    tree2.mount(Text::new("code").mono().margin(6.0).pad_start(14.0).pad_end(4.0).ltr());
+    tree2.mount(
+        Text::new("code")
+            .mono()
+            .margin(6.0)
+            .pad_start(14.0)
+            .pad_end(4.0)
+            .ltr(),
+    );
     let m2 = &tree2.root().unwrap().modifiers;
     assert_eq!(m2.font_family.as_deref(), Some("monospace"));
     assert_eq!(m2.margin, Some([6.0, 6.0, 6.0, 6.0]));

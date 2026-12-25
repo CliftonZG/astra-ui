@@ -15,14 +15,20 @@ pub struct RadioStation<T> {
 
 impl<T> Clone for RadioStation<T> {
     fn clone(&self) -> Self {
-        Self { value: Rc::clone(&self.value), channels: Rc::clone(&self.channels) }
+        Self {
+            value: Rc::clone(&self.value),
+            channels: Rc::clone(&self.channels),
+        }
     }
 }
 
 impl<T> RadioStation<T> {
     #[must_use]
     pub fn new(value: T) -> Self {
-        Self { value: Rc::new(RefCell::new(value)), channels: Rc::new(RefCell::new(BTreeMap::new())) }
+        Self {
+            value: Rc::new(RefCell::new(value)),
+            channels: Rc::new(RefCell::new(BTreeMap::new())),
+        }
     }
 
     /// Reads the value without notifying anyone.
@@ -44,7 +50,11 @@ impl<T> RadioStation<T> {
     #[must_use]
     pub fn listener(&self, channel: &str) -> RadioListener {
         let seen = self.channels.borrow().get(channel).copied().unwrap_or(0);
-        RadioListener { channels: Rc::clone(&self.channels), channel: channel.to_string(), seen }
+        RadioListener {
+            channels: Rc::clone(&self.channels),
+            channel: channel.to_string(),
+            seen,
+        }
     }
 }
 
@@ -58,7 +68,12 @@ pub struct RadioListener {
 impl RadioListener {
     /// `true` once per write to this listener's channel since the last poll.
     pub fn poll_changed(&mut self) -> bool {
-        let current = self.channels.borrow().get(&self.channel).copied().unwrap_or(0);
+        let current = self
+            .channels
+            .borrow()
+            .get(&self.channel)
+            .copied()
+            .unwrap_or(0);
         let changed = current != self.seen;
         self.seen = current;
         changed
@@ -88,7 +103,10 @@ mod tests {
 
         radio.write(&["theme", "badge"], |a| a.theme = "dark".into());
         assert!(theme.poll_changed() && badge.poll_changed());
-        assert_eq!(radio.read(|a| (a.theme.clone(), a.unread)), ("dark".to_string(), 3));
+        assert_eq!(
+            radio.read(|a| (a.theme.clone(), a.unread)),
+            ("dark".to_string(), 3)
+        );
 
         // A listener created later starts caught up.
         let mut late = radio.listener("theme");

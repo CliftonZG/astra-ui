@@ -129,7 +129,8 @@ impl ScrollState {
                 visible: false,
             };
         }
-        let length = (viewport_h / content_h * track_len).clamp(min_thumb.min(track_len), track_len);
+        let length =
+            (viewport_h / content_h * track_len).clamp(min_thumb.min(track_len), track_len);
         let progress = (self.offset_y / (content_h - viewport_h)).clamp(0.0, 1.0);
         let offset = progress * (track_len - length);
         ScrollThumbMetrics {

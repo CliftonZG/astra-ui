@@ -4,10 +4,22 @@ use crate::view::{View, ViewId, ViewModifier, ViewNode};
 use crate::virtual_list::VirtualRange;
 use serde::{Deserialize, Serialize};
 
-fn leaf_node(next_id: &mut u64, kind: &str, label: Option<String>, modifiers: ViewModifier) -> ViewNode {
+fn leaf_node(
+    next_id: &mut u64,
+    kind: &str,
+    label: Option<String>,
+    modifiers: ViewModifier,
+) -> ViewNode {
     let id = ViewId(*next_id);
     *next_id += 1;
-    ViewNode { id, kind: kind.into(), label: label.map(Into::into), spacing: 0.0, modifiers, children: Vec::new() }
+    ViewNode {
+        id,
+        kind: kind.into(),
+        label: label.map(Into::into),
+        spacing: 0.0,
+        modifiers,
+        children: Vec::new(),
+    }
 }
 
 /// Top-level application layout shell with optional bars, rail, drawer, and FAB.
@@ -26,27 +38,54 @@ impl Scaffold {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            top_bar: None, bottom_bar: None, floating_action: None,
-            drawer_open: false, rail_visible: false, content_padding: 0.0,
+            top_bar: None,
+            bottom_bar: None,
+            floating_action: None,
+            drawer_open: false,
+            rail_visible: false,
+            content_padding: 0.0,
             modifiers: ViewModifier::default(),
         }
     }
     #[must_use]
-    pub fn top_bar(mut self, title: impl Into<String>) -> Self { self.top_bar = Some(title.into()); self }
+    pub fn top_bar(mut self, title: impl Into<String>) -> Self {
+        self.top_bar = Some(title.into());
+        self
+    }
     #[must_use]
-    pub fn bottom_bar(mut self, label: impl Into<String>) -> Self { self.bottom_bar = Some(label.into()); self }
+    pub fn bottom_bar(mut self, label: impl Into<String>) -> Self {
+        self.bottom_bar = Some(label.into());
+        self
+    }
     #[must_use]
-    pub fn floating_action(mut self, label: impl Into<String>) -> Self { self.floating_action = Some(label.into()); self }
+    pub fn floating_action(mut self, label: impl Into<String>) -> Self {
+        self.floating_action = Some(label.into());
+        self
+    }
     #[must_use]
-    pub fn rail_visible(mut self, visible: bool) -> Self { self.rail_visible = visible; self }
+    pub fn rail_visible(mut self, visible: bool) -> Self {
+        self.rail_visible = visible;
+        self
+    }
     #[must_use]
-    pub fn content_padding(mut self, px: f32) -> Self { self.content_padding = px.max(0.0); self }
-    pub fn set_drawer_open(&mut self, open: bool) { self.drawer_open = open; }
+    pub fn content_padding(mut self, px: f32) -> Self {
+        self.content_padding = px.max(0.0);
+        self
+    }
+    pub fn set_drawer_open(&mut self, open: bool) {
+        self.drawer_open = open;
+    }
 }
 
-impl Default for Scaffold { fn default() -> Self { Self::new() } }
+impl Default for Scaffold {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl View for Scaffold {
-    fn into_node(self, next_id: &mut u64) -> ViewNode { leaf_node(next_id, "Scaffold", self.top_bar, self.modifiers) }
+    fn into_node(self, next_id: &mut u64) -> ViewNode {
+        leaf_node(next_id, "Scaffold", self.top_bar, self.modifiers)
+    }
 }
 
 /// Shared tab or navigation destination entry.
@@ -61,12 +100,23 @@ pub struct TabItem {
 impl TabItem {
     #[must_use]
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { id: id.into(), label: label.into(), badge_count: None, disabled: false }
+        Self {
+            id: id.into(),
+            label: label.into(),
+            badge_count: None,
+            disabled: false,
+        }
     }
     #[must_use]
-    pub fn badge(mut self, count: u32) -> Self { self.badge_count = Some(count); self }
+    pub fn badge(mut self, count: u32) -> Self {
+        self.badge_count = Some(count);
+        self
+    }
     #[must_use]
-    pub fn disabled(mut self, disabled: bool) -> Self { self.disabled = disabled; self }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
 }
 
 /// Horizontal tab strip with active selection and scrollable overflow flag.
@@ -81,16 +131,35 @@ pub struct TabRow {
 impl TabRow {
     #[must_use]
     pub fn new(tabs: Vec<TabItem>, active_index: usize) -> Self {
-        let clamped = if tabs.is_empty() { 0 } else { active_index.min(tabs.len() - 1) };
-        Self { tabs, active_index: clamped, scrollable: false, modifiers: ViewModifier::default() }
+        let clamped = if tabs.is_empty() {
+            0
+        } else {
+            active_index.min(tabs.len() - 1)
+        };
+        Self {
+            tabs,
+            active_index: clamped,
+            scrollable: false,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
-    pub fn scrollable(mut self, scrollable: bool) -> Self { self.scrollable = scrollable; self }
+    pub fn scrollable(mut self, scrollable: bool) -> Self {
+        self.scrollable = scrollable;
+        self
+    }
     pub fn select(&mut self, index: usize) -> bool {
-        if self.tabs.get(index).is_some_and(|t| !t.disabled) { self.active_index = index; true } else { false }
+        if self.tabs.get(index).is_some_and(|t| !t.disabled) {
+            self.active_index = index;
+            true
+        } else {
+            false
+        }
     }
     #[must_use]
-    pub fn active_tab(&self) -> Option<&TabItem> { self.tabs.get(self.active_index) }
+    pub fn active_tab(&self) -> Option<&TabItem> {
+        self.tabs.get(self.active_index)
+    }
 
     /// Compose a custom strip while retaining each enabled tab's action and selection.
     /// The content builder supplies presentation; an outer scroll view can own overflow.
@@ -134,13 +203,30 @@ pub struct NavigationRail {
 impl NavigationRail {
     #[must_use]
     pub fn new(items: Vec<TabItem>, selected_index: usize) -> Self {
-        let clamped = if items.is_empty() { 0 } else { selected_index.min(items.len() - 1) };
-        Self { items, selected_index: clamped, expanded: false, modifiers: ViewModifier::default() }
+        let clamped = if items.is_empty() {
+            0
+        } else {
+            selected_index.min(items.len() - 1)
+        };
+        Self {
+            items,
+            selected_index: clamped,
+            expanded: false,
+            modifiers: ViewModifier::default(),
+        }
     }
     pub fn select(&mut self, index: usize) -> bool {
-        if self.items.get(index).is_some_and(|i| !i.disabled) { self.selected_index = index; true } else { false }
+        if self.items.get(index).is_some_and(|i| !i.disabled) {
+            self.selected_index = index;
+            true
+        } else {
+            false
+        }
     }
-    pub fn toggle_expanded(&mut self) -> bool { self.expanded = !self.expanded; self.expanded }
+    pub fn toggle_expanded(&mut self) -> bool {
+        self.expanded = !self.expanded;
+        self.expanded
+    }
 }
 
 impl View for NavigationRail {
@@ -163,15 +249,30 @@ pub struct NavigationDrawer {
 impl NavigationDrawer {
     #[must_use]
     pub fn new(items: Vec<TabItem>, modal: bool) -> Self {
-        Self { items, selected_index: 0, open: !modal, modal, modifiers: ViewModifier::default() }
+        Self {
+            items,
+            selected_index: 0,
+            open: !modal,
+            modal,
+            modifiers: ViewModifier::default(),
+        }
     }
-    pub fn open(&mut self) { self.open = true; }
-    pub fn close(&mut self) { self.open = false; }
-    pub fn toggle(&mut self) -> bool { self.open = !self.open; self.open }
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+    pub fn toggle(&mut self) -> bool {
+        self.open = !self.open;
+        self.open
+    }
     pub fn select(&mut self, index: usize) -> bool {
         if self.items.get(index).is_some_and(|i| !i.disabled) {
             self.selected_index = index;
-            if self.modal { self.open = false; }
+            if self.modal {
+                self.open = false;
+            }
             true
         } else {
             false
@@ -205,10 +306,16 @@ pub struct Accordion {
 impl Accordion {
     #[must_use]
     pub fn new(sections: Vec<AccordionSection>, allow_multiple: bool) -> Self {
-        Self { sections, allow_multiple, modifiers: ViewModifier::default() }
+        Self {
+            sections,
+            allow_multiple,
+            modifiers: ViewModifier::default(),
+        }
     }
     pub fn toggle(&mut self, id: &str) -> bool {
-        let Some(target_idx) = self.sections.iter().position(|s| s.id == id) else { return false; };
+        let Some(target_idx) = self.sections.iter().position(|s| s.id == id) else {
+            return false;
+        };
         let next_state = !self.sections[target_idx].expanded;
         if next_state && !self.allow_multiple {
             for (idx, section) in self.sections.iter_mut().enumerate() {
@@ -221,13 +328,17 @@ impl Accordion {
     }
     pub fn expand_all(&mut self) {
         if self.allow_multiple {
-            for section in &mut self.sections { section.expanded = true; }
+            for section in &mut self.sections {
+                section.expanded = true;
+            }
         } else if let Some(first) = self.sections.first_mut() {
             first.expanded = true;
         }
     }
     pub fn collapse_all(&mut self) {
-        for section in &mut self.sections { section.expanded = false; }
+        for section in &mut self.sections {
+            section.expanded = false;
+        }
     }
     #[must_use]
     pub fn is_expanded(&self, id: &str) -> bool {
@@ -237,7 +348,12 @@ impl Accordion {
 
 impl View for Accordion {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        leaf_node(next_id, "Accordion", Some(format!("{} sections", self.sections.len())), self.modifiers)
+        leaf_node(
+            next_id,
+            "Accordion",
+            Some(format!("{} sections", self.sections.len())),
+            self.modifiers,
+        )
     }
 }
 
@@ -254,10 +370,19 @@ pub struct LazyListState {
 
 impl LazyListState {
     #[must_use]
-    pub fn new(total_items: usize, item_height_px: u32, overscan: usize, viewport_height_px: u32) -> Self {
+    pub fn new(
+        total_items: usize,
+        item_height_px: u32,
+        overscan: usize,
+        viewport_height_px: u32,
+    ) -> Self {
         Self {
-            total_items, item_height_px: item_height_px.max(1), overscan,
-            scroll_offset_px: 0, viewport_height_px, sticky_header_indices: Vec::new(),
+            total_items,
+            item_height_px: item_height_px.max(1),
+            overscan,
+            scroll_offset_px: 0,
+            viewport_height_px,
+            sticky_header_indices: Vec::new(),
         }
     }
     #[must_use]
@@ -270,30 +395,52 @@ impl LazyListState {
     #[must_use]
     pub fn max_scroll_px(&self) -> u32 {
         let content_h = (self.total_items as u64).saturating_mul(self.item_height_px as u64);
-        content_h.saturating_sub(self.viewport_height_px as u64).min(u32::MAX as u64) as u32
+        content_h
+            .saturating_sub(self.viewport_height_px as u64)
+            .min(u32::MAX as u64) as u32
     }
     pub fn scroll_by(&mut self, delta_px: i32) {
-        self.scroll_offset_px = (self.scroll_offset_px as i64 + delta_px as i64).clamp(0, self.max_scroll_px() as i64) as u32;
+        self.scroll_offset_px = (self.scroll_offset_px as i64 + delta_px as i64)
+            .clamp(0, self.max_scroll_px() as i64) as u32;
     }
     pub fn scroll_to_index(&mut self, index: usize) {
-        if self.total_items == 0 { self.scroll_offset_px = 0; return; }
-        let raw = (index.min(self.total_items - 1) as u64).saturating_mul(self.item_height_px as u64).min(u32::MAX as u64) as u32;
+        if self.total_items == 0 {
+            self.scroll_offset_px = 0;
+            return;
+        }
+        let raw = (index.min(self.total_items - 1) as u64)
+            .saturating_mul(self.item_height_px as u64)
+            .min(u32::MAX as u64) as u32;
         self.scroll_offset_px = raw.min(self.max_scroll_px());
     }
     #[must_use]
     pub fn visible_range(&self) -> VirtualRange {
-        if self.total_items == 0 { return VirtualRange { start: 0, end: 0, offset_y: 0 }; }
+        if self.total_items == 0 {
+            return VirtualRange {
+                start: 0,
+                end: 0,
+                offset_y: 0,
+            };
+        }
         let first = (self.scroll_offset_px / self.item_height_px) as usize;
         let count = (self.viewport_height_px / self.item_height_px) as usize + 1;
         let start = first.saturating_sub(self.overscan).min(self.total_items);
         let end = (first + count + self.overscan).min(self.total_items);
-        VirtualRange { start, end, offset_y: (start as u32).saturating_mul(self.item_height_px) }
+        VirtualRange {
+            start,
+            end,
+            offset_y: (start as u32).saturating_mul(self.item_height_px),
+        }
     }
     /// Returns the sticky header index pinned at the top of the current viewport, if any.
     #[must_use]
     pub fn active_sticky_header(&self) -> Option<usize> {
         let first = (self.scroll_offset_px / self.item_height_px) as usize;
-        self.sticky_header_indices.iter().copied().take_while(|&idx| idx <= first).last()
+        self.sticky_header_indices
+            .iter()
+            .copied()
+            .take_while(|&idx| idx <= first)
+            .last()
     }
 }
 
@@ -311,10 +458,21 @@ pub struct LazyGridState {
 
 impl LazyGridState {
     #[must_use]
-    pub fn new(total_items: usize, columns: usize, row_height_px: u32, overscan: usize, viewport_height_px: u32) -> Self {
+    pub fn new(
+        total_items: usize,
+        columns: usize,
+        row_height_px: u32,
+        overscan: usize,
+        viewport_height_px: u32,
+    ) -> Self {
         Self {
-            total_items, columns: columns.max(1), row_height_px: row_height_px.max(1),
-            overscan, scroll_offset_px: 0, viewport_height_px, sticky_header_rows: Vec::new(),
+            total_items,
+            columns: columns.max(1),
+            row_height_px: row_height_px.max(1),
+            overscan,
+            scroll_offset_px: 0,
+            viewport_height_px,
+            sticky_header_rows: Vec::new(),
         }
     }
     #[must_use]
@@ -325,26 +483,42 @@ impl LazyGridState {
         self
     }
     #[must_use]
-    pub fn row_count(&self) -> usize { self.total_items.div_ceil(self.columns) }
+    pub fn row_count(&self) -> usize {
+        self.total_items.div_ceil(self.columns)
+    }
     #[must_use]
     pub fn max_scroll_px(&self) -> u32 {
         let content_h = (self.row_count() as u64).saturating_mul(self.row_height_px as u64);
-        content_h.saturating_sub(self.viewport_height_px as u64).min(u32::MAX as u64) as u32
+        content_h
+            .saturating_sub(self.viewport_height_px as u64)
+            .min(u32::MAX as u64) as u32
     }
     pub fn scroll_by(&mut self, delta_px: i32) {
-        self.scroll_offset_px = (self.scroll_offset_px as i64 + delta_px as i64).clamp(0, self.max_scroll_px() as i64) as u32;
+        self.scroll_offset_px = (self.scroll_offset_px as i64 + delta_px as i64)
+            .clamp(0, self.max_scroll_px() as i64) as u32;
     }
     pub fn scroll_to_index(&mut self, item_index: usize) {
-        if self.total_items == 0 { self.scroll_offset_px = 0; return; }
+        if self.total_items == 0 {
+            self.scroll_offset_px = 0;
+            return;
+        }
         let row = item_index.min(self.total_items - 1) / self.columns;
-        let raw = (row as u64).saturating_mul(self.row_height_px as u64).min(u32::MAX as u64) as u32;
+        let raw = (row as u64)
+            .saturating_mul(self.row_height_px as u64)
+            .min(u32::MAX as u64) as u32;
         self.scroll_offset_px = raw.min(self.max_scroll_px());
     }
     /// Returns the visible item range `[start, end)` and top row `offset_y`.
     #[must_use]
     pub fn visible_range(&self) -> VirtualRange {
         let rows = self.row_count();
-        if rows == 0 { return VirtualRange { start: 0, end: 0, offset_y: 0 }; }
+        if rows == 0 {
+            return VirtualRange {
+                start: 0,
+                end: 0,
+                offset_y: 0,
+            };
+        }
         let first_row = (self.scroll_offset_px / self.row_height_px) as usize;
         let vis_rows = (self.viewport_height_px / self.row_height_px) as usize + 1;
         let start_row = first_row.saturating_sub(self.overscan).min(rows);
@@ -358,6 +532,10 @@ impl LazyGridState {
     #[must_use]
     pub fn active_sticky_header_row(&self) -> Option<usize> {
         let first_row = (self.scroll_offset_px / self.row_height_px) as usize;
-        self.sticky_header_rows.iter().copied().take_while(|&row| row <= first_row).last()
+        self.sticky_header_rows
+            .iter()
+            .copied()
+            .take_while(|&row| row <= first_row)
+            .last()
     }
 }

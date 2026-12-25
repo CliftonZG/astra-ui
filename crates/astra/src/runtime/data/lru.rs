@@ -18,7 +18,11 @@ impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
     /// Creates a cache holding at most `capacity` entries (minimum 1).
     #[must_use]
     pub fn new(capacity: usize) -> Self {
-        Self { capacity: capacity.max(1), tick: 0, map: HashMap::new() }
+        Self {
+            capacity: capacity.max(1),
+            tick: 0,
+            map: HashMap::new(),
+        }
     }
 
     /// Reads an entry and marks it most recently used.
@@ -46,7 +50,11 @@ impl<K: Hash + Eq + Clone, V> LruCache<K, V> {
     pub fn insert(&mut self, key: K, value: V) -> Option<(K, V)> {
         let mut evicted = None;
         if !self.map.contains_key(&key) && self.map.len() >= self.capacity {
-            let oldest = self.map.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| k.clone());
+            let oldest = self
+                .map
+                .iter()
+                .min_by_key(|(_, (_, t))| *t)
+                .map(|(k, _)| k.clone());
             if let Some(old) = oldest {
                 evicted = self.map.remove_entry(&old).map(|(k, (v, _))| (k, v));
             }

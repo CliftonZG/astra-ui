@@ -37,10 +37,7 @@ pub trait CodePatchPort {
 #[derive(Debug)]
 pub enum HybridReloadResult {
     /// Applied in-place on Tier 1 with zero compilation.
-    LiteralsUpdated {
-        values: LiveValues,
-        generation: u64,
-    },
+    LiteralsUpdated { values: LiveValues, generation: u64 },
     /// Applied via Tier 2 live code patching; Tier 1 baseline has been refreshed.
     CodePatched {
         patched_symbols: usize,
@@ -148,11 +145,21 @@ mod tests {
         let mut patcher = FakePatcher {
             calls: 0,
             last_baseline: String::new(),
-            next: PatchOutcome::CompileError { message: "unused".into() },
+            next: PatchOutcome::CompileError {
+                message: "unused".into(),
+            },
         };
 
-        let res = coord.process_edit(path, "fn view() { text(\"yo\") }", Ok(LiveValues::default()), &mut patcher);
-        assert!(matches!(res, HybridReloadResult::LiteralsUpdated { generation: 1, .. }));
+        let res = coord.process_edit(
+            path,
+            "fn view() { text(\"yo\") }",
+            Ok(LiveValues::default()),
+            &mut patcher,
+        );
+        assert!(matches!(
+            res,
+            HybridReloadResult::LiteralsUpdated { generation: 1, .. }
+        ));
         assert_eq!(patcher.calls, 0);
     }
 
@@ -171,13 +178,26 @@ mod tests {
         };
 
         let patched = coord.process_edit(path, "v2", Err("structural change".into()), &mut patcher);
-        assert!(matches!(patched, HybridReloadResult::CodePatched { patched_symbols: 2, generation: 1 }));
+        assert!(matches!(
+            patched,
+            HybridReloadResult::CodePatched {
+                patched_symbols: 2,
+                generation: 1
+            }
+        ));
         assert_eq!(patcher.last_baseline, "v1");
         assert_eq!(coord.baseline(path), Some("v2"));
 
         // Failed patch must NOT overwrite the working v2 baseline.
-        patcher.next = PatchOutcome::CompileError { message: "syntax error".into() };
-        let failed = coord.process_edit(path, "v3-broken", Err("structural change".into()), &mut patcher);
+        patcher.next = PatchOutcome::CompileError {
+            message: "syntax error".into(),
+        };
+        let failed = coord.process_edit(
+            path,
+            "v3-broken",
+            Err("structural change".into()),
+            &mut patcher,
+        );
         assert!(matches!(failed, HybridReloadResult::Failed { .. }));
         assert_eq!(coord.baseline(path), Some("v2"));
         assert_eq!(coord.generation(), 1);

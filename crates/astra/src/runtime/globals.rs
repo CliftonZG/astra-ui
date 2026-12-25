@@ -32,7 +32,9 @@ impl Globals {
 
     /// Returns a mutable reference to the global singleton of type `T`, if present.
     pub fn get_mut<T: 'static>(&mut self) -> Option<&mut T> {
-        self.entries.get_mut(&TypeId::of::<T>())?.downcast_mut::<T>()
+        self.entries
+            .get_mut(&TypeId::of::<T>())?
+            .downcast_mut::<T>()
     }
 
     /// Returns `true` if a global of type `T` is registered.

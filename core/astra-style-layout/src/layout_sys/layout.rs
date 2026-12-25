@@ -172,7 +172,11 @@ impl LayoutTree {
             snapshot.intrinsic_size
         } else {
             let ctx = crate::flex_layout::FlexContext {
-                origin_x, origin_y, inner_max_w, inner_max_h, is_rtl: effective_rtl,
+                origin_x,
+                origin_y,
+                inner_max_w,
+                inner_max_h,
+                is_rtl: effective_rtl,
             };
             match snapshot.display {
                 DisplayMode::Flex | DisplayMode::Block | DisplayMode::None => {
@@ -184,17 +188,32 @@ impl LayoutTree {
         };
 
         let resolved_w = clamp_opt(
-            resolve_length(snapshot.width, constraints.max_width, content_w + padding.left + padding.right),
-            snapshot.min_width, snapshot.max_width,
+            resolve_length(
+                snapshot.width,
+                constraints.max_width,
+                content_w + padding.left + padding.right,
+            ),
+            snapshot.min_width,
+            snapshot.max_width,
         );
         let resolved_h = clamp_opt(
-            resolve_length(snapshot.height, constraints.max_height, content_h + padding.top + padding.bottom),
-            snapshot.min_height, snapshot.max_height,
+            resolve_length(
+                snapshot.height,
+                constraints.max_height,
+                content_h + padding.top + padding.bottom,
+            ),
+            snapshot.min_height,
+            snapshot.max_height,
         );
         let (resolved_w, resolved_h) = apply_aspect_ratio(&snapshot, resolved_w, resolved_h);
 
         if let Some(node) = self.nodes.get_mut(&id) {
-            node.rect = LayoutRect { x: origin_x, y: origin_y, width: resolved_w, height: resolved_h };
+            node.rect = LayoutRect {
+                x: origin_x,
+                y: origin_y,
+                width: resolved_w,
+                height: resolved_h,
+            };
             node.dirty = false;
             node.cached_constraints = Some(constraints);
             node.cached_rtl = parent_rtl;
@@ -259,10 +278,9 @@ impl LayoutTree {
             }
             n.dirty = true;
         }
-        let (x, y, parent_rtl) = self
-            .nodes
-            .get(&id)
-            .map_or((0.0, 0.0, self.is_rtl), |n| (n.rect.x, n.rect.y, n.cached_rtl));
+        let (x, y, parent_rtl) = self.nodes.get(&id).map_or((0.0, 0.0, self.is_rtl), |n| {
+            (n.rect.x, n.rect.y, n.cached_rtl)
+        });
         self.layout_node(id, x, y, constraints, parent_rtl, stats);
         if let Some(n) = self.nodes.get_mut(&id) {
             if is_row {
@@ -357,7 +375,13 @@ impl LayoutTree {
             for (child_id, cw, ch) in measured {
                 let dx = match node.justify_content {
                     JustifyContent::Center => (box_w - cw) * 0.5,
-                    JustifyContent::End => if ctx.is_rtl { 0.0 } else { box_w - cw },
+                    JustifyContent::End => {
+                        if ctx.is_rtl {
+                            0.0
+                        } else {
+                            box_w - cw
+                        }
+                    }
                     _ if ctx.is_rtl => box_w - cw,
                     _ => 0.0,
                 };
@@ -399,10 +423,14 @@ impl LayoutTree {
             }
             let visual_col = if ctx.is_rtl { cols - 1 - col } else { col };
             let cx = ctx.origin_x + padding.left + visual_col as f32 * (cell_w + node.gap);
-            let (_, ch) = self.layout_node(child_id, cx, row_y, child_constraints, ctx.is_rtl, stats);
+            let (_, ch) =
+                self.layout_node(child_id, cx, row_y, child_constraints, ctx.is_rtl, stats);
             row_h = row_h.max(ch);
         }
-        (ctx.inner_max_w, (row_y + row_h) - (ctx.origin_y + padding.top))
+        (
+            ctx.inner_max_w,
+            (row_y + row_h) - (ctx.origin_y + padding.top),
+        )
     }
 }
 

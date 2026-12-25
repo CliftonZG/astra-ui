@@ -36,7 +36,10 @@ impl CalendarDate {
 
     #[must_use]
     pub const fn is_valid(self) -> bool {
-        self.month >= 1 && self.month <= 12 && self.day >= 1 && self.day <= Self::days_in_month(self.year, self.month)
+        self.month >= 1
+            && self.month <= 12
+            && self.day >= 1
+            && self.day <= Self::days_in_month(self.year, self.month)
     }
 }
 
@@ -63,7 +66,11 @@ impl DatePickerState {
     }
 
     #[must_use]
-    pub fn with_bounds(mut self, min_date: Option<CalendarDate>, max_date: Option<CalendarDate>) -> Self {
+    pub fn with_bounds(
+        mut self,
+        min_date: Option<CalendarDate>,
+        max_date: Option<CalendarDate>,
+    ) -> Self {
         self.min_date = min_date;
         self.max_date = max_date;
         self
@@ -190,7 +197,11 @@ impl ColorPickerState {
         let delta = max - min;
 
         self.value = max;
-        self.saturation = if max <= f32::EPSILON { 0.0 } else { delta / max };
+        self.saturation = if max <= f32::EPSILON {
+            0.0
+        } else {
+            delta / max
+        };
         self.hue = if delta <= f32::EPSILON {
             0.0
         } else if (max - rf).abs() <= f32::EPSILON {
@@ -305,7 +316,12 @@ pub struct TableState {
 
 impl TableState {
     #[must_use]
-    pub fn new(columns: Vec<TableColumn>, total_rows: usize, row_height_px: u32, viewport_height_px: u32) -> Self {
+    pub fn new(
+        columns: Vec<TableColumn>,
+        total_rows: usize,
+        row_height_px: u32,
+        viewport_height_px: u32,
+    ) -> Self {
         Self {
             columns,
             total_rows,
@@ -331,13 +347,21 @@ impl TableState {
             return false;
         }
         self.sort = match self.sort {
-            Some(SortColumn { column_index: idx, direction: SortDirection::Ascending }) if idx == column_index => {
-                Some(SortColumn { column_index, direction: SortDirection::Descending })
-            }
-            Some(SortColumn { column_index: idx, direction: SortDirection::Descending }) if idx == column_index => {
-                None
-            }
-            _ => Some(SortColumn { column_index, direction: SortDirection::Ascending }),
+            Some(SortColumn {
+                column_index: idx,
+                direction: SortDirection::Ascending,
+            }) if idx == column_index => Some(SortColumn {
+                column_index,
+                direction: SortDirection::Descending,
+            }),
+            Some(SortColumn {
+                column_index: idx,
+                direction: SortDirection::Descending,
+            }) if idx == column_index => None,
+            _ => Some(SortColumn {
+                column_index,
+                direction: SortDirection::Ascending,
+            }),
         };
         true
     }
@@ -389,11 +413,17 @@ impl TableState {
     #[must_use]
     pub fn visible_range(&self) -> VirtualRange {
         if self.total_rows == 0 {
-            return VirtualRange { start: 0, end: 0, offset_y: 0 };
+            return VirtualRange {
+                start: 0,
+                end: 0,
+                offset_y: 0,
+            };
         }
         let first_visible = (self.scroll_offset_px / self.row_height_px) as usize;
         let visible_count = (self.viewport_height_px / self.row_height_px) as usize + 1;
-        let start = first_visible.saturating_sub(self.overscan).min(self.total_rows);
+        let start = first_visible
+            .saturating_sub(self.overscan)
+            .min(self.total_rows);
         let end = (first_visible + visible_count + self.overscan).min(self.total_rows);
         VirtualRange {
             start,

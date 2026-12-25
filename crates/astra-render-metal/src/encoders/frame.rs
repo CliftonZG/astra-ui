@@ -52,11 +52,14 @@ pub fn build_scissored_quad_batches(
     let mut batches: Vec<ScissoredQuadBatch> = Vec::new();
     let mut current: Vec<MetalQuadVertex> = Vec::new();
 
-    let flush = |clips: &ClipStack, current: &mut Vec<MetalQuadVertex>, batches: &mut Vec<ScissoredQuadBatch>| {
+    let flush = |clips: &ClipStack,
+                 current: &mut Vec<MetalQuadVertex>,
+                 batches: &mut Vec<ScissoredQuadBatch>| {
         if current.is_empty() {
             return;
         }
-        if let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1) {
+        if let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+        {
             batches.push(ScissoredQuadBatch {
                 vertices: std::mem::take(current),
                 scissor,
@@ -69,7 +72,9 @@ pub fn build_scissored_quad_batches(
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
         match *cmd {
-            DrawCommand::PushLayer { opacity: layer_op, .. } => {
+            DrawCommand::PushLayer {
+                opacity: layer_op, ..
+            } => {
                 opacity_stack.push((opacity * layer_op).clamp(0.0, 1.0));
             }
             DrawCommand::PopLayer => {
@@ -86,8 +91,17 @@ pub fn build_scissored_quad_batches(
                 clips.pop();
             }
             DrawCommand::FillRect { rect, color } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
-                    push_metal_quad(&mut current, rect, viewport, color_to_linear(color, opacity), 0.0);
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_some()
+                {
+                    push_metal_quad(
+                        &mut current,
+                        rect,
+                        viewport,
+                        color_to_linear(color, opacity),
+                        0.0,
+                    );
                 }
             }
             DrawCommand::RoundedRect {
@@ -95,8 +109,17 @@ pub fn build_scissored_quad_batches(
                 radius,
                 color,
             } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
-                    push_metal_quad(&mut current, rect, viewport, color_to_linear(color, opacity), radius);
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_some()
+                {
+                    push_metal_quad(
+                        &mut current,
+                        rect,
+                        viewport,
+                        color_to_linear(color, opacity),
+                        radius,
+                    );
                 }
             }
             DrawCommand::RoundedBorder {
@@ -105,7 +128,10 @@ pub fn build_scissored_quad_batches(
                 width,
                 color,
             } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_some()
+                {
                     push_metal_quad_styled(
                         &mut current,
                         rect,
@@ -117,13 +143,40 @@ pub fn build_scissored_quad_batches(
                 }
             }
             DrawCommand::StrokeRect { rect, width, color } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_some()
+                {
                     let w = width.max(0.5);
                     let c = color_to_linear(color, opacity);
-                    push_metal_quad(&mut current, Rect::new(rect.x, rect.y, rect.width, w), viewport, c, 0.0);
-                    push_metal_quad(&mut current, Rect::new(rect.x, rect.y + rect.height - w, rect.width, w), viewport, c, 0.0);
-                    push_metal_quad(&mut current, Rect::new(rect.x, rect.y, w, rect.height), viewport, c, 0.0);
-                    push_metal_quad(&mut current, Rect::new(rect.x + rect.width - w, rect.y, w, rect.height), viewport, c, 0.0);
+                    push_metal_quad(
+                        &mut current,
+                        Rect::new(rect.x, rect.y, rect.width, w),
+                        viewport,
+                        c,
+                        0.0,
+                    );
+                    push_metal_quad(
+                        &mut current,
+                        Rect::new(rect.x, rect.y + rect.height - w, rect.width, w),
+                        viewport,
+                        c,
+                        0.0,
+                    );
+                    push_metal_quad(
+                        &mut current,
+                        Rect::new(rect.x, rect.y, w, rect.height),
+                        viewport,
+                        c,
+                        0.0,
+                    );
+                    push_metal_quad(
+                        &mut current,
+                        Rect::new(rect.x + rect.width - w, rect.y, w, rect.height),
+                        viewport,
+                        c,
+                        0.0,
+                    );
                 }
             }
             DrawCommand::Shadow {
@@ -132,12 +185,20 @@ pub fn build_scissored_quad_batches(
                 blur,
                 color,
             } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_some()
+                {
                     let b = blur.max(1.0);
                     let steps = [(1.0_f32, 0.25_f32), (0.65, 0.35), (0.3, 0.45)];
                     for (spread, weight) in steps {
                         let pad = b * spread;
-                        let r = Rect::new(rect.x - pad, rect.y - pad, rect.width + pad * 2.0, rect.height + pad * 2.0);
+                        let r = Rect::new(
+                            rect.x - pad,
+                            rect.y - pad,
+                            rect.width + pad * 2.0,
+                            rect.height + pad * 2.0,
+                        );
                         let c = color_to_linear(color, opacity * weight);
                         push_metal_quad(&mut current, r, viewport, c, radius + pad);
                     }
@@ -157,7 +218,13 @@ pub fn build_scissored_quad_batches(
                 let y = y0.min(y1);
                 let w = (x1 - x0).abs().max(1.0);
                 let h = (y1 - y0).abs().max(1.0);
-                push_metal_quad(&mut current, Rect::new(x, y, w, h), viewport, color_to_linear(color, opacity), 0.0);
+                push_metal_quad(
+                    &mut current,
+                    Rect::new(x, y, w, h),
+                    viewport,
+                    color_to_linear(color, opacity),
+                    0.0,
+                );
             }
             _ => {}
         }
@@ -197,12 +264,18 @@ pub fn build_scissored_gradient_batches(
     let mut batches: Vec<ScissoredGradientBatch> = Vec::new();
     let mut current: Vec<MetalGradientVertex> = Vec::new();
 
-    let flush = |clips: &ClipStack, current: &mut Vec<MetalGradientVertex>, batches: &mut Vec<ScissoredGradientBatch>| {
+    let flush = |clips: &ClipStack,
+                 current: &mut Vec<MetalGradientVertex>,
+                 batches: &mut Vec<ScissoredGradientBatch>| {
         if current.is_empty() {
             return;
         }
-        if let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1) {
-            batches.push(ScissoredGradientBatch { vertices: std::mem::take(current), scissor });
+        if let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+        {
+            batches.push(ScissoredGradientBatch {
+                vertices: std::mem::take(current),
+                scissor,
+            });
         } else {
             current.clear();
         }
@@ -211,7 +284,9 @@ pub fn build_scissored_gradient_batches(
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
         match *cmd {
-            DrawCommand::PushLayer { opacity: op, .. } => opacity_stack.push((opacity * op).clamp(0.0, 1.0)),
+            DrawCommand::PushLayer { opacity: op, .. } => {
+                opacity_stack.push((opacity * op).clamp(0.0, 1.0))
+            }
             DrawCommand::PopLayer => {
                 if opacity_stack.len() > 1 {
                     opacity_stack.pop();
@@ -225,8 +300,17 @@ pub fn build_scissored_gradient_batches(
                 flush(&clips, &mut current, &mut batches);
                 clips.pop();
             }
-            DrawCommand::LinearGradient { rect, radius, angle_deg, start_color, end_color } => {
-                if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_none() {
+            DrawCommand::LinearGradient {
+                rect,
+                radius,
+                angle_deg,
+                start_color,
+                end_color,
+            } => {
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
                     continue;
                 }
                 let s = color_to_linear(start_color, opacity);
@@ -246,8 +330,12 @@ pub fn build_scissored_gradient_batches(
                 let bl = to_ndc(rect.x, rect.y + rect.height);
                 let br = to_ndc(rect.x + rect.width, rect.y + rect.height);
                 current.extend_from_slice(&[
-                    mk(tl, [0.0, 0.0]), mk(tr, [1.0, 0.0]), mk(bl, [0.0, 1.0]),
-                    mk(tr, [1.0, 0.0]), mk(br, [1.0, 1.0]), mk(bl, [0.0, 1.0]),
+                    mk(tl, [0.0, 0.0]),
+                    mk(tr, [1.0, 0.0]),
+                    mk(bl, [0.0, 1.0]),
+                    mk(tr, [1.0, 0.0]),
+                    mk(br, [1.0, 1.0]),
+                    mk(bl, [0.0, 1.0]),
                 ]);
             }
             _ => {}
@@ -271,7 +359,12 @@ pub fn build_scissored_image_batches(
     let mut clips = ClipStack::new();
     let mut opacity_stack = vec![1.0_f32];
     let mut batches: Vec<ScissoredImageBatch> = Vec::new();
-    let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    let white = ColorRgba {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
 
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
@@ -295,10 +388,16 @@ pub fn build_scissored_image_batches(
                 continue;
             }
             DrawCommand::ImageBlit { rect, texture_id } => (rect, 0.0, texture_id, white),
-            DrawCommand::RoundedImage { rect, radius, texture_id, tint } => (rect, radius, texture_id, tint),
+            DrawCommand::RoundedImage {
+                rect,
+                radius,
+                texture_id,
+                tint,
+            } => (rect, radius, texture_id, tint),
             _ => continue,
         };
-        let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1) else {
+        let Some(scissor) = clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+        else {
             continue;
         };
         let c = color_to_linear(tint, opacity);
@@ -319,8 +418,12 @@ pub fn build_scissored_image_batches(
             texture_id,
             scissor,
             vertices: vec![
-                mk(tl, [0.0, 0.0]), mk(tr, [1.0, 0.0]), mk(bl, [0.0, 1.0]),
-                mk(tr, [1.0, 0.0]), mk(br, [1.0, 1.0]), mk(bl, [0.0, 1.0]),
+                mk(tl, [0.0, 0.0]),
+                mk(tr, [1.0, 0.0]),
+                mk(bl, [0.0, 1.0]),
+                mk(tr, [1.0, 0.0]),
+                mk(br, [1.0, 1.0]),
+                mk(bl, [0.0, 1.0]),
             ],
         });
     }

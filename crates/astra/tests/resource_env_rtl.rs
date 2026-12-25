@@ -1,10 +1,12 @@
 use astra::host::DeclarativeHost;
 use astra::prelude::*;
 use astra::render::DrawCommand;
-use astra::resources::{SharedCatalog, tr, tr_args};
+use astra::resources::{tr, tr_args, SharedCatalog};
 use astra::testing::TestScene;
 use astra::text_input::TextInputEvent;
-use astra_platform::{LayoutDirection, Locale, PluralCategory, PluralForms, ResourceKey, StringCatalog};
+use astra_platform::{
+    LayoutDirection, Locale, PluralCategory, PluralForms, ResourceKey, StringCatalog,
+};
 use astra_widgets::ScrollPhase;
 
 fn sample_catalog() -> SharedCatalog {
@@ -55,7 +57,11 @@ fn two_hosts_isolate_locale_and_direction_and_skip_unrelated_catalog_edits() {
     let build = || {
         hstack(8.)
             .push(tr("nav.title", "Fallback").size(120., 28.))
-            .push(button("Send").resource_key("action.send").on_click_id("send"))
+            .push(
+                button("Send")
+                    .resource_key("action.send")
+                    .on_click_id("send"),
+            )
             .size(360., 48.)
     };
 
@@ -79,7 +85,10 @@ fn two_hosts_isolate_locale_and_direction_and_skip_unrelated_catalog_edits() {
         .iter()
         .any(|(t, align, _)| t == "البريد الوارد" && *align == TextAlign::End));
     assert!(en_frame.semantics.iter().any(|s| s.label == "Inbox"));
-    assert!(ar_frame.semantics.iter().any(|s| s.label == "البريد الوارد"));
+    assert!(ar_frame
+        .semantics
+        .iter()
+        .any(|s| s.label == "البريد الوارد"));
 
     // Unchanged repeated frame does zero layout and zero paint work.
     let idle = english.render(build());
@@ -160,7 +169,9 @@ fn locale_switch_en_fr_ar_preserves_keyed_draft_focus_selection_undo_ime_and_scr
     scene.dispatch(UiEvent::Text(TextInputEvent::Insert("world".into())));
     scene.dispatch(UiEvent::Text(TextInputEvent::MoveWordLeft { extend: true }));
     scene.dispatch(UiEvent::Text(TextInputEvent::ImePreedit(Some("わ".into()))));
-    assert!(scene.host.handle_scroll(50., 150., 0., 44., ScrollPhase::Moved));
+    assert!(scene
+        .host
+        .handle_scroll(50., 150., 0., 44., ScrollPhase::Moved));
 
     for (tag, expected_count, expected_rtl) in [
         ("fr", "3 messages reçus", false),
@@ -178,7 +189,10 @@ fn locale_switch_en_fr_ar_preserves_keyed_draft_focus_selection_undo_ime_and_scr
         assert_eq!(state.ime_preedit.as_deref(), Some("わ"));
         assert_eq!(scene.host.scroll_state("results").unwrap().offset_y, 44.);
         assert!(frame.semantics.iter().any(|s| s.label == expected_count));
-        assert!(frame.semantics.iter().any(|s| s.label == "Default fallback"));
+        assert!(frame
+            .semantics
+            .iter()
+            .any(|s| s.label == "Default fallback"));
     }
 
     // Undo history survived every locale and direction transition.
@@ -214,23 +228,23 @@ fn retained_rtl_toggle_matches_fresh_mount_and_respects_explicit_ltr_code_pane()
         vstack(8.)
             .push(
                 hstack(10.)
-                    .push(
-                        button("First")
-                            .size(80., 30.)
-                            .on_click_id("first"),
-                    )
-                    .push(
-                        button("Second")
-                            .size(100., 30.)
-                            .on_click_id("second"),
-                    )
+                    .push(button("First").size(80., 30.).on_click_id("first"))
+                    .push(button("Second").size(100., 30.).on_click_id("second"))
                     .size(374., 30.),
             )
             .push(code_pane.ltr().size(200., 24.))
             .push(
                 hstack(8.)
-                    .push(text("logical").text_align(TextAlignMode::Start).size(90., 20.))
-                    .push(text("physical-left").text_align(TextAlignMode::Left).size(90., 20.))
+                    .push(
+                        text("logical")
+                            .text_align(TextAlignMode::Start)
+                            .size(90., 20.),
+                    )
+                    .push(
+                        text("physical-left")
+                            .text_align(TextAlignMode::Left)
+                            .size(90., 20.),
+                    )
                     .size(374., 24.),
             )
             .pad_logical(20., 8., 6., 8.)
@@ -241,7 +255,11 @@ fn retained_rtl_toggle_matches_fresh_mount_and_respects_explicit_ltr_code_pane()
     let mut retained = DeclarativeHost::default();
     retained.mount(build(), bounds);
     let ltr_first = retained.hit_targets.target_by_action("first").unwrap().rect;
-    let ltr_second = retained.hit_targets.target_by_action("second").unwrap().rect;
+    let ltr_second = retained
+        .hit_targets
+        .target_by_action("second")
+        .unwrap()
+        .rect;
     assert!(ltr_first.x < ltr_second.x);
     assert_eq!(ltr_first.x, 20.0);
 
@@ -256,7 +274,11 @@ fn retained_rtl_toggle_matches_fresh_mount_and_respects_explicit_ltr_code_pane()
     assert_eq!(retained.hit_targets.targets(), fresh.hit_targets.targets());
 
     let rtl_first = retained.hit_targets.target_by_action("first").unwrap().rect;
-    let rtl_second = retained.hit_targets.target_by_action("second").unwrap().rect;
+    let rtl_second = retained
+        .hit_targets
+        .target_by_action("second")
+        .unwrap()
+        .rect;
     // Logical padding (start=20, end=6) swaps in RTL: left=6, right=20.
     // Inside width 374 starting at x=6, First (w=80) sits at the right edge: 6 + 374 - 80 = 300.
     assert!((rtl_first.x - 300.0).abs() < 0.1, "got {rtl_first:?}");
@@ -274,9 +296,20 @@ fn retained_rtl_toggle_matches_fresh_mount_and_respects_explicit_ltr_code_pane()
     );
 
     // Explicit `.ltr()` code pane keeps LTR child ordering inside an RTL host.
-    let code_a = retained.hit_targets.target_by_action("code-a").unwrap().rect;
-    let code_b = retained.hit_targets.target_by_action("code-b").unwrap().rect;
-    assert!(code_a.x < code_b.x, "code pane must remain LTR: {code_a:?} vs {code_b:?}");
+    let code_a = retained
+        .hit_targets
+        .target_by_action("code-a")
+        .unwrap()
+        .rect;
+    let code_b = retained
+        .hit_targets
+        .target_by_action("code-b")
+        .unwrap()
+        .rect;
+    assert!(
+        code_a.x < code_b.x,
+        "code pane must remain LTR: {code_a:?} vs {code_b:?}"
+    );
 
     // Logical "start" flips to TextAlign::End in RTL, while physical "left" stays Start.
     let texts = aligned_texts(retained.display_list());
@@ -292,7 +325,10 @@ fn retained_rtl_toggle_matches_fresh_mount_and_respects_explicit_ltr_code_pane()
     retained.reconcile(build(), bounds);
     let mut fresh_ltr = DeclarativeHost::default();
     fresh_ltr.mount(build(), bounds);
-    assert_eq!(retained.hit_targets.targets(), fresh_ltr.hit_targets.targets());
+    assert_eq!(
+        retained.hit_targets.targets(),
+        fresh_ltr.hit_targets.targets()
+    );
 }
 
 #[test]
@@ -301,7 +337,11 @@ fn placeholder_validation_detects_missing_and_extra_tokens() {
     let fr = Locale::parse("fr").unwrap();
     let mut catalog = StringCatalog::new(en.clone());
     catalog.insert(en, "files.count", "{user} opened {count} files");
-    catalog.insert(fr.clone(), "files.count", "{user} a ouvert {total} fichiers");
+    catalog.insert(
+        fr.clone(),
+        "files.count",
+        "{user} a ouvert {total} fichiers",
+    );
     let mismatches = catalog.validate_placeholders();
     assert_eq!(mismatches.len(), 1);
     assert_eq!(mismatches[0].locale, fr);

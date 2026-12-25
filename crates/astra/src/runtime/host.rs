@@ -56,7 +56,11 @@ impl DeclarativeHost {
     /// Build and reconcile a view, recording component dependencies automatically.
     /// Prefer this when invoking `#[component]` builders: the closure starts before
     /// any component reads, unlike passing an already-built view to `reconcile`.
-    pub fn render<V: View>(&mut self, constraints: Constraints, build: impl FnOnce() -> V) -> FrameProfile {
+    pub fn render<V: View>(
+        &mut self,
+        constraints: Constraints,
+        build: impl FnOnce() -> V,
+    ) -> FrameProfile {
         let _scope = self.render_scope();
         self.reconcile(build(), constraints)
     }
@@ -66,9 +70,13 @@ impl DeclarativeHost {
     /// builds; ordinary builds use a zero-sized no-op guard.
     pub fn render_scope(&self) -> RenderScope {
         #[cfg(feature = "hot-reload")]
-        { self.surface.begin_render() }
+        {
+            self.surface.begin_render()
+        }
         #[cfg(not(feature = "hot-reload"))]
-        { RenderScope }
+        {
+            RenderScope
+        }
     }
 
     pub fn refresh(&mut self, constraints: Constraints) -> Option<FrameProfile> {

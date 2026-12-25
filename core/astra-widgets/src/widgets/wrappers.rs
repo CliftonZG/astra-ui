@@ -71,7 +71,8 @@ mod tests {
     #[test]
     fn wrappers_tag_kind_wrap_one_child_and_allocate_unique_ids() {
         let mut id = 1;
-        let node = sensor("hero", sticky(opaque(themer(false, Text::new("hi"))))).into_node(&mut id);
+        let node =
+            sensor("hero", sticky(opaque(themer(false, Text::new("hi"))))).into_node(&mut id);
         assert_eq!(node.kind, "Sensor");
         assert_eq!(node.label.as_deref(), Some("hero"));
         let sticky_n = &node.children[0];
@@ -79,7 +80,10 @@ mod tests {
         let opaque_n = &sticky_n.children[0];
         assert_eq!(opaque_n.kind, "Opaque");
         let themer_n = &opaque_n.children[0];
-        assert_eq!((themer_n.kind.as_str(), themer_n.label.as_deref()), ("Themer", Some("light")));
+        assert_eq!(
+            (themer_n.kind.as_str(), themer_n.label.as_deref()),
+            ("Themer", Some("light"))
+        );
         assert_eq!(themer_n.children[0].kind, "Text");
         assert_eq!(id, 6);
     }

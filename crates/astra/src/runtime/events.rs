@@ -57,6 +57,11 @@ pub enum UiEvent {
         dy: f32,
         phase: ScrollPhase,
     },
+    /// Secondary (right) button press, for context menus.
+    PointerSecondary {
+        x: f32,
+        y: f32,
+    },
     KeyDown {
         key: String,
         mods: KeyMods,
@@ -130,15 +135,14 @@ impl AstraApp {
                 if self.dragging_split_id.is_none() {
                     self.begin_tab_drag(x, y);
                 }
-                self.dragging_text_id = if self.dragging_split_id.is_some()
-                    || self.dragging_tab.is_some()
-                {
-                    None
-                } else {
-                    self.hit_targets
-                        .focused_id()
-                        .filter(|&id| self.is_text_field_node(id))
-                };
+                self.dragging_text_id =
+                    if self.dragging_split_id.is_some() || self.dragging_tab.is_some() {
+                        None
+                    } else {
+                        self.hit_targets
+                            .focused_id()
+                            .filter(|&id| self.is_text_field_node(id))
+                    };
                 let focus_changed = self.hit_targets.focused_id() != prev_focus;
                 let handled = action.is_some()
                     || focus_changed
@@ -149,6 +153,22 @@ impl AstraApp {
                     action,
                     needs_redraw: handled,
                     handled,
+                }
+            }
+            UiEvent::PointerSecondary { x, y } => {
+                // An open overlay (e.g. a context menu) closes on a click outside it first.
+                if self.overlays.handle_outside_click(x, y) {
+                    return EventOutcome {
+                        action: None,
+                        needs_redraw: true,
+                        handled: true,
+                    };
+                }
+                let action = self.pointer_right_click(x, y);
+                EventOutcome {
+                    action: action.clone(),
+                    needs_redraw: action.is_some(),
+                    handled: action.is_some(),
                 }
             }
             UiEvent::PointerMultiClick { x, y, count } => {

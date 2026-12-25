@@ -417,14 +417,20 @@ mod tests {
         };
         assert!(!apply_text_event_with_policy(
             &mut state,
-            TextInputEvent::PageDown { lines: 3, extend: false },
+            TextInputEvent::PageDown {
+                lines: 3,
+                extend: false
+            },
             &no_page,
         ));
         assert_eq!(state.line_col().0, 1);
 
         assert!(apply_text_event(
             &mut state,
-            TextInputEvent::PageDown { lines: 3, extend: false },
+            TextInputEvent::PageDown {
+                lines: 3,
+                extend: false
+            },
         ));
         assert_eq!(state.line_col().0, 4);
     }
@@ -436,20 +442,60 @@ mod tests {
         let ro = TextInputPolicy::read_only();
 
         // Mutations and IME must be blocked.
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Insert("X".into()), &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Backspace, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteForward, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordBackward, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordForward, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Undo, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::Redo, &ro));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::ImeCommit("あ".into()), &ro));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Insert("X".into()),
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Backspace,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteForward,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteWordBackward,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteWordForward,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Undo,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Redo,
+            &ro
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::ImeCommit("あ".into()),
+            &ro
+        ));
         assert_eq!(state.text, "secret token");
 
         // Navigation and selection must still work.
-        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::MoveWordRight { extend: true }, &ro));
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::MoveWordRight { extend: true },
+            &ro
+        ));
         assert_eq!(state.selected_text(), Some("secret"));
-        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::SelectAll, &ro));
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::SelectAll,
+            &ro
+        ));
         assert_eq!(state.selected_text(), Some("secret token"));
     }
 
@@ -459,14 +505,30 @@ mod tests {
         state.cursor = 0;
         let pw = TextInputPolicy::password();
 
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::MoveWordRight { extend: false }, &pw));
-        assert!(!apply_text_event_with_policy(&mut state, TextInputEvent::DeleteWordForward, &pw));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::MoveWordRight { extend: false },
+            &pw
+        ));
+        assert!(!apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::DeleteWordForward,
+            &pw
+        ));
         assert_eq!(state.cursor, 0);
         assert_eq!(state.text, "hunter2 secret");
 
-        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::MoveRight { extend: false }, &pw));
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::MoveRight { extend: false },
+            &pw
+        ));
         assert_eq!(state.cursor, 1);
-        assert!(apply_text_event_with_policy(&mut state, TextInputEvent::Insert("!".into()), &pw));
+        assert!(apply_text_event_with_policy(
+            &mut state,
+            TextInputEvent::Insert("!".into()),
+            &pw
+        ));
         assert_eq!(state.text, "h!unter2 secret");
     }
 }

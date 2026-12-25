@@ -98,7 +98,10 @@ impl<T: Send + 'static> LiveFile<T> {
 
     /// Consume the latest edit along with when the watcher first observed the change.
     pub(crate) fn take_stamped(&mut self) -> Option<(Result<T, String>, Instant)> {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
     }
 }
 

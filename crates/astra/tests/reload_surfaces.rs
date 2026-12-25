@@ -1,8 +1,13 @@
 #![cfg(feature = "hot-reload")]
 
-use astra::prelude::*;
 use astra::devtools::ReloadReport;
-use std::{fs, path::PathBuf, sync::mpsc, time::{Duration, Instant}};
+use astra::prelude::*;
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 #[path = "support/reload_child.rs"]
 mod child;
@@ -29,7 +34,13 @@ fn conditional(show_child: bool) -> impl View {
 }
 
 fn render<V: View>(host: &mut DeclarativeHost, build: impl FnOnce() -> V) {
-    host.render(Constraints { max_width: 300., max_height: 200. }, build);
+    host.render(
+        Constraints {
+            max_width: 300.,
+            max_height: 200.,
+        },
+        build,
+    );
 }
 
 struct Fixture {
@@ -40,18 +51,38 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("astra-surfaces-{name}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("astra-surfaces-{name}-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("reload_surfaces.rs"), include_str!("reload_surfaces.rs")).unwrap();
-        fs::write(root.join("reload_child.rs"), include_str!("support/reload_child.rs")).unwrap();
-        fs::write(root.join("reload_forward.rs"), include_str!("support/reload_forward.rs")).unwrap();
+        fs::write(
+            root.join("reload_surfaces.rs"),
+            include_str!("reload_surfaces.rs"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("reload_child.rs"),
+            include_str!("support/reload_child.rs"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("reload_forward.rs"),
+            include_str!("support/reload_forward.rs"),
+        )
+        .unwrap();
         let checkout = root.clone();
         let (send, events) = mpsc::channel();
         let guard = HotReload::install_with_paths(
-            move || { let _ = send.send(()); },
+            move || {
+                let _ = send.send(());
+            },
             move |path| checkout.join(path.file_name().unwrap()),
-        ).unwrap();
-        Self { root, events, _guard: guard }
+        )
+        .unwrap();
+        Self {
+            root,
+            events,
+            _guard: guard,
+        }
     }
 
     fn initial(&self, files: usize) {
@@ -64,7 +95,9 @@ impl Fixture {
     fn next_update(&self) -> ReloadReport {
         let until = Instant::now() + Duration::from_secs(3);
         loop {
-            self.events.recv_timeout(until.saturating_duration_since(Instant::now())).unwrap();
+            self.events
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+                .unwrap();
             let report = HotReload::apply_report();
             if report.changed() || !report.rejected.is_empty() {
                 return report;
@@ -73,8 +106,11 @@ impl Fixture {
     }
 
     fn primary_text(&self, text: &str) {
-        fs::write(self.root.join("reload_surfaces.rs"),
-            include_str!("reload_surfaces.rs").replacen("\"Primary\"", &format!("{text:?}"), 1)).unwrap();
+        fs::write(
+            self.root.join("reload_surfaces.rs"),
+            include_str!("reload_surfaces.rs").replacen("\"Primary\"", &format!("{text:?}"), 1),
+        )
+        .unwrap();
     }
 }
 
@@ -126,7 +162,10 @@ fn edits_target_all_instances_of_one_component_but_not_its_sibling() {
     fixture.primary_text("New host");
     let report = fixture.next_update();
     assert!(replacement.reload_affected(&report));
-    assert!(report.affected_surfaces.iter().all(|id| !previous_surfaces.contains(id)));
+    assert!(report
+        .affected_surfaces
+        .iter()
+        .all(|id| !previous_surfaces.contains(id)));
 }
 
 #[test]
@@ -136,10 +175,18 @@ fn conditional_modules_resume_with_current_source_and_last_good_values() {
     render(&mut host, || conditional(true));
     fixture.initial(2);
     let child_path = fixture.root.join("reload_child.rs");
-    fs::write(&child_path, include_str!("support/reload_child.rs").replace("\"Child\"", "\"Edited child\"")).unwrap();
+    fs::write(
+        &child_path,
+        include_str!("support/reload_child.rs").replace("\"Child\"", "\"Edited child\""),
+    )
+    .unwrap();
     assert!(host.reload_affected(&fixture.next_update()));
     render(&mut host, || conditional(false));
-    fs::write(&child_path, include_str!("support/reload_child.rs").replace("\"Child\"", "\"While hidden\"")).unwrap();
+    fs::write(
+        &child_path,
+        include_str!("support/reload_child.rs").replace("\"Child\"", "\"While hidden\""),
+    )
+    .unwrap();
     render(&mut host, || conditional(true));
     let report = fixture.next_update();
     assert!(host.reload_affected(&report));
@@ -166,8 +213,11 @@ fn components_without_literal_slots_still_register_their_source() {
     let mut host = DeclarativeHost::default();
     render(&mut host, forward::view);
     fixture.initial(2);
-    fs::write(fixture.root.join("reload_forward.rs"),
-        include_str!("support/reload_forward.rs").replace("super::primary()", "super::secondary()")).unwrap();
+    fs::write(
+        fixture.root.join("reload_forward.rs"),
+        include_str!("support/reload_forward.rs").replace("super::primary()", "super::secondary()"),
+    )
+    .unwrap();
     let report = fixture.next_update();
     assert!(!host.reload_affected(&report));
     assert!(report.rejected[0].path.ends_with("reload_forward.rs"));
@@ -182,7 +232,10 @@ fn components_without_literal_slots_still_register_their_source() {
 #[test]
 fn headless_scene_builders_participate_in_surface_routing() {
     let fixture = Fixture::new("scene");
-    let mut scene = astra::testing::TestScene::new(Constraints { max_width: 300., max_height: 80. });
+    let mut scene = astra::testing::TestScene::new(Constraints {
+        max_width: 300.,
+        max_height: 80.,
+    });
     scene.render_with(primary);
     fixture.initial(1);
     fixture.primary_text("Preview edit");

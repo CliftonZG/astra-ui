@@ -4,7 +4,9 @@
 //! Run with:
 //! `cargo run -p astra-render-wgpu --example studio_shell`
 
-use astra_render::{ColorRgba, DisplayList, DrawCommand, FramePlan, LayerId, Rect, RenderBackend, RenderTree};
+use astra_render::{
+    ColorRgba, DisplayList, DrawCommand, FramePlan, LayerId, Rect, RenderBackend, RenderTree,
+};
 use astra_render_wgpu::WgpuBackend;
 use astra_text::FontStyle;
 use astra_widgets::{ScrollState, TextInputState, TreeNode, TreeViewState};
@@ -131,14 +133,62 @@ struct StudioShellApp {
 impl StudioShellApp {
     fn new() -> Self {
         let tree = TreeViewState::new(vec![
-            TreeNode { id: "d-studio".into(), label: "agentim-studio".into(), is_dir: true, depth: 0, expanded: true },
-            TreeNode { id: "d-core".into(), label: "core-rust".into(), is_dir: true, depth: 1, expanded: true },
-            TreeNode { id: "main.rs".into(), label: "lib.rs".into(), is_dir: false, depth: 2, expanded: false },
-            TreeNode { id: "canvas.rs".into(), label: "spatial_canvas_ffi.rs".into(), is_dir: false, depth: 2, expanded: false },
-            TreeNode { id: "d-astra".into(), label: "astra-ui".into(), is_dir: true, depth: 0, expanded: true },
-            TreeNode { id: "counter.rs".into(), label: "counter.rs".into(), is_dir: false, depth: 1, expanded: false },
-            TreeNode { id: "shader.wgsl".into(), label: "shader.wgsl".into(), is_dir: false, depth: 1, expanded: false },
-            TreeNode { id: "README.md".into(), label: "README.md".into(), is_dir: false, depth: 0, expanded: false },
+            TreeNode {
+                id: "d-studio".into(),
+                label: "agentim-studio".into(),
+                is_dir: true,
+                depth: 0,
+                expanded: true,
+            },
+            TreeNode {
+                id: "d-core".into(),
+                label: "core-rust".into(),
+                is_dir: true,
+                depth: 1,
+                expanded: true,
+            },
+            TreeNode {
+                id: "main.rs".into(),
+                label: "lib.rs".into(),
+                is_dir: false,
+                depth: 2,
+                expanded: false,
+            },
+            TreeNode {
+                id: "canvas.rs".into(),
+                label: "spatial_canvas_ffi.rs".into(),
+                is_dir: false,
+                depth: 2,
+                expanded: false,
+            },
+            TreeNode {
+                id: "d-astra".into(),
+                label: "astra-ui".into(),
+                is_dir: true,
+                depth: 0,
+                expanded: true,
+            },
+            TreeNode {
+                id: "counter.rs".into(),
+                label: "counter.rs".into(),
+                is_dir: false,
+                depth: 1,
+                expanded: false,
+            },
+            TreeNode {
+                id: "shader.wgsl".into(),
+                label: "shader.wgsl".into(),
+                is_dir: false,
+                depth: 1,
+                expanded: false,
+            },
+            TreeNode {
+                id: "README.md".into(),
+                label: "README.md".into(),
+                is_dir: false,
+                depth: 0,
+                expanded: false,
+            },
         ]);
 
         let mut buffers = BTreeMap::new();
@@ -212,7 +262,12 @@ impl StudioShellApp {
         render_tree.insert_on_layer(NODE_EDITOR, LayerId::BACKDROP, full, None);
         render_tree.insert_on_layer(NODE_AI, LayerId::BACKDROP, full, None);
         render_tree.insert_on_layer(NODE_STATUS, LayerId::BACKDROP, full, None);
-        render_tree.insert_on_layer(NODE_CARET_OVERLAY, LayerId::OVERLAY, Rect::new(300.0, 92.0, 2.0, 18.0), None);
+        render_tree.insert_on_layer(
+            NODE_CARET_OVERLAY,
+            LayerId::OVERLAY,
+            Rect::new(300.0, 92.0, 2.0, 18.0),
+            None,
+        );
 
         let mut app = Self {
             window: None,
@@ -255,7 +310,12 @@ impl StudioShellApp {
         let ai_w = 320.0;
         let body_h = (self.logical_size.1 - toolbar_h - status_h).max(160.0);
         let editor_w = (self.logical_size.0 - sidebar_w - ai_w).max(240.0);
-        Rect::new(sidebar_w, toolbar_h + tab_h, editor_w, (body_h - tab_h).max(80.0))
+        Rect::new(
+            sidebar_w,
+            toolbar_h + tab_h,
+            editor_w,
+            (body_h - tab_h).max(80.0),
+        )
     }
 
     fn caret_rect(&self) -> Rect {
@@ -268,12 +328,19 @@ impl StudioShellApp {
             .get(&self.active_file)
             .map_or((1, 1), TextInputState::line_col);
         let cx = sidebar_w + 56.0 + (col.saturating_sub(1) as f32) * 7.8;
-        let cy = toolbar_h + tab_h + 14.0 - self.editor_scroll.offset_y + (line.saturating_sub(1) as f32) * line_h;
+        let cy = toolbar_h + tab_h + 14.0 - self.editor_scroll.offset_y
+            + (line.saturating_sub(1) as f32) * line_h;
         Rect::new(cx, cy, 2.0, 17.0)
     }
 
     fn mark_backdrop_all_dirty(&mut self) {
-        for id in [NODE_TOOLBAR, NODE_EXPLORER, NODE_EDITOR, NODE_AI, NODE_STATUS] {
+        for id in [
+            NODE_TOOLBAR,
+            NODE_EXPLORER,
+            NODE_EDITOR,
+            NODE_AI,
+            NODE_STATUS,
+        ] {
             self.render_tree.mark_paint_dirty(id);
         }
         self.refresh_caret_overlay(true);
@@ -287,7 +354,8 @@ impl StudioShellApp {
         let cr = self.caret_rect();
         // Expand by 3px so optional damage box fits cleanly inside the tracked rect.
         let padded = Rect::new(cr.x - 3.0, cr.y - 3.0, cr.width + 6.0, cr.height + 6.0);
-        self.render_tree.set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
+        self.render_tree
+            .set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
         self.render_tree.update_bounds(NODE_CARET_OVERLAY, padded);
     }
 
@@ -321,7 +389,11 @@ impl StudioShellApp {
         };
         let (w, h) = self.logical_size;
         let viewport = Rect::new(0.0, 0.0, w, h);
-        let pal = if self.dark_mode { Palette::dark() } else { Palette::light() };
+        let pal = if self.dark_mode {
+            Palette::dark()
+        } else {
+            Palette::light()
+        };
         backend.set_clear_color(pal.bg.r as f64, pal.bg.g as f64, pal.bg.b as f64, 1.0);
 
         let toolbar_h = 44.0;
@@ -334,7 +406,8 @@ impl StudioShellApp {
         let editor_w = (w - sidebar_w - ai_w).max(220.0);
         let ai_x = editor_x + editor_w;
 
-        let caret_vis = self.caret_visible && self.window_focused && self.focus == FocusPane::Editor;
+        let caret_vis =
+            self.caret_visible && self.window_focused && self.focus == FocusPane::Editor;
         let show_dmg = self.show_damage_box;
         let dark = self.dark_mode;
         let active_file = self.active_file.clone();
@@ -582,7 +655,9 @@ impl ApplicationHandler for StudioShellApp {
         let viewport = Rect::new(0.0, 0.0, self.logical_size.0, self.logical_size.1);
         if !self.window_focused
             || self.focus != FocusPane::Editor
-            || !self.render_tree.is_node_visible(NODE_CARET_OVERLAY, viewport)
+            || !self
+                .render_tree
+                .is_node_visible(NODE_CARET_OVERLAY, viewport)
         {
             // Zero idle CPU wakeups when window is unfocused, caret isn't active, or caret is clipped out.
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -647,14 +722,23 @@ impl ApplicationHandler for StudioShellApp {
                 }
                 self.request_redraw();
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
                 let (x, y) = self.cursor_pos;
                 if let Some(zone) = self
                     .hit_zones_by_node
                     .values()
                     .flat_map(|zones| zones.iter())
                     .rev()
-                    .find(|z| x >= z.rect.x && x <= z.rect.x + z.rect.width && y >= z.rect.y && y <= z.rect.y + z.rect.height)
+                    .find(|z| {
+                        x >= z.rect.x
+                            && x <= z.rect.x + z.rect.width
+                            && y >= z.rect.y
+                            && y <= z.rect.y + z.rect.height
+                    })
                     .cloned()
                 {
                     match zone.action {
@@ -697,7 +781,9 @@ impl ApplicationHandler for StudioShellApp {
                     Key::Named(NamedKey::Backspace) => {
                         match self.focus {
                             FocusPane::Editor => {
-                                if let Some(b) = self.buffers.get_mut(&self.active_file) { b.backspace(); }
+                                if let Some(b) = self.buffers.get_mut(&self.active_file) {
+                                    b.backspace();
+                                }
                                 self.render_tree.mark_paint_dirty(NODE_EDITOR);
                                 self.render_tree.mark_paint_dirty(NODE_STATUS);
                                 self.refresh_caret_overlay(true);
@@ -710,14 +796,18 @@ impl ApplicationHandler for StudioShellApp {
                         self.request_redraw();
                     }
                     Key::Named(NamedKey::ArrowLeft) => {
-                        if let Some(b) = self.buffers.get_mut(&self.active_file) { b.move_left(); }
+                        if let Some(b) = self.buffers.get_mut(&self.active_file) {
+                            b.move_left();
+                        }
                         // Caret movement alone uses partial overlay path unless line changed!
                         self.render_tree.mark_paint_dirty(NODE_STATUS);
                         self.refresh_caret_overlay(true);
                         self.request_redraw();
                     }
                     Key::Named(NamedKey::ArrowRight) => {
-                        if let Some(b) = self.buffers.get_mut(&self.active_file) { b.move_right(); }
+                        if let Some(b) = self.buffers.get_mut(&self.active_file) {
+                            b.move_right();
+                        }
                         self.render_tree.mark_paint_dirty(NODE_STATUS);
                         self.refresh_caret_overlay(true);
                         self.request_redraw();
@@ -725,7 +815,9 @@ impl ApplicationHandler for StudioShellApp {
                     Key::Named(NamedKey::Enter) => {
                         match self.focus {
                             FocusPane::Editor => {
-                                if let Some(b) = self.buffers.get_mut(&self.active_file) { b.newline(); }
+                                if let Some(b) = self.buffers.get_mut(&self.active_file) {
+                                    b.newline();
+                                }
                                 self.render_tree.mark_paint_dirty(NODE_EDITOR);
                                 self.render_tree.mark_paint_dirty(NODE_STATUS);
                                 self.refresh_caret_overlay(true);
@@ -734,7 +826,8 @@ impl ApplicationHandler for StudioShellApp {
                                 let msg = self.ai_prompt.text.trim().to_string();
                                 if !msg.is_empty() {
                                     self.ai_messages.push((true, msg.clone()));
-                                    self.ai_messages.push((false, format!("Astra received: \"{msg}\"")));
+                                    self.ai_messages
+                                        .push((false, format!("Astra received: \"{msg}\"")));
                                     self.ai_prompt.set_text("");
                                     self.render_tree.mark_paint_dirty(NODE_AI);
                                 }
@@ -745,7 +838,9 @@ impl ApplicationHandler for StudioShellApp {
                     Key::Named(NamedKey::Space) => {
                         match self.focus {
                             FocusPane::Editor => {
-                                if let Some(b) = self.buffers.get_mut(&self.active_file) { b.insert_char(' '); }
+                                if let Some(b) = self.buffers.get_mut(&self.active_file) {
+                                    b.insert_char(' ');
+                                }
                                 self.render_tree.mark_paint_dirty(NODE_EDITOR);
                                 self.render_tree.mark_paint_dirty(NODE_STATUS);
                                 self.refresh_caret_overlay(true);
@@ -761,14 +856,18 @@ impl ApplicationHandler for StudioShellApp {
                         match self.focus {
                             FocusPane::Editor => {
                                 if let Some(b) = self.buffers.get_mut(&self.active_file) {
-                                    for ch in s.chars() { b.insert_char(ch); }
+                                    for ch in s.chars() {
+                                        b.insert_char(ch);
+                                    }
                                 }
                                 self.render_tree.mark_paint_dirty(NODE_EDITOR);
                                 self.render_tree.mark_paint_dirty(NODE_STATUS);
                                 self.refresh_caret_overlay(true);
                             }
                             FocusPane::AiPrompt => {
-                                for ch in s.chars() { self.ai_prompt.insert_char(ch); }
+                                for ch in s.chars() {
+                                    self.ai_prompt.insert_char(ch);
+                                }
                                 self.render_tree.mark_paint_dirty(NODE_AI);
                             }
                         }

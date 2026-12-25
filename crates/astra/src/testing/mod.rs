@@ -65,31 +65,43 @@ impl AutomationHandler for TestScene {
                         id: *id,
                         role: format!("{:?}", n.role),
                         label: n.label.clone(),
-                        bounds: targets
-                            .iter()
-                            .find(|t| t.id == *id)
-                            .map_or([0.0; 4], |t| [t.rect.x, t.rect.y, t.rect.width, t.rect.height]),
+                        bounds: targets.iter().find(|t| t.id == *id).map_or([0.0; 4], |t| {
+                            [t.rect.x, t.rect.y, t.rect.width, t.rect.height]
+                        }),
                         focused: focused == Some(*id),
                     })
                     .collect();
                 AutomationResponse::Nodes { nodes }
             }
             AutomationCommand::ClickLabel { label } => match self.click_label(&label) {
-                Some(_) => AutomationResponse::Ok { message: format!("clicked {label}") },
+                Some(_) => AutomationResponse::Ok {
+                    message: format!("clicked {label}"),
+                },
                 None => AutomationResponse::NotFound { query: label },
             },
             AutomationCommand::InputText { text } => {
                 let out = self.dispatch(UiEvent::Text(TextInputEvent::Insert(text)));
                 if out.handled {
-                    AutomationResponse::Ok { message: "text inserted".into() }
+                    AutomationResponse::Ok {
+                        message: "text inserted".into(),
+                    }
                 } else {
-                    AutomationResponse::Error { message: "no focused text field".into() }
+                    AutomationResponse::Error {
+                        message: "no focused text field".into(),
+                    }
                 }
             }
             AutomationCommand::Resize { width, height } => {
-                match self.resize(Constraints { max_width: width, max_height: height }) {
-                    Some(_) => AutomationResponse::Ok { message: format!("resized to {width}x{height}") },
-                    None => AutomationResponse::Error { message: "scene is not mounted".into() },
+                match self.resize(Constraints {
+                    max_width: width,
+                    max_height: height,
+                }) {
+                    Some(_) => AutomationResponse::Ok {
+                        message: format!("resized to {width}x{height}"),
+                    },
+                    None => AutomationResponse::Error {
+                        message: "scene is not mounted".into(),
+                    },
                 }
             }
             AutomationCommand::GetMetrics => AutomationResponse::Metrics {
@@ -237,6 +249,38 @@ impl TestScene {
             return false;
         };
         self.invoke_action(&action)
+    }
+
+    /// Right-clicks the node with semantic `label` AND runs the `on_right_click` closure it
+    /// resolves to, as `astra-app` does on a real secondary click. Returns `true` when a handler
+    /// ran.
+    pub fn right_click_label_action(&mut self, label: &str) -> bool {
+        let Some((id, _)) = self
+            .host
+            .semantics
+            .iter()
+            .find(|(_, node)| node.label == label)
+        else {
+            return false;
+        };
+        let Some(rect) = self
+            .host
+            .hit_targets
+            .targets()
+            .iter()
+            .find(|t| t.id == *id)
+            .map(|t| t.rect)
+        else {
+            return false;
+        };
+        let outcome = self.dispatch(UiEvent::PointerSecondary {
+            x: rect.x + rect.width / 2.,
+            y: rect.y + rect.height / 2.,
+        });
+        match outcome.action {
+            Some(action) => self.invoke_action(&action),
+            None => false,
+        }
     }
 
     /// Clicks the first target for `action` AND runs the closure it resolves to (see

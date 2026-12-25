@@ -146,17 +146,26 @@ fn crlf_line_endings_never_split_and_trim_cr_from_line_end() {
     state.move_doc_start(false);
     state.move_line_end(false);
     // Caret must sit BEFORE "\r\n", not between '\r' and '\n' or after '\r'.
-    assert_eq!(state.cursor, 5, "move_line_end must stop before \\r in CRLF");
+    assert_eq!(
+        state.cursor, 5,
+        "move_line_end must stop before \\r in CRLF"
+    );
     assert_eq!(state.line_col(), (1, 6));
 
     // Stepping right across "\r\n" must jump straight to 'b' on line 2 (atomic break).
     state.move_right(false);
-    assert_eq!(state.cursor, 7, "move_right must jump across \\r\\n atomically");
+    assert_eq!(
+        state.cursor, 7,
+        "move_right must jump across \\r\\n atomically"
+    );
     assert_eq!(state.line_col(), (2, 1));
 
     // Stepping left from line 2 col 1 must jump straight back before "\r\n".
     state.move_left(false);
-    assert_eq!(state.cursor, 5, "move_left must jump across \\r\\n atomically");
+    assert_eq!(
+        state.cursor, 5,
+        "move_left must jump across \\r\\n atomically"
+    );
 
     // Triple-click line selection must exclude trailing '\r'.
     state.select_line_at_cursor();
@@ -170,7 +179,10 @@ fn cancelling_ime_preedit_does_not_push_undo_entry() {
     state.set_preedit(None);
     assert_eq!(state.ime_preedit, None);
     assert_eq!(state.text, "hello");
-    assert!(!state.undo(), "IME cancel must not create a spurious undo snapshot");
+    assert!(
+        !state.undo(),
+        "IME cancel must not create a spurious undo snapshot"
+    );
 }
 
 #[test]
@@ -180,17 +192,31 @@ fn emoji_skin_tone_and_keycap_step_and_delete_atomically() {
     keycap.move_right(false);
     assert_eq!(keycap.cursor, 1);
     keycap.move_right(false);
-    assert_eq!(keycap.cursor, keycap.text.len() - 1, "must jump over full keycap cluster");
+    assert_eq!(
+        keycap.cursor,
+        keycap.text.len() - 1,
+        "must jump over full keycap cluster"
+    );
     keycap.backspace();
-    assert_eq!(keycap.text, "ab", "backspace must remove entire keycap cluster");
+    assert_eq!(
+        keycap.text, "ab",
+        "backspace must remove entire keycap cluster"
+    );
 
     let mut skin = EditableTextState::new("x👍🏽y");
     skin.move_doc_start(false);
     skin.move_right(false);
     skin.move_right(false);
-    assert_eq!(skin.cursor, skin.text.len() - 1, "must jump over emoji + skin tone modifier");
+    assert_eq!(
+        skin.cursor,
+        skin.text.len() - 1,
+        "must jump over emoji + skin tone modifier"
+    );
     skin.backspace();
-    assert_eq!(skin.text, "xy", "backspace must remove emoji + skin tone modifier");
+    assert_eq!(
+        skin.text, "xy",
+        "backspace must remove emoji + skin tone modifier"
+    );
 }
 
 #[test]

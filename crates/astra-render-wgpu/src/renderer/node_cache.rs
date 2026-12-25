@@ -167,7 +167,12 @@ mod tests {
             origin: (10.0, 20.0),
             text: s.to_string(),
             font_size: 13.0,
-            color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
         });
         dl
     }

@@ -44,10 +44,7 @@ pub enum HapticEffect {
     /// Tier 2: Multi-step waveform rhythm.
     Waveform(Vec<HapticStep>),
     /// Tier 3: Platform-specific escape hatch (e.g. `.ahap` JSON, Android composition primitives).
-    Custom {
-        tag: String,
-        payload: Vec<u8>,
-    },
+    Custom { tag: String, payload: Vec<u8> },
 }
 
 /// Runtime hardware capability flags reported by a [`HapticPort`].
@@ -119,12 +116,21 @@ mod tests {
 
     #[test]
     fn policy_scales_and_disables_cleanly() {
-        let on = HapticPolicy { enabled: true, intensity_scale: 0.5 };
+        let on = HapticPolicy {
+            enabled: true,
+            intensity_scale: 0.5,
+        };
         assert!((on.effective_intensity(0.8) - 0.4).abs() < 1e-6);
         assert_eq!(on.effective_intensity(f32::NAN), 0.0);
-        let off = HapticPolicy { enabled: false, intensity_scale: 1.0 };
+        let off = HapticPolicy {
+            enabled: false,
+            intensity_scale: 1.0,
+        };
         assert_eq!(off.effective_intensity(1.0), 0.0);
-        let clamped = HapticPolicy { enabled: true, intensity_scale: 2.5 };
+        let clamped = HapticPolicy {
+            enabled: true,
+            intensity_scale: 2.5,
+        };
         assert!((clamped.effective_intensity(1.5) - 1.0).abs() < 1e-6);
     }
 
@@ -133,13 +139,20 @@ mod tests {
         let port = NoopHapticPort;
         assert!(!port.capabilities().supports_haptics);
         port.trigger(HapticStyle::Selection);
-        port.play(&HapticEffect::Pulse { duration_ms: 20, intensity: 0.7, sharpness: 0.5 });
+        port.play(&HapticEffect::Pulse {
+            duration_ms: 20,
+            intensity: 0.7,
+            sharpness: 0.5,
+        });
         port.play(&HapticEffect::Waveform(vec![HapticStep {
             delay_ms: 0,
             duration_ms: 15,
             intensity: 0.8,
             sharpness: 0.3,
         }]));
-        port.play(&HapticEffect::Custom { tag: "ahap".into(), payload: vec![1, 2, 3] });
+        port.play(&HapticEffect::Custom {
+            tag: "ahap".into(),
+            payload: vec![1, 2, 3],
+        });
     }
 }

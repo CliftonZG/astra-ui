@@ -137,6 +137,9 @@ fn visual_fixture_is_deterministic_and_catches_color_regressions() {
         a: 1.0,
     });
     let reg = diff_framebuffers(&golden, &shifted, 0);
-    assert!(reg.mismatched_bytes > 0, "expected pixel diff on accent change");
+    assert!(
+        reg.mismatched_bytes > 0,
+        "expected pixel diff on accent change"
+    );
     assert!(reg.max_delta > 0);
 }

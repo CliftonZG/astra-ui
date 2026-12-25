@@ -19,7 +19,12 @@ pub struct DisplayRegion {
 impl DisplayRegion {
     #[must_use]
     pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     /// Clamps this region strictly inside `bounds`, returning `None` if empty.
@@ -67,8 +72,9 @@ impl PixelFormat {
         match self {
             Self::Rgb565 => {
                 if out.len() >= 2 {
-                    let v: u16 =
-                        ((u16::from(r) >> 3) << 11) | ((u16::from(g) >> 2) << 5) | (u16::from(b) >> 3);
+                    let v: u16 = ((u16::from(r) >> 3) << 11)
+                        | ((u16::from(g) >> 2) << 5)
+                        | (u16::from(b) >> 3);
                     out[0] = (v >> 8) as u8;
                     out[1] = v as u8;
                 }

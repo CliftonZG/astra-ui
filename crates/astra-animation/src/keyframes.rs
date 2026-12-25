@@ -78,9 +78,21 @@ mod tests {
     #[test]
     fn animation_track_interpolates_multi_stop_keyframes() {
         let track = AnimationTrack::new(vec![
-            Keyframe { at: 0.0, value: 0.0, timing: TimingFunction::Linear },
-            Keyframe { at: 0.5, value: 100.0, timing: TimingFunction::EaseOut },
-            Keyframe { at: 1.0, value: 50.0, timing: TimingFunction::Linear },
+            Keyframe {
+                at: 0.0,
+                value: 0.0,
+                timing: TimingFunction::Linear,
+            },
+            Keyframe {
+                at: 0.5,
+                value: 100.0,
+                timing: TimingFunction::EaseOut,
+            },
+            Keyframe {
+                at: 1.0,
+                value: 50.0,
+                timing: TimingFunction::Linear,
+            },
         ]);
         assert!((track.sample(0.0) - 0.0).abs() < 1e-4);
         assert!((track.sample(0.25) - 50.0).abs() < 1e-4);

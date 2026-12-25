@@ -19,10 +19,16 @@ fn rasterize(list: &DisplayList) -> Option<u64> {
 }
 
 fn current_pixel_hash() -> (u64, (f32, f32)) {
-    let mut scene = TestScene::new(Constraints { max_width: SIZE.0, max_height: SIZE.1 });
+    let mut scene = TestScene::new(Constraints {
+        max_width: SIZE.0,
+        max_height: SIZE.1,
+    });
     let snap = scene.render(app());
     let r = snap.hit_targets[0].rect;
-    (rasterize(&snap.display_list).expect("hash"), (r.x + r.width / 2.0, r.y + r.height / 2.0))
+    (
+        rasterize(&snap.display_list).expect("hash"),
+        (r.x + r.width / 2.0, r.y + r.height / 2.0),
+    )
 }
 
 #[test]
@@ -49,6 +55,10 @@ fn pixel_expectations_fail_on_drift_or_without_a_renderer() {
     rec.expect(Expect::Pixels(golden ^ 1));
 
     let drift = rec.play_with(app, rasterize);
-    assert!(drift.failures[0].contains("pixel mismatch"), "{:?}", drift.failures);
+    assert!(
+        drift.failures[0].contains("pixel mismatch"),
+        "{:?}",
+        drift.failures
+    );
     assert!(rec.play(app).failures[0].contains("needs a renderer"));
 }

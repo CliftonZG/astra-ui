@@ -54,10 +54,22 @@ mod tests {
 
         assert_eq!(base.gutter_digits, 2);
         assert_eq!(huge.gutter_digits, 5);
-        assert!(small.gutter_w >= 32.0 && small.gutter_w <= 36.0, "got {}", small.gutter_w);
-        assert!(base.gutter_w >= 32.0 && base.gutter_w <= 34.0, "got {}", base.gutter_w);
+        assert!(
+            small.gutter_w >= 32.0 && small.gutter_w <= 36.0,
+            "got {}",
+            small.gutter_w
+        );
+        assert!(
+            base.gutter_w >= 32.0 && base.gutter_w <= 34.0,
+            "got {}",
+            base.gutter_w
+        );
         // Zooming 2.5x should keep gutter well below linear scaling (2.5 * 52 = 130).
-        assert!(zoomed.gutter_w < 50.0, "expected sleek gutter, got {}", zoomed.gutter_w);
+        assert!(
+            zoomed.gutter_w < 50.0,
+            "expected sleek gutter, got {}",
+            zoomed.gutter_w
+        );
         assert!(huge.gutter_w > base.gutter_w && huge.gutter_w <= 76.0);
     }
 

@@ -298,18 +298,15 @@ impl ResourceEnv {
 
     /// Resolves `key` with optional owned `{placeholder}` pairs, falling back to `fallback`.
     #[must_use]
-    pub fn resolve(
-        &self,
-        key: &str,
-        args: Option<&[(String, String)]>,
-        fallback: &str,
-    ) -> String {
+    pub fn resolve(&self, key: &str, args: Option<&[(String, String)]>, fallback: &str) -> String {
         let res_key = ResourceKey::new(key);
         let snapshot = self.catalog.snapshot();
         match args {
             Some(pairs) if !pairs.is_empty() => {
-                let refs: Vec<(&str, &str)> =
-                    pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                let refs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
                 snapshot
                     .catalog
                     .format_in_locales(&self.locales, &res_key, &refs)
@@ -419,10 +416,7 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
 /// Creates a localized [`Text`] view resolved against the host's [`ResourceEnv`].
 /// `fallback` is shown when no matching catalog entry exists.
 #[must_use]
-pub fn tr(
-    key: impl Into<ResourceKey>,
-    fallback: impl Into<String>,
-) -> impl astra_widgets::View {
+pub fn tr(key: impl Into<ResourceKey>, fallback: impl Into<String>) -> impl astra_widgets::View {
     Text::new(fallback).resource_key(key.into().0)
 }
 

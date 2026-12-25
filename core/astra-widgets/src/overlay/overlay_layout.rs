@@ -15,7 +15,12 @@ pub struct OverlayRect {
 impl OverlayRect {
     #[must_use]
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     #[must_use]
@@ -64,7 +69,8 @@ impl OverlayPlacement {
             let opp = self.opposite();
             let space_primary = available_space(self, anchor, viewport, gap, margin);
             let space_opp = available_space(opp, anchor, viewport, gap, margin);
-            if space_opp > space_primary || !overflows(cand(opp), side_axis(opp), viewport, margin) {
+            if space_opp > space_primary || !overflows(cand(opp), side_axis(opp), viewport, margin)
+            {
                 cand(opp)
             } else {
                 cand(self)
@@ -77,7 +83,12 @@ impl OverlayPlacement {
         let max_x = (viewport.right() - margin - w).max(min_x);
         let min_y = viewport.y + margin;
         let max_y = (viewport.bottom() - margin - h).max(min_y);
-        OverlayRect::new(chosen.x.clamp(min_x, max_x), chosen.y.clamp(min_y, max_y), w, h)
+        OverlayRect::new(
+            chosen.x.clamp(min_x, max_x),
+            chosen.y.clamp(min_y, max_y),
+            w,
+            h,
+        )
     }
 }
 
@@ -94,7 +105,13 @@ const fn side_axis(side: OverlayPlacement) -> Axis {
     }
 }
 
-fn candidate_rect(side: OverlayPlacement, anchor: OverlayRect, w: f32, h: f32, gap: f32) -> OverlayRect {
+fn candidate_rect(
+    side: OverlayPlacement,
+    anchor: OverlayRect,
+    w: f32,
+    h: f32,
+    gap: f32,
+) -> OverlayRect {
     let cx = anchor.x + (anchor.width - w) * 0.5;
     let cy = anchor.y + (anchor.height - h) * 0.5;
     match side {
@@ -112,7 +129,13 @@ fn overflows(r: OverlayRect, axis: Axis, vp: OverlayRect, margin: f32) -> bool {
     }
 }
 
-fn available_space(side: OverlayPlacement, anchor: OverlayRect, vp: OverlayRect, gap: f32, margin: f32) -> f32 {
+fn available_space(
+    side: OverlayPlacement,
+    anchor: OverlayRect,
+    vp: OverlayRect,
+    gap: f32,
+    margin: f32,
+) -> f32 {
     match side {
         OverlayPlacement::Top => anchor.y - (vp.y + margin) - gap,
         OverlayPlacement::Bottom => (vp.bottom() - margin) - anchor.bottom() - gap,

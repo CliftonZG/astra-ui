@@ -38,7 +38,12 @@ fn read_android_snapshot() -> Option<SystemThemeSnapshot> {
     let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
 
     let resources = env
-        .call_method(&activity, "getResources", "()Landroid/content/res/Resources;", &[])
+        .call_method(
+            &activity,
+            "getResources",
+            "()Landroid/content/res/Resources;",
+            &[],
+        )
         .ok()?
         .l()
         .ok()?;
@@ -48,14 +53,21 @@ fn read_android_snapshot() -> Option<SystemThemeSnapshot> {
 
     // Read OS dark mode from Configuration.uiMode (UI_MODE_NIGHT_MASK = 0x30, NIGHT_YES = 0x20).
     let dark_mode = env
-        .call_method(&resources, "getConfiguration", "()Landroid/content/res/Configuration;", &[])
+        .call_method(
+            &resources,
+            "getConfiguration",
+            "()Landroid/content/res/Configuration;",
+            &[],
+        )
         .ok()
         .and_then(|v| v.l().ok())
         .and_then(|cfg| {
             if cfg.is_null() {
                 None
             } else {
-                env.get_field(&cfg, "uiMode", "I").ok().and_then(|f| f.i().ok())
+                env.get_field(&cfg, "uiMode", "I")
+                    .ok()
+                    .and_then(|f| f.i().ok())
             }
         })
         .map_or(true, |mode| (mode & 0x30) == 0x20);
@@ -132,19 +144,20 @@ fn read_android_snapshot() -> Option<SystemThemeSnapshot> {
     };
 
     const DARK_IDS: [i32; 21] = [
-        17170571, 17170572, 17170569, 17170570, 17170575, 17170576, 17170573,
-        17170579, 17170580, 17170583, 17170586, 17170585, 17170587, 17170588,
-        17170589, 17170584, 17170593, 17170594, 17170625, 17170595, 17170596,
+        17170571, 17170572, 17170569, 17170570, 17170575, 17170576, 17170573, 17170579, 17170580,
+        17170583, 17170586, 17170585, 17170587, 17170588, 17170589, 17170584, 17170593, 17170594,
+        17170625, 17170595, 17170596,
     ];
     const LIGHT_IDS: [i32; 21] = [
-        17170528, 17170529, 17170526, 17170527, 17170532, 17170533, 17170530,
-        17170536, 17170537, 17170540, 17170543, 17170542, 17170544, 17170545,
-        17170546, 17170541, 17170550, 17170551, 17170624, 17170552, 17170553,
+        17170528, 17170529, 17170526, 17170527, 17170532, 17170533, 17170530, 17170536, 17170537,
+        17170540, 17170543, 17170542, 17170544, 17170545, 17170546, 17170541, 17170550, 17170551,
+        17170624, 17170552, 17170553,
     ];
 
-    let dynamic_color = if let (Some(dark), Some(light)) =
-        (read_roles(&mut env, &DARK_IDS), read_roles(&mut env, &LIGHT_IDS))
-    {
+    let dynamic_color = if let (Some(dark), Some(light)) = (
+        read_roles(&mut env, &DARK_IDS),
+        read_roles(&mut env, &LIGHT_IDS),
+    ) {
         DynamicColorSource::FullScheme { dark, light }
     } else if let Some(seed) = read_rgb(&mut env, SYSTEM_ACCENT1_500) {
         DynamicColorSource::SeedColor(seed)
@@ -259,7 +272,12 @@ fn read_platform_snapshot() -> SystemThemeSnapshot {
     crate::platform::ios::theme::read_ios_snapshot()
 }
 
-#[cfg(not(any(target_os = "android", target_os = "macos", target_os = "linux", target_os = "ios")))]
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "ios"
+)))]
 fn read_platform_snapshot() -> SystemThemeSnapshot {
     SystemThemeSnapshot::default()
 }

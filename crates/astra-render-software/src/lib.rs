@@ -126,7 +126,13 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             region: rect_to_display_region(*rect),
             color: to_rgb(*color),
         }),
-        DrawCommand::Hairline { x0, y0, x1, y1, color } => {
+        DrawCommand::Hairline {
+            x0,
+            y0,
+            x1,
+            y1,
+            color,
+        } => {
             let rect = if (x1 - x0).abs() >= (y1 - y0).abs() {
                 Rect::new(x0.min(*x1), *y0, (x1 - x0).abs(), 1.0)
             } else {
@@ -194,7 +200,9 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
                 color: to_rgb(color),
             })
         }
-        DrawCommand::Shadow { rect, blur, color, .. } => {
+        DrawCommand::Shadow {
+            rect, blur, color, ..
+        } => {
             let pad = blur.max(1.0) * 0.5;
             let expanded = Rect::new(
                 rect.x - pad,

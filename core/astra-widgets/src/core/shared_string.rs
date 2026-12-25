@@ -155,7 +155,10 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.as_str(), "Save");
         assert!(matches!(a, SharedString::Static("Save")));
-        assert!(matches!(SharedString::from(String::new()), SharedString::Static("")));
+        assert!(matches!(
+            SharedString::from(String::new()),
+            SharedString::Static("")
+        ));
 
         let c = b.clone();
         assert_eq!(b, c);

@@ -67,7 +67,10 @@ pub mod native {
             desc.set_fragment_function(Some(&fs));
             desc.set_vertex_descriptor(Some(vdesc));
 
-            let color = desc.color_attachments().object_at(0).expect("color attachment 0");
+            let color = desc
+                .color_attachments()
+                .object_at(0)
+                .expect("color attachment 0");
             color.set_pixel_format(pixel_format);
             color.set_blending_enabled(true);
             color.set_rgb_blend_operation(MTLBlendOperation::Add);

@@ -1,10 +1,10 @@
 pub mod chrome;
 pub mod dock;
-pub mod pane_grid;
 pub mod extent_cache;
 pub mod layout_widgets;
 pub mod lazy_controller;
-pub mod split_pane;
 pub mod list_detail;
 pub mod navigation;
+pub mod pane_grid;
+pub mod split_pane;
 pub mod virtual_list;

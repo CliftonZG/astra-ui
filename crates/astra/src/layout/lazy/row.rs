@@ -1,10 +1,12 @@
 //! Horizontal virtualized list container (`LazyRow`) with bounded materialization,
 //! pinned rows, and top-key scroll anchoring.
 
-use astra_widgets::{ExtentCache, LazyListController, LazyMetrics, View, ViewId, ViewModifier, ViewNode};
+use super::{build_keyed_nodes_typed, collect_indices, renumber_view_node, LazyMeta};
 use crate::scroll::ScrollSpec;
 use astra_widgets::ScrollAxis;
-use super::{build_keyed_nodes_typed, collect_indices, renumber_view_node, LazyMeta};
+use astra_widgets::{
+    ExtentCache, LazyListController, LazyMetrics, View, ViewId, ViewModifier, ViewNode,
+};
 
 /// O(1) virtualized horizontal strip container with keyed item materialization and scroll anchoring.
 pub struct LazyRow {
@@ -71,7 +73,12 @@ impl LazyRow {
 
     #[must_use]
     fn metrics(&self) -> LazyMetrics {
-        LazyMetrics::new(self.total_items, self.item_width, self.spacing, self.viewport.0)
+        LazyMetrics::new(
+            self.total_items,
+            self.item_width,
+            self.spacing,
+            self.viewport.0,
+        )
     }
 
     #[must_use]
@@ -95,7 +102,8 @@ impl LazyRow {
             return self;
         }
         let indices = collect_indices(
-            (self.scroll_offset.clamp(0.0, self.metrics().max_scroll()) / self.metrics().stride()).floor() as usize,
+            (self.scroll_offset.clamp(0.0, self.metrics().max_scroll()) / self.metrics().stride())
+                .floor() as usize,
             (self.viewport.0.max(0.0) / self.item_width.max(1.0)).ceil() as usize + 1,
             self.overscan,
             self.total_items,
@@ -139,7 +147,8 @@ impl LazyRow {
             );
             let prev_offset = controller.offset();
             let first = cache.index_at_offset(prev_offset, self.total_items);
-            let visible = ((self.viewport.0.max(0.0) / self.item_width.max(1.0)).ceil() as usize) + 1;
+            let visible =
+                ((self.viewport.0.max(0.0) / self.item_width.max(1.0)).ceil() as usize) + 1;
             let mut indices = collect_indices(first, visible, self.overscan, self.total_items);
             for pinned in &controller.pinned_keys {
                 if let Some(idx) = find_key(pinned) {
@@ -165,7 +174,12 @@ impl LazyRow {
         let plan = controller.plan(metrics, self.overscan, &find_key);
         self.scroll_offset = controller.offset();
         self.pending_offset = controller.take_pending_offset();
-        self.items = build_keyed_nodes_typed(&plan.materialized_indices, key_at, content_type_at, build_item);
+        self.items = build_keyed_nodes_typed(
+            &plan.materialized_indices,
+            key_at,
+            content_type_at,
+            build_item,
+        );
         self
     }
 
@@ -177,7 +191,13 @@ impl LazyRow {
         find_key: impl Fn(&str) -> Option<usize>,
         mut build_item: impl FnMut(usize) -> V,
     ) -> Self {
-        self.items_keyed_typed(controller, key_at, find_key, |_| None, move |idx, _| build_item(idx))
+        self.items_keyed_typed(
+            controller,
+            key_at,
+            find_key,
+            |_| None,
+            move |idx, _| build_item(idx),
+        )
     }
 }
 

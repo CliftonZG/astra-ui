@@ -46,7 +46,10 @@ impl AstraApp {
         path: impl Into<std::path::PathBuf>,
         wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<()> {
-        let watcher = self.resource_env.catalog.watch_json_locale(locale, path, wake)?;
+        let watcher = self
+            .resource_env
+            .catalog
+            .watch_json_locale(locale, path, wake)?;
         self.catalog_watchers.push(watcher);
         Ok(())
     }
@@ -109,12 +112,8 @@ impl AstraApp {
                 continue;
             }
             let is_rtl = self.layout.effective_rtl(id);
-            let (iw, ih) = measure_view_node_with_env(
-                node,
-                &mut self.text_engine,
-                &self.resource_env,
-                is_rtl,
-            );
+            let (iw, ih) =
+                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
             let state = self
                 .semantics

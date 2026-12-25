@@ -18,12 +18,36 @@ impl MotionScheme {
     #[must_use]
     pub const fn standard() -> Self {
         Self {
-            fast_spatial: SpringSpec { stiffness: 1400.0, damping_ratio: 0.9, visibility_threshold: 0.001 },
-            default_spatial: SpringSpec { stiffness: 700.0, damping_ratio: 0.9, visibility_threshold: 0.001 },
-            slow_spatial: SpringSpec { stiffness: 300.0, damping_ratio: 0.9, visibility_threshold: 0.001 },
-            fast_effects: SpringSpec { stiffness: 3800.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
-            default_effects: SpringSpec { stiffness: 1600.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
-            slow_effects: SpringSpec { stiffness: 800.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
+            fast_spatial: SpringSpec {
+                stiffness: 1400.0,
+                damping_ratio: 0.9,
+                visibility_threshold: 0.001,
+            },
+            default_spatial: SpringSpec {
+                stiffness: 700.0,
+                damping_ratio: 0.9,
+                visibility_threshold: 0.001,
+            },
+            slow_spatial: SpringSpec {
+                stiffness: 300.0,
+                damping_ratio: 0.9,
+                visibility_threshold: 0.001,
+            },
+            fast_effects: SpringSpec {
+                stiffness: 3800.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
+            default_effects: SpringSpec {
+                stiffness: 1600.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
+            slow_effects: SpringSpec {
+                stiffness: 800.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
         }
     }
 
@@ -31,12 +55,36 @@ impl MotionScheme {
     #[must_use]
     pub const fn expressive() -> Self {
         Self {
-            fast_spatial: SpringSpec { stiffness: 800.0, damping_ratio: 0.6, visibility_threshold: 0.001 },
-            default_spatial: SpringSpec { stiffness: 380.0, damping_ratio: 0.65, visibility_threshold: 0.001 },
-            slow_spatial: SpringSpec { stiffness: 200.0, damping_ratio: 0.72, visibility_threshold: 0.001 },
-            fast_effects: SpringSpec { stiffness: 3200.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
-            default_effects: SpringSpec { stiffness: 1400.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
-            slow_effects: SpringSpec { stiffness: 700.0, damping_ratio: 1.0, visibility_threshold: 0.001 },
+            fast_spatial: SpringSpec {
+                stiffness: 800.0,
+                damping_ratio: 0.6,
+                visibility_threshold: 0.001,
+            },
+            default_spatial: SpringSpec {
+                stiffness: 380.0,
+                damping_ratio: 0.65,
+                visibility_threshold: 0.001,
+            },
+            slow_spatial: SpringSpec {
+                stiffness: 200.0,
+                damping_ratio: 0.72,
+                visibility_threshold: 0.001,
+            },
+            fast_effects: SpringSpec {
+                stiffness: 3200.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
+            default_effects: SpringSpec {
+                stiffness: 1400.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
+            slow_effects: SpringSpec {
+                stiffness: 700.0,
+                damping_ratio: 1.0,
+                visibility_threshold: 0.001,
+            },
         }
     }
 }
@@ -64,7 +112,10 @@ mod tests {
                 break;
             }
         }
-        assert!(max_spatial > 1.05, "expected expressive overshoot, got {max_spatial}");
+        assert!(
+            max_spatial > 1.05,
+            "expected expressive overshoot, got {max_spatial}"
+        );
 
         let mut effects = SpringState::with_target(0.0, 1.0);
         let mut max_effects = 0.0_f32;
@@ -75,6 +126,9 @@ mod tests {
                 break;
             }
         }
-        assert!(max_effects <= 1.001, "effects spring must not overshoot, got {max_effects}");
+        assert!(
+            max_effects <= 1.001,
+            "effects spring must not overshoot, got {max_effects}"
+        );
     }
 }

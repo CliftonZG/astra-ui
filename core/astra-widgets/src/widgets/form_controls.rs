@@ -3,10 +3,22 @@
 use crate::view::{View, ViewId, ViewModifier, ViewNode};
 use serde::{Deserialize, Serialize};
 
-fn leaf_node(next_id: &mut u64, kind: &str, label: Option<String>, modifiers: ViewModifier) -> ViewNode {
+fn leaf_node(
+    next_id: &mut u64,
+    kind: &str,
+    label: Option<String>,
+    modifiers: ViewModifier,
+) -> ViewNode {
     let id = ViewId(*next_id);
     *next_id += 1;
-    ViewNode { id, kind: kind.into(), label: label.map(Into::into), spacing: 0.0, modifiers, children: Vec::new() }
+    ViewNode {
+        id,
+        kind: kind.into(),
+        label: label.map(Into::into),
+        spacing: 0.0,
+        modifiers,
+        children: Vec::new(),
+    }
 }
 
 /// Propagates a control's `enabled` struct field into `modifiers.enabled` so the runtime's
@@ -31,15 +43,28 @@ pub struct Switch {
 impl Switch {
     #[must_use]
     pub fn new(on: bool) -> Self {
-        Self { on, label: None, enabled: true, modifiers: ViewModifier::default() }
+        Self {
+            on,
+            label: None,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
     #[must_use]
-    pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
     /// Toggles the switch if enabled, returning the resulting state.
     pub fn toggle(&mut self) -> bool {
-        if self.enabled { self.on = !self.on; }
+        if self.enabled {
+            self.on = !self.on;
+        }
         self.on
     }
 }
@@ -68,12 +93,24 @@ pub struct Checkbox {
 impl Checkbox {
     #[must_use]
     pub fn new(label: impl Into<String>, checked: bool) -> Self {
-        Self { label: label.into(), checked, indeterminate: false, enabled: true, modifiers: ViewModifier::default() }
+        Self {
+            label: label.into(),
+            checked,
+            indeterminate: false,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
-    pub fn indeterminate(mut self, indeterminate: bool) -> Self { self.indeterminate = indeterminate; self }
+    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
+        self.indeterminate = indeterminate;
+        self
+    }
     #[must_use]
-    pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
     /// Toggles between unchecked and checked, clearing any indeterminate state.
     pub fn toggle(&mut self) -> bool {
         if self.enabled {
@@ -86,9 +123,20 @@ impl Checkbox {
 
 impl View for Checkbox {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let state = if self.indeterminate { "indeterminate" } else if self.checked { "true" } else { "false" };
+        let state = if self.indeterminate {
+            "indeterminate"
+        } else if self.checked {
+            "true"
+        } else {
+            "false"
+        };
         let modifiers = with_enabled(self.modifiers, self.enabled);
-        leaf_node(next_id, "Checkbox", Some(format!("{}:{state}", self.label)), modifiers)
+        leaf_node(
+            next_id,
+            "Checkbox",
+            Some(format!("{}:{state}", self.label)),
+            modifiers,
+        )
     }
 }
 
@@ -105,7 +153,12 @@ impl RadioGroup {
     #[must_use]
     pub fn new(options: Vec<String>, selected_index: Option<usize>) -> Self {
         let valid = selected_index.filter(|&i| i < options.len());
-        Self { options, selected_index: valid, enabled: true, modifiers: ViewModifier::default() }
+        Self {
+            options,
+            selected_index: valid,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     /// Selects an option by index if enabled and in bounds.
     pub fn select(&mut self, index: usize) -> bool {
@@ -118,7 +171,8 @@ impl RadioGroup {
     }
     #[must_use]
     pub fn selected_label(&self) -> Option<&str> {
-        self.selected_index.and_then(|i| self.options.get(i).map(String::as_str))
+        self.selected_index
+            .and_then(|i| self.options.get(i).map(String::as_str))
     }
 }
 
@@ -145,7 +199,14 @@ impl Slider {
     #[must_use]
     pub fn new(value: f32, min: f32, max: f32) -> Self {
         let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
-        Self { value: value.clamp(lo, hi), min: lo, max: hi, steps: None, enabled: true, modifiers: ViewModifier::default() }
+        Self {
+            value: value.clamp(lo, hi),
+            min: lo,
+            max: hi,
+            steps: None,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     /// Configures discrete step intervals between `min` and `max`.
     #[must_use]
@@ -155,32 +216,51 @@ impl Slider {
         self
     }
     #[must_use]
-    pub fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
     /// Updates the slider value, clamping to `[min, max]` and snapping to steps if configured.
     pub fn set_value(&mut self, value: f32) -> f32 {
-        if self.enabled { self.value = self.clamp_and_snap(value); }
+        if self.enabled {
+            self.value = self.clamp_and_snap(value);
+        }
         self.value
     }
     /// Returns the normalized value in `[0.0, 1.0]`.
     #[must_use]
     pub fn normalized(&self) -> f32 {
         let span = self.max - self.min;
-        if span <= f32::EPSILON { 0.0 } else { ((self.value - self.min) / span).clamp(0.0, 1.0) }
+        if span <= f32::EPSILON {
+            0.0
+        } else {
+            ((self.value - self.min) / span).clamp(0.0, 1.0)
+        }
     }
     fn clamp_and_snap(&self, raw: f32) -> f32 {
         let clamped = raw.clamp(self.min, self.max);
-        let Some(steps) = self.steps else { return clamped; };
+        let Some(steps) = self.steps else {
+            return clamped;
+        };
         let span = self.max - self.min;
-        if span <= f32::EPSILON { return self.min; }
+        if span <= f32::EPSILON {
+            return self.min;
+        }
         let step_size = span / steps as f32;
-        (self.min + ((clamped - self.min) / step_size).round() * step_size).clamp(self.min, self.max)
+        (self.min + ((clamped - self.min) / step_size).round() * step_size)
+            .clamp(self.min, self.max)
     }
 }
 
 impl View for Slider {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let modifiers = with_enabled(self.modifiers, self.enabled);
-        leaf_node(next_id, "Slider", Some(format!("{:.2}", self.value.clamp(self.min, self.max))), modifiers)
+        leaf_node(
+            next_id,
+            "Slider",
+            Some(format!("{:.2}", self.value.clamp(self.min, self.max))),
+            modifiers,
+        )
     }
 }
 
@@ -195,22 +275,40 @@ pub struct ProgressBar {
 impl ProgressBar {
     #[must_use]
     pub fn new(progress: f32) -> Self {
-        Self { progress: Some(progress.clamp(0.0, 1.0)), label: None, modifiers: ViewModifier::default() }
+        Self {
+            progress: Some(progress.clamp(0.0, 1.0)),
+            label: None,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
     pub fn indeterminate() -> Self {
-        Self { progress: None, label: None, modifiers: ViewModifier::default() }
+        Self {
+            progress: None,
+            label: None,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self { self.label = Some(label.into()); self }
-    pub fn set_progress(&mut self, progress: f32) { self.progress = Some(progress.clamp(0.0, 1.0)); }
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+    pub fn set_progress(&mut self, progress: f32) {
+        self.progress = Some(progress.clamp(0.0, 1.0));
+    }
     #[must_use]
-    pub fn is_indeterminate(&self) -> bool { self.progress.is_none() }
+    pub fn is_indeterminate(&self) -> bool {
+        self.progress.is_none()
+    }
 }
 
 impl View for ProgressBar {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.progress.map_or_else(|| "indeterminate".into(), |p| format!("{:.2}", p.clamp(0.0, 1.0)));
+        let label = self.progress.map_or_else(
+            || "indeterminate".into(),
+            |p| format!("{:.2}", p.clamp(0.0, 1.0)),
+        );
         leaf_node(next_id, "ProgressBar", Some(label), self.modifiers)
     }
 }
@@ -227,21 +325,40 @@ pub struct CircularProgress {
 impl CircularProgress {
     #[must_use]
     pub fn new(progress: f32) -> Self {
-        Self { progress: Some(progress.clamp(0.0, 1.0)), size_px: 36.0, stroke_width: 4.0, modifiers: ViewModifier::default() }
+        Self {
+            progress: Some(progress.clamp(0.0, 1.0)),
+            size_px: 36.0,
+            stroke_width: 4.0,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
     pub fn indeterminate() -> Self {
-        Self { progress: None, size_px: 36.0, stroke_width: 4.0, modifiers: ViewModifier::default() }
+        Self {
+            progress: None,
+            size_px: 36.0,
+            stroke_width: 4.0,
+            modifiers: ViewModifier::default(),
+        }
     }
     #[must_use]
-    pub fn size(mut self, size_px: f32) -> Self { self.size_px = size_px.max(1.0); self }
+    pub fn size(mut self, size_px: f32) -> Self {
+        self.size_px = size_px.max(1.0);
+        self
+    }
     #[must_use]
-    pub fn stroke_width(mut self, stroke_width: f32) -> Self { self.stroke_width = stroke_width.max(1.0); self }
+    pub fn stroke_width(mut self, stroke_width: f32) -> Self {
+        self.stroke_width = stroke_width.max(1.0);
+        self
+    }
 }
 
 impl View for CircularProgress {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.progress.map_or_else(|| "indeterminate".into(), |p| format!("{:.2}", p.clamp(0.0, 1.0)));
+        let label = self.progress.map_or_else(
+            || "indeterminate".into(),
+            |p| format!("{:.2}", p.clamp(0.0, 1.0)),
+        );
         leaf_node(next_id, "CircularProgress", Some(label), self.modifiers)
     }
 }
@@ -268,16 +385,31 @@ pub struct Chip {
 
 impl Chip {
     #[must_use]
-    pub fn assist(label: impl Into<String>) -> Self { Self::new(label, ChipKind::Assist, false, false) }
+    pub fn assist(label: impl Into<String>) -> Self {
+        Self::new(label, ChipKind::Assist, false, false)
+    }
     #[must_use]
-    pub fn filter(label: impl Into<String>, selected: bool) -> Self { Self::new(label, ChipKind::Filter, selected, false) }
+    pub fn filter(label: impl Into<String>, selected: bool) -> Self {
+        Self::new(label, ChipKind::Filter, selected, false)
+    }
     #[must_use]
-    pub fn input(label: impl Into<String>) -> Self { Self::new(label, ChipKind::Input, false, true) }
+    pub fn input(label: impl Into<String>) -> Self {
+        Self::new(label, ChipKind::Input, false, true)
+    }
     fn new(label: impl Into<String>, kind: ChipKind, selected: bool, dismissible: bool) -> Self {
-        Self { label: label.into(), kind, selected, enabled: true, dismissible, modifiers: ViewModifier::default() }
+        Self {
+            label: label.into(),
+            kind,
+            selected,
+            enabled: true,
+            dismissible,
+            modifiers: ViewModifier::default(),
+        }
     }
     pub fn toggle_selected(&mut self) -> bool {
-        if self.enabled && self.kind == ChipKind::Filter { self.selected = !self.selected; }
+        if self.enabled && self.kind == ChipKind::Filter {
+            self.selected = !self.selected;
+        }
         self.selected
     }
 }
@@ -300,17 +432,49 @@ pub struct Badge {
 
 impl Badge {
     #[must_use]
-    pub fn dot() -> Self { Self { count: None, label: None, max_count: 99, modifiers: ViewModifier::default() } }
+    pub fn dot() -> Self {
+        Self {
+            count: None,
+            label: None,
+            max_count: 99,
+            modifiers: ViewModifier::default(),
+        }
+    }
     #[must_use]
-    pub fn count(count: u32) -> Self { Self { count: Some(count), label: None, max_count: 99, modifiers: ViewModifier::default() } }
+    pub fn count(count: u32) -> Self {
+        Self {
+            count: Some(count),
+            label: None,
+            max_count: 99,
+            modifiers: ViewModifier::default(),
+        }
+    }
     #[must_use]
-    pub fn text(label: impl Into<String>) -> Self { Self { count: None, label: Some(label.into()), max_count: 99, modifiers: ViewModifier::default() } }
+    pub fn text(label: impl Into<String>) -> Self {
+        Self {
+            count: None,
+            label: Some(label.into()),
+            max_count: 99,
+            modifiers: ViewModifier::default(),
+        }
+    }
     #[must_use]
-    pub fn max_count(mut self, max_count: u32) -> Self { self.max_count = max_count; self }
+    pub fn max_count(mut self, max_count: u32) -> Self {
+        self.max_count = max_count;
+        self
+    }
     #[must_use]
     pub fn display_text(&self) -> Option<String> {
-        if let Some(ref text) = self.label { return Some(text.clone()); }
-        self.count.map(|n| if n > self.max_count { format!("{}+", self.max_count) } else { n.to_string() })
+        if let Some(ref text) = self.label {
+            return Some(text.clone());
+        }
+        self.count.map(|n| {
+            if n > self.max_count {
+                format!("{}+", self.max_count)
+            } else {
+                n.to_string()
+            }
+        })
     }
 }
 
@@ -333,14 +497,30 @@ pub struct SegmentedControl {
 impl SegmentedControl {
     #[must_use]
     pub fn new(segments: Vec<String>, selected_index: usize) -> Self {
-        let clamped = if segments.is_empty() { 0 } else { selected_index.min(segments.len() - 1) };
-        Self { segments, selected_index: clamped, enabled: true, modifiers: ViewModifier::default() }
+        let clamped = if segments.is_empty() {
+            0
+        } else {
+            selected_index.min(segments.len() - 1)
+        };
+        Self {
+            segments,
+            selected_index: clamped,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     pub fn select(&mut self, index: usize) -> bool {
-        if self.enabled && index < self.segments.len() { self.selected_index = index; true } else { false }
+        if self.enabled && index < self.segments.len() {
+            self.selected_index = index;
+            true
+        } else {
+            false
+        }
     }
     #[must_use]
-    pub fn selected_label(&self) -> Option<&str> { self.segments.get(self.selected_index).map(String::as_str) }
+    pub fn selected_label(&self) -> Option<&str> {
+        self.segments.get(self.selected_index).map(String::as_str)
+    }
 }
 
 impl View for SegmentedControl {
@@ -365,10 +545,19 @@ pub struct DropdownSelect {
 impl DropdownSelect {
     #[must_use]
     pub fn new(options: Vec<String>, placeholder: impl Into<String>) -> Self {
-        Self { options, selected_index: None, placeholder: placeholder.into(), open: false, enabled: true, modifiers: ViewModifier::default() }
+        Self {
+            options,
+            selected_index: None,
+            placeholder: placeholder.into(),
+            open: false,
+            enabled: true,
+            modifiers: ViewModifier::default(),
+        }
     }
     pub fn toggle_open(&mut self) -> bool {
-        if self.enabled { self.open = !self.open; }
+        if self.enabled {
+            self.open = !self.open;
+        }
         self.open
     }
     pub fn select(&mut self, index: usize) -> bool {
@@ -380,16 +569,22 @@ impl DropdownSelect {
             false
         }
     }
-    pub fn clear(&mut self) { self.selected_index = None; }
+    pub fn clear(&mut self) {
+        self.selected_index = None;
+    }
     #[must_use]
     pub fn selected_label(&self) -> Option<&str> {
-        self.selected_index.and_then(|i| self.options.get(i).map(String::as_str))
+        self.selected_index
+            .and_then(|i| self.options.get(i).map(String::as_str))
     }
 }
 
 impl View for DropdownSelect {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.selected_label().unwrap_or(&self.placeholder).to_owned();
+        let label = self
+            .selected_label()
+            .unwrap_or(&self.placeholder)
+            .to_owned();
         let modifiers = with_enabled(self.modifiers, self.enabled);
         leaf_node(next_id, "DropdownSelect", Some(label), modifiers)
     }
@@ -407,8 +602,14 @@ mod tests {
     #[test]
     fn disabled_controls_propagate_enabled_into_modifiers() {
         assert_eq!(enabled_of(Switch::new(true).enabled(false)), Some(false));
-        assert_eq!(enabled_of(Checkbox::new("A", true).enabled(false)), Some(false));
-        assert_eq!(enabled_of(Slider::new(0.5, 0.0, 1.0).enabled(false)), Some(false));
+        assert_eq!(
+            enabled_of(Checkbox::new("A", true).enabled(false)),
+            Some(false)
+        );
+        assert_eq!(
+            enabled_of(Slider::new(0.5, 0.0, 1.0).enabled(false)),
+            Some(false)
+        );
         let radio = RadioGroup {
             enabled: false,
             ..RadioGroup::new(vec!["a".into()], Some(0))

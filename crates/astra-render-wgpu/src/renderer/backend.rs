@@ -94,7 +94,14 @@ impl WgpuBackend {
 
     /// Recycles `old_id`'s GPU texture/bind-group slot for `new_id` when dimensions match
     /// (zero allocation churn during LRU scrolling).
-    pub fn recycle_image(&mut self, old_id: u64, new_id: u64, width: u32, height: u32, rgba: &[u8]) {
+    pub fn recycle_image(
+        &mut self,
+        old_id: u64,
+        new_id: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) {
         self.image_pipeline
             .recycle_rgba(&self.gpu, old_id, new_id, width, height, rgba);
     }
@@ -243,7 +250,12 @@ impl WgpuBackend {
     }
 
     /// Backwards-compatible helper submitting directly into the backdrop layer.
-    pub fn submit_display_list_logical(&mut self, list: &DisplayList, logical_w: f32, logical_h: f32) {
+    pub fn submit_display_list_logical(
+        &mut self,
+        list: &DisplayList,
+        logical_w: f32,
+        logical_h: f32,
+    ) {
         self.submit_backdrop_styled(list, logical_w, logical_h, FontStyle::Sans);
     }
 }
@@ -280,7 +292,8 @@ impl RenderBackend for WgpuBackend {
                 height,
                 self.config.format,
             );
-            self.glass.resize(&self.gpu.device, self.config.format, width, height);
+            self.glass
+                .resize(&self.gpu.device, self.config.format, width, height);
         }
     }
 

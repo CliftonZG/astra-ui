@@ -77,6 +77,10 @@ mod tests {
         )
         .into_node(&mut next_id);
         assert_eq!(node.label.as_deref(), Some("recovered: boom in widget"));
-        assert_eq!(node.id, astra_widgets::ViewId(1), "next_id must roll back cleanly on panic");
+        assert_eq!(
+            node.id,
+            astra_widgets::ViewId(1),
+            "next_id must roll back cleanly on panic"
+        );
     }
 }

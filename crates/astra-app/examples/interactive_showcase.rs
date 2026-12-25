@@ -26,7 +26,11 @@ fn main() {
         let pct = (volume.get() * 100.0).round() as i32;
 
         VStack::new(spacing)
-            .push(Text::new("Astra UI Interactive Showcase").font_size(24.0).bold())
+            .push(
+                Text::new("Astra UI Interactive Showcase")
+                    .font_size(24.0)
+                    .bold(),
+            )
             .push(
                 Text::new(format!(
                     "Counter: {}  (doubled: {})",
@@ -37,27 +41,39 @@ fn main() {
             )
             .push(
                 HStack::new(10.0)
-                    .push(button(" - ").style(ButtonStyle::Secondary).on_click(move || {
-                        count.update(|n| *n -= 1);
-                    }))
+                    .push(
+                        button(" - ")
+                            .style(ButtonStyle::Secondary)
+                            .on_click(move || {
+                                count.update(|n| *n -= 1);
+                            }),
+                    )
                     .push(
                         button(" + Increment ")
                             .style(ButtonStyle::Primary)
                             .on_click(move || count.update(|n| *n += 1)),
                     )
-                    .push(button("Reset").style(ButtonStyle::Destructive).on_click(move || {
-                        count.set(0);
-                        volume.set(0.65);
-                        notifications.set(true);
-                        compact_mode.set(false);
-                    })),
+                    .push(
+                        button("Reset")
+                            .style(ButtonStyle::Destructive)
+                            .on_click(move || {
+                                count.set(0);
+                                volume.set(0.65);
+                                notifications.set(true);
+                                compact_mode.set(false);
+                            }),
+                    ),
             )
-            .push(switch("Notifications", notifications.get()).on_click(move || {
-                notifications.update(|v| *v = !*v);
-            }))
-            .push(checkbox("Compact spacing", compact_mode.get()).on_click(move || {
-                compact_mode.update(|v| *v = !*v);
-            }))
+            .push(
+                switch("Notifications", notifications.get()).on_click(move || {
+                    notifications.update(|v| *v = !*v);
+                }),
+            )
+            .push(
+                checkbox("Compact spacing", compact_mode.get()).on_click(move || {
+                    compact_mode.update(|v| *v = !*v);
+                }),
+            )
             .push(Text::new(format!("Audio Level: {pct}%")).font_size(14.0))
             .push(progress_bar(volume.get()))
             .push(slider(volume.get(), 0.0, 1.0).on_slider_change(move |v| {
@@ -65,12 +81,20 @@ fn main() {
             }))
             .push(
                 HStack::new(10.0)
-                    .push(button("Vol -10%").style(ButtonStyle::Ghost).on_click(move || {
-                        volume.update(|v| *v = (*v - 0.1).clamp(0.0, 1.0));
-                    }))
-                    .push(button("Vol +10%").style(ButtonStyle::Secondary).on_click(move || {
-                        volume.update(|v| *v = (*v + 0.1).clamp(0.0, 1.0));
-                    })),
+                    .push(
+                        button("Vol -10%")
+                            .style(ButtonStyle::Ghost)
+                            .on_click(move || {
+                                volume.update(|v| *v = (*v - 0.1).clamp(0.0, 1.0));
+                            }),
+                    )
+                    .push(
+                        button("Vol +10%")
+                            .style(ButtonStyle::Secondary)
+                            .on_click(move || {
+                                volume.update(|v| *v = (*v + 0.1).clamp(0.0, 1.0));
+                            }),
+                    ),
             )
             .pad(28.0)
     });

@@ -42,28 +42,42 @@ pub fn parse_svg_path_d(d: &str, curve_segments: usize) -> Vec<PathCmd> {
         }
         match cmd {
             b'M' | b'm' => {
-                let (Some(x), Some(y)) = (next_num(&tokens, &mut i), next_num(&tokens, &mut i)) else {
+                let (Some(x), Some(y)) = (next_num(&tokens, &mut i), next_num(&tokens, &mut i))
+                else {
                     break;
                 };
-                cur = if cmd == b'm' { (cur.0 + x, cur.1 + y) } else { (x, y) };
+                cur = if cmd == b'm' {
+                    (cur.0 + x, cur.1 + y)
+                } else {
+                    (x, y)
+                };
                 start = cur;
                 out.push(PathCmd::MoveTo(cur.0, cur.1));
                 cmd = if cmd == b'm' { b'l' } else { b'L' };
             }
             b'L' | b'l' => {
-                let (Some(x), Some(y)) = (next_num(&tokens, &mut i), next_num(&tokens, &mut i)) else {
+                let (Some(x), Some(y)) = (next_num(&tokens, &mut i), next_num(&tokens, &mut i))
+                else {
                     break;
                 };
-                cur = if cmd == b'l' { (cur.0 + x, cur.1 + y) } else { (x, y) };
+                cur = if cmd == b'l' {
+                    (cur.0 + x, cur.1 + y)
+                } else {
+                    (x, y)
+                };
                 out.push(PathCmd::LineTo(cur.0, cur.1));
             }
             b'H' | b'h' => {
-                let Some(x) = next_num(&tokens, &mut i) else { break };
+                let Some(x) = next_num(&tokens, &mut i) else {
+                    break;
+                };
                 cur.0 = if cmd == b'h' { cur.0 + x } else { x };
                 out.push(PathCmd::LineTo(cur.0, cur.1));
             }
             b'V' | b'v' => {
-                let Some(y) = next_num(&tokens, &mut i) else { break };
+                let Some(y) = next_num(&tokens, &mut i) else {
+                    break;
+                };
                 cur.1 = if cmd == b'v' { cur.1 + y } else { y };
                 out.push(PathCmd::LineTo(cur.0, cur.1));
             }

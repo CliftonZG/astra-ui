@@ -2,12 +2,12 @@
 
 use crate::glass::{push_glass_quad, GlassBatch};
 use crate::image_pipeline::{push_image_quad, ImageDrawBatch};
+pub use crate::tessellator_geom::srgb_to_linear;
 use crate::tessellator_geom::{
     map_text_style, push_glyph_quad, push_gradient_quad, push_hairline_quad, push_ripple_quad,
     push_sdf_quad, push_shaped_line, scale_alpha, GradientSpec, HairlineSpec, RippleSpec,
     SdfParams, SurfaceMetrics,
 };
-pub use crate::tessellator_geom::srgb_to_linear;
 use astra_render::{
     BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality, Rect, TextAlign,
 };
@@ -141,15 +141,49 @@ pub fn tessellate_display_list_with_effects(
 
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
-        let batches = if seen_glass { &mut post_batches } else { &mut pre_batches };
+        let batches = if seen_glass {
+            &mut post_batches
+        } else {
+            &mut pre_batches
+        };
         match cmd {
             DrawCommand::FillRect { rect, color } => {
-                push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 }, surface);
+                push_sdf_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *rect,
+                    scale_alpha(*color, opacity),
+                    SdfParams {
+                        radius: 0.0,
+                        param1: 0.0,
+                        mode: 0.0,
+                    },
+                    surface,
+                );
             }
-            DrawCommand::RoundedRect { rect, radius, color } => {
-                push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: *radius, param1: 0.0, mode: 0.0 }, surface);
+            DrawCommand::RoundedRect {
+                rect,
+                radius,
+                color,
+            } => {
+                push_sdf_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *rect,
+                    scale_alpha(*color, opacity),
+                    SdfParams {
+                        radius: *radius,
+                        param1: 0.0,
+                        mode: 0.0,
+                    },
+                    surface,
+                );
             }
-            DrawCommand::LinearGradient { rect, radius, angle_deg, start_color, end_color } => {
+            DrawCommand::LinearGradient {
+                rect,
+                radius,
+                angle_deg,
+                start_color,
+                end_color,
+            } => {
                 push_gradient_quad(
                     &mut batches.last_mut().expect("batch").vertices,
                     GradientSpec {
@@ -162,20 +196,86 @@ pub fn tessellate_display_list_with_effects(
                     surface,
                 );
             }
-            DrawCommand::RoundedBorder { rect, radius, width, color } => {
-                push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: *radius, param1: *width, mode: 1.0 }, surface);
+            DrawCommand::RoundedBorder {
+                rect,
+                radius,
+                width,
+                color,
+            } => {
+                push_sdf_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *rect,
+                    scale_alpha(*color, opacity),
+                    SdfParams {
+                        radius: *radius,
+                        param1: *width,
+                        mode: 1.0,
+                    },
+                    surface,
+                );
             }
-            DrawCommand::Shadow { rect, radius, blur, color } => {
-                let expanded = Rect::new(rect.x - blur, rect.y - blur, rect.width + blur * 2.0, rect.height + blur * 2.0);
-                push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, expanded, scale_alpha(*color, opacity), SdfParams { radius: *radius, param1: *blur, mode: 2.0 }, surface);
+            DrawCommand::Shadow {
+                rect,
+                radius,
+                blur,
+                color,
+            } => {
+                let expanded = Rect::new(
+                    rect.x - blur,
+                    rect.y - blur,
+                    rect.width + blur * 2.0,
+                    rect.height + blur * 2.0,
+                );
+                push_sdf_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    expanded,
+                    scale_alpha(*color, opacity),
+                    SdfParams {
+                        radius: *radius,
+                        param1: *blur,
+                        mode: 2.0,
+                    },
+                    surface,
+                );
             }
             DrawCommand::StrokeRect { rect, width, color } => {
-                push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(*color, opacity), SdfParams { radius: 0.0, param1: *width, mode: 1.0 }, surface);
+                push_sdf_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    *rect,
+                    scale_alpha(*color, opacity),
+                    SdfParams {
+                        radius: 0.0,
+                        param1: *width,
+                        mode: 1.0,
+                    },
+                    surface,
+                );
             }
-            DrawCommand::Hairline { x0, y0, x1, y1, color } => {
-                push_hairline_quad(&mut batches.last_mut().expect("batch").vertices, HairlineSpec { x0: *x0, y0: *y0, x1: *x1, y1: *y1 }, scale_alpha(*color, opacity), surface);
+            DrawCommand::Hairline {
+                x0,
+                y0,
+                x1,
+                y1,
+                color,
+            } => {
+                push_hairline_quad(
+                    &mut batches.last_mut().expect("batch").vertices,
+                    HairlineSpec {
+                        x0: *x0,
+                        y0: *y0,
+                        x1: *x1,
+                        y1: *y1,
+                    },
+                    scale_alpha(*color, opacity),
+                    surface,
+                );
             }
-            DrawCommand::TextRun { origin, text, font_size, color } => {
+            DrawCommand::TextRun {
+                origin,
+                text,
+                font_size,
+                color,
+            } => {
                 let c = scale_alpha(*color, opacity);
                 let shaped = text_engine.shape_line_cached(text, text_style, *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
@@ -221,30 +321,113 @@ pub fn tessellate_display_list_with_effects(
                 radius,
                 material,
                 policy,
-            } => {
-                match material.resolve_for(effect_quality, *policy) {
-                    BackdropMaterial::Solid { color } => {
-                        push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(color, opacity), SdfParams { radius: *radius, param1: 0.0, mode: 0.0 }, surface);
-                    }
-                    BackdropMaterial::Tinted { tint, opacity: t_op } => {
-                        let col = ColorRgba { r: tint.r, g: tint.g, b: tint.b, a: t_op.clamp(0.0, 1.0) * opacity };
-                        push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(col, 1.0), SdfParams { radius: *radius, param1: 0.0, mode: 0.0 }, surface);
-                        push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }, opacity), SdfParams { radius: *radius, param1: 1.0, mode: 1.0 }, surface);
-                    }
-                    BackdropMaterial::Frosted { tint, saturation, rim_light, blur_radius } => {
-                        seen_glass = true;
-                        push_glass_quad(&mut glass_batches.last_mut().expect("glass").vertices, *rect, [w, h], scale_alpha(tint, opacity), [*radius, 0.0, 0.0, rim_light], [12.0, saturation, 0.0, blur_radius * dpi]);
-                    }
-                    BackdropMaterial::LiquidGlass { tint, refraction, dispersion, rim_light, thickness, saturation, blur_radius } => {
-                        seen_glass = true;
-                        push_glass_quad(&mut glass_batches.last_mut().expect("glass").vertices, *rect, [w, h], scale_alpha(tint, opacity), [*radius, refraction * dpi, dispersion * dpi, rim_light], [thickness, saturation, 1.0, blur_radius * dpi]);
-                    }
-                    BackdropMaterial::CustomShader { tint, .. } => {
-                        push_sdf_quad(&mut batches.last_mut().expect("batch").vertices, *rect, scale_alpha(tint, opacity), SdfParams { radius: *radius, param1: 0.0, mode: 0.0 }, surface);
-                    }
+            } => match material.resolve_for(effect_quality, *policy) {
+                BackdropMaterial::Solid { color } => {
+                    push_sdf_quad(
+                        &mut batches.last_mut().expect("batch").vertices,
+                        *rect,
+                        scale_alpha(color, opacity),
+                        SdfParams {
+                            radius: *radius,
+                            param1: 0.0,
+                            mode: 0.0,
+                        },
+                        surface,
+                    );
                 }
-            }
-            DrawCommand::PushLayer { opacity: layer_op, .. } => {
+                BackdropMaterial::Tinted {
+                    tint,
+                    opacity: t_op,
+                } => {
+                    let col = ColorRgba {
+                        r: tint.r,
+                        g: tint.g,
+                        b: tint.b,
+                        a: t_op.clamp(0.0, 1.0) * opacity,
+                    };
+                    push_sdf_quad(
+                        &mut batches.last_mut().expect("batch").vertices,
+                        *rect,
+                        scale_alpha(col, 1.0),
+                        SdfParams {
+                            radius: *radius,
+                            param1: 0.0,
+                            mode: 0.0,
+                        },
+                        surface,
+                    );
+                    push_sdf_quad(
+                        &mut batches.last_mut().expect("batch").vertices,
+                        *rect,
+                        scale_alpha(
+                            ColorRgba {
+                                r: 1.0,
+                                g: 1.0,
+                                b: 1.0,
+                                a: 0.14,
+                            },
+                            opacity,
+                        ),
+                        SdfParams {
+                            radius: *radius,
+                            param1: 1.0,
+                            mode: 1.0,
+                        },
+                        surface,
+                    );
+                }
+                BackdropMaterial::Frosted {
+                    tint,
+                    saturation,
+                    rim_light,
+                    blur_radius,
+                } => {
+                    seen_glass = true;
+                    push_glass_quad(
+                        &mut glass_batches.last_mut().expect("glass").vertices,
+                        *rect,
+                        [w, h],
+                        scale_alpha(tint, opacity),
+                        [*radius, 0.0, 0.0, rim_light],
+                        [12.0, saturation, 0.0, blur_radius * dpi],
+                    );
+                }
+                BackdropMaterial::LiquidGlass {
+                    tint,
+                    refraction,
+                    dispersion,
+                    rim_light,
+                    thickness,
+                    saturation,
+                    blur_radius,
+                } => {
+                    seen_glass = true;
+                    push_glass_quad(
+                        &mut glass_batches.last_mut().expect("glass").vertices,
+                        *rect,
+                        [w, h],
+                        scale_alpha(tint, opacity),
+                        [*radius, refraction * dpi, dispersion * dpi, rim_light],
+                        [thickness, saturation, 1.0, blur_radius * dpi],
+                    );
+                }
+                BackdropMaterial::CustomShader { tint, .. } => {
+                    push_sdf_quad(
+                        &mut batches.last_mut().expect("batch").vertices,
+                        *rect,
+                        scale_alpha(tint, opacity),
+                        SdfParams {
+                            radius: *radius,
+                            param1: 0.0,
+                            mode: 0.0,
+                        },
+                        surface,
+                    );
+                }
+            },
+            DrawCommand::PushLayer {
+                opacity: layer_op, ..
+            } => {
                 opacity_stack.push(opacity * layer_op.clamp(0.0, 1.0));
             }
             DrawCommand::PopLayer => {
@@ -260,7 +443,8 @@ pub fn tessellate_display_list_with_effects(
                 color,
             } => {
                 let c = scale_alpha(*color, opacity);
-                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped =
+                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
                 push_shaped_line(out, &shaped, *origin, c, surface);
             }
@@ -273,7 +457,8 @@ pub fn tessellate_display_list_with_effects(
                 color,
             } => {
                 let c = scale_alpha(*color, opacity);
-                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped =
+                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 let origin_x = match align {
                     TextAlign::Start => rect.x,
                     TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
@@ -316,7 +501,12 @@ pub fn tessellate_display_list_with_effects(
             } => {
                 push_ripple_quad(
                     &mut batches.last_mut().expect("batch").vertices,
-                    RippleSpec { rect: *rect, radius: *radius, center: *center, ripple_radius: *ripple_radius },
+                    RippleSpec {
+                        rect: *rect,
+                        radius: *radius,
+                        center: *center,
+                        ripple_radius: *ripple_radius,
+                    },
                     scale_alpha(*color, opacity),
                     surface,
                 );
@@ -332,7 +522,12 @@ pub fn tessellate_display_list_with_effects(
                     });
                 }
             }
-            DrawCommand::RoundedImage { rect, radius, texture_id, tint } => {
+            DrawCommand::RoundedImage {
+                rect,
+                radius,
+                texture_id,
+                tint,
+            } => {
                 let mut vertices = Vec::with_capacity(6);
                 push_image_quad(&mut vertices, *rect, w, h, *radius, tint.a * opacity);
                 if !vertices.is_empty() {

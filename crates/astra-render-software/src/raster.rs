@@ -71,7 +71,12 @@ impl RgbaCanvas {
             width: w,
             height: h,
             pixels,
-            clip: IRect { x0: 0, y0: 0, x1: w as i32, y1: h as i32 },
+            clip: IRect {
+                x0: 0,
+                y0: 0,
+                x1: w as i32,
+                y1: h as i32,
+            },
             clip_stack: Vec::new(),
             opacity: 1.0,
             opacity_stack: Vec::new(),
@@ -81,7 +86,12 @@ impl RgbaCanvas {
     #[must_use]
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * self.width + x) * 4) as usize;
-        [self.pixels[i], self.pixels[i + 1], self.pixels[i + 2], self.pixels[i + 3]]
+        [
+            self.pixels[i],
+            self.pixels[i + 1],
+            self.pixels[i + 2],
+            self.pixels[i + 3],
+        ]
     }
 
     /// FNV-1a hash of the pixel buffer for cheap golden comparisons.
@@ -150,7 +160,13 @@ impl RgbaCanvas {
     }
 
     /// Fills a rounded rect (or its `border`-wide ring when `border > 0`) using `paint(px, py)`.
-    fn fill_shape(&mut self, r: Rect, radius: f32, border: f32, paint: impl Fn(f32, f32) -> [f32; 4]) {
+    fn fill_shape(
+        &mut self,
+        r: Rect,
+        radius: f32,
+        border: f32,
+        paint: impl Fn(f32, f32) -> [f32; 4],
+    ) {
         let b = self.bounds(r, 1.0);
         for y in b.y0..b.y1 {
             for x in b.x0..b.x1 {
@@ -197,7 +213,10 @@ impl RgbaCanvas {
         }
         let min_y = pts.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
         let max_y = pts.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
-        let (y0, y1) = ((min_y.floor() as i32).max(self.clip.y0), (max_y.ceil() as i32).min(self.clip.y1));
+        let (y0, y1) = (
+            (min_y.floor() as i32).max(self.clip.y0),
+            (max_y.ceil() as i32).min(self.clip.y1),
+        );
         let w = self.width as usize;
         let (mut acc, mut xs) = (vec![0.0_f32; w], Vec::<f32>::new());
         for py in y0..y1 {
@@ -230,14 +249,28 @@ impl RgbaCanvas {
     }
 
     /// Blends an 8-bit coverage `mask` region `(x, y, w, h)` at `dst` tinted with `color`.
-    pub fn blit_mask(&mut self, mask: &[u8], stride: usize, src: (usize, usize, usize, usize), dst: (i32, i32), color: ColorRgba) {
+    pub fn blit_mask(
+        &mut self,
+        mask: &[u8],
+        stride: usize,
+        src: (usize, usize, usize, usize),
+        dst: (i32, i32),
+        color: ColorRgba,
+    ) {
         let (sx, sy, w, h) = src;
         for row in 0..h {
             for col in 0..w {
-                let Some(&m) = mask.get((sy + row) * stride + sx + col) else { continue };
+                let Some(&m) = mask.get((sy + row) * stride + sx + col) else {
+                    continue;
+                };
                 if m > 0 {
                     let a = color.a * f32::from(m) / 255.0;
-                    self.blend(dst.0 + col as i32, dst.1 + row as i32, [color.r, color.g, color.b], a);
+                    self.blend(
+                        dst.0 + col as i32,
+                        dst.1 + row as i32,
+                        [color.r, color.g, color.b],
+                        a,
+                    );
                 }
             }
         }
@@ -249,38 +282,79 @@ impl RgbaCanvas {
     }
 
     /// Renders shapes and forwards every non-shape command to `hook` (used for text).
-    pub fn render_inner(&mut self, list: &DisplayList, scale: f32, mut hook: impl FnMut(&mut Self, &DrawCommand)) {
-        let full = IRect { x0: 0, y0: 0, x1: self.width as i32, y1: self.height as i32 };
+    pub fn render_inner(
+        &mut self,
+        list: &DisplayList,
+        scale: f32,
+        mut hook: impl FnMut(&mut Self, &DrawCommand),
+    ) {
+        let full = IRect {
+            x0: 0,
+            y0: 0,
+            x1: self.width as i32,
+            y1: self.height as i32,
+        };
         (self.clip, self.opacity) = (full, 1.0);
         self.clip_stack.clear();
         self.opacity_stack.clear();
         let s = |r: Rect| Rect::new(r.x * scale, r.y * scale, r.width * scale, r.height * scale);
         for cmd in &list.commands {
             match cmd {
-                DrawCommand::FillRect { rect, color } => self.fill_solid(s(*rect), 0.0, 0.0, *color),
-                DrawCommand::RoundedRect { rect, radius, color } => {
+                DrawCommand::FillRect { rect, color } => {
+                    self.fill_solid(s(*rect), 0.0, 0.0, *color)
+                }
+                DrawCommand::RoundedRect {
+                    rect,
+                    radius,
+                    color,
+                } => {
                     self.fill_solid(s(*rect), radius * scale, 0.0, *color);
                 }
                 DrawCommand::StrokeRect { rect, width, color } => {
                     self.fill_solid(s(*rect), 0.0, (width * scale).max(1.0), *color);
                 }
-                DrawCommand::RoundedBorder { rect, radius, width, color } => {
+                DrawCommand::RoundedBorder {
+                    rect,
+                    radius,
+                    width,
+                    color,
+                } => {
                     self.fill_solid(s(*rect), radius * scale, (width * scale).max(1.0), *color);
                 }
-                DrawCommand::LinearGradient { rect, radius, angle_deg, start_color, end_color } => {
+                DrawCommand::LinearGradient {
+                    rect,
+                    radius,
+                    angle_deg,
+                    start_color,
+                    end_color,
+                } => {
                     let r = s(*rect);
                     let (sn, cs) = angle_deg.to_radians().sin_cos();
                     let (a, b) = (rgba(*start_color), rgba(*end_color));
                     self.fill_shape(r, radius * scale, 0.0, |px, py| {
-                        let (u, v) = ((px - r.x) / r.width.max(1.0), (py - r.y) / r.height.max(1.0));
+                        let (u, v) = (
+                            (px - r.x) / r.width.max(1.0),
+                            (py - r.y) / r.height.max(1.0),
+                        );
                         let t = ((u - 0.5) * cs + (v - 0.5) * sn + 0.5).clamp(0.0, 1.0);
                         std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
                     });
                 }
-                DrawCommand::Shadow { rect, radius, blur, color } => {
+                DrawCommand::Shadow {
+                    rect,
+                    radius,
+                    blur,
+                    color,
+                } => {
                     self.shadow(s(*rect), radius * scale, blur * scale, *color);
                 }
-                DrawCommand::Hairline { x0, y0, x1, y1, color } => {
+                DrawCommand::Hairline {
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    color,
+                } => {
                     let r = Rect::new(
                         (x0.min(*x1) * scale).floor(),
                         (y0.min(*y1) * scale).floor(),
@@ -289,7 +363,12 @@ impl RgbaCanvas {
                     );
                     self.fill_solid(r, 0.0, 0.0, *color);
                 }
-                DrawCommand::BackdropSurface { rect, radius, material, .. } => {
+                DrawCommand::BackdropSurface {
+                    rect,
+                    radius,
+                    material,
+                    ..
+                } => {
                     if let BackdropMaterial::Solid { color } =
                         material.resolve_for(EffectQuality::Opaque, EffectPolicy::FollowGlobal)
                     {
@@ -326,7 +405,12 @@ mod tests {
     use super::*;
 
     const BG: [u8; 4] = [10, 12, 16, 255];
-    const BLUE: ColorRgba = ColorRgba { r: 0.2, g: 0.4, b: 0.9, a: 1.0 };
+    const BLUE: ColorRgba = ColorRgba {
+        r: 0.2,
+        g: 0.4,
+        b: 0.9,
+        a: 1.0,
+    };
 
     fn list(cmds: Vec<DrawCommand>) -> DisplayList {
         let mut dl = DisplayList::new();
@@ -337,44 +421,103 @@ mod tests {
     #[test]
     fn rounded_rect_has_solid_core_clean_corner_and_antialiased_edge() {
         let mut cv = RgbaCanvas::new(20, 20, BG);
-        cv.render(&list(vec![DrawCommand::RoundedRect { rect: Rect::new(4.0, 4.0, 12.0, 12.0), radius: 6.0, color: BLUE }]), 1.0);
+        cv.render(
+            &list(vec![DrawCommand::RoundedRect {
+                rect: Rect::new(4.0, 4.0, 12.0, 12.0),
+                radius: 6.0,
+                color: BLUE,
+            }]),
+            1.0,
+        );
         assert_eq!(cv.pixel(10, 10), [51, 102, 230, 255]);
-        assert_eq!(cv.pixel(4, 4), BG, "corner outside the radius stays background");
+        assert_eq!(
+            cv.pixel(4, 4),
+            BG,
+            "corner outside the radius stays background"
+        );
         let edge = cv.pixel(4, 10);
-        assert!(edge[2] > BG[2] && edge[2] < 230, "edge pixel is partially covered: {edge:?}");
+        assert!(
+            edge[2] > BG[2] && edge[2] < 230,
+            "edge pixel is partially covered: {edge:?}"
+        );
     }
 
     #[test]
     fn clip_layer_opacity_and_gradient_compose() {
         let mut cv = RgbaCanvas::new(20, 10, [0, 0, 0, 255]);
         let full = Rect::new(0.0, 0.0, 20.0, 10.0);
-        let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-        cv.render(&list(vec![
-            DrawCommand::PushClip { rect: Rect::new(0.0, 0.0, 10.0, 10.0) },
-            DrawCommand::PushLayer { layer_id: 1, opacity: 0.5 },
-            DrawCommand::FillRect { rect: full, color: white },
-            DrawCommand::PopLayer,
-            DrawCommand::PopClip,
-        ]), 1.0);
+        let white = ColorRgba {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        };
+        cv.render(
+            &list(vec![
+                DrawCommand::PushClip {
+                    rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+                },
+                DrawCommand::PushLayer {
+                    layer_id: 1,
+                    opacity: 0.5,
+                },
+                DrawCommand::FillRect {
+                    rect: full,
+                    color: white,
+                },
+                DrawCommand::PopLayer,
+                DrawCommand::PopClip,
+            ]),
+            1.0,
+        );
         assert_eq!(cv.pixel(5, 5)[0], 128);
         assert_eq!(cv.pixel(15, 5), [0, 0, 0, 255], "outside clip untouched");
 
         let mut g = RgbaCanvas::new(20, 10, [0, 0, 0, 255]);
-        g.render(&list(vec![DrawCommand::LinearGradient {
-            rect: full, radius: 0.0, angle_deg: 0.0, start_color: ColorRgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, end_color: white,
-        }]), 1.0);
+        g.render(
+            &list(vec![DrawCommand::LinearGradient {
+                rect: full,
+                radius: 0.0,
+                angle_deg: 0.0,
+                start_color: ColorRgba {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+                end_color: white,
+            }]),
+            1.0,
+        );
         assert!(g.pixel(1, 5)[0] < 40 && g.pixel(18, 5)[0] > 215);
     }
 
     #[test]
     fn polygon_coverage_matches_area_and_output_is_deterministic() {
         let mut cv = RgbaCanvas::new(20, 20, [0, 0, 0, 255]);
-        let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+        let white = ColorRgba {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        };
         cv.fill_polygon(&[(2.0, 2.0), (18.0, 2.0), (2.0, 18.0)], white);
-        let sum: f32 = cv.pixels.chunks_exact(4).map(|p| f32::from(p[0]) / 255.0).sum();
-        assert!((sum - 128.0).abs() < 2.0, "coverage sum {sum} should approximate area 128");
+        let sum: f32 = cv
+            .pixels
+            .chunks_exact(4)
+            .map(|p| f32::from(p[0]) / 255.0)
+            .sum();
+        assert!(
+            (sum - 128.0).abs() < 2.0,
+            "coverage sum {sum} should approximate area 128"
+        );
 
-        let dl = list(vec![DrawCommand::Shadow { rect: Rect::new(5.0, 5.0, 8.0, 8.0), radius: 3.0, blur: 4.0, color: BLUE }]);
+        let dl = list(vec![DrawCommand::Shadow {
+            rect: Rect::new(5.0, 5.0, 8.0, 8.0),
+            radius: 3.0,
+            blur: 4.0,
+            color: BLUE,
+        }]);
         let (mut a, mut b) = (RgbaCanvas::new(20, 20, BG), RgbaCanvas::new(20, 20, BG));
         a.render(&dl, 1.0);
         b.render(&dl, 1.0);

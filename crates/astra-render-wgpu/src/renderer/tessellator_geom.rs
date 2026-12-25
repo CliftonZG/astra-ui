@@ -62,7 +62,11 @@ pub(crate) fn push_gradient_quad(
     let proj = |u: f32, v: f32| {
         let p = (u - 0.5) * dx + (v - 0.5) * dy;
         let span = dx.abs() * 0.5 + dy.abs() * 0.5;
-        if span > 1e-5 { (p / (span * 2.0) + 0.5).clamp(0.0, 1.0) } else { 0.0 }
+        if span > 1e-5 {
+            (p / (span * 2.0) + 0.5).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     };
     let lerp_color = |t: f32| -> [f32; 4] {
         [
@@ -83,12 +87,48 @@ pub(crate) fn push_gradient_quad(
     let half = [rect.width * 0.5, rect.height * 0.5];
     let params = [spec.radius, 0.0, 0.0, 0.0];
     out.extend_from_slice(&[
-        Vertex { pos: tl, color: c_tl, uv: [0.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color: c_bl, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: tr, color: c_tr, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: tr, color: c_tr, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color: c_bl, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: br, color: c_br, uv: [1.0, 1.0], rect_half_size: half, params },
+        Vertex {
+            pos: tl,
+            color: c_tl,
+            uv: [0.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color: c_bl,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color: c_tr,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color: c_tr,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color: c_bl,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: br,
+            color: c_br,
+            uv: [1.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
     ]);
 }
 
@@ -172,10 +212,34 @@ pub(crate) fn push_ripple_quad(
     let y1 = rect.y + rect.height;
     let half = [rect.width * 0.5, rect.height * 0.5];
     let params = [spec.radius, spec.ripple_radius, 4.0, packed];
-    let v0 = Vertex { pos: to_ndc(x0, y0, surface), color, uv: [0.0, 0.0], rect_half_size: half, params };
-    let v1 = Vertex { pos: to_ndc(x1, y0, surface), color, uv: [1.0, 0.0], rect_half_size: half, params };
-    let v2 = Vertex { pos: to_ndc(x1, y1, surface), color, uv: [1.0, 1.0], rect_half_size: half, params };
-    let v3 = Vertex { pos: to_ndc(x0, y1, surface), color, uv: [0.0, 1.0], rect_half_size: half, params };
+    let v0 = Vertex {
+        pos: to_ndc(x0, y0, surface),
+        color,
+        uv: [0.0, 0.0],
+        rect_half_size: half,
+        params,
+    };
+    let v1 = Vertex {
+        pos: to_ndc(x1, y0, surface),
+        color,
+        uv: [1.0, 0.0],
+        rect_half_size: half,
+        params,
+    };
+    let v2 = Vertex {
+        pos: to_ndc(x1, y1, surface),
+        color,
+        uv: [1.0, 1.0],
+        rect_half_size: half,
+        params,
+    };
+    let v3 = Vertex {
+        pos: to_ndc(x0, y1, surface),
+        color,
+        uv: [0.0, 1.0],
+        rect_half_size: half,
+        params,
+    };
     out.extend_from_slice(&[v0, v1, v2, v0, v2, v3]);
 }
 
@@ -196,12 +260,48 @@ pub(crate) fn push_sdf_quad(
     let half = [rect.width * 0.5, rect.height * 0.5];
     let params = [sdf.radius, sdf.param1, sdf.mode, 0.0];
     out.extend_from_slice(&[
-        Vertex { pos: tl, color, uv: [0.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [1.0, 0.0], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [0.0, 1.0], rect_half_size: half, params },
-        Vertex { pos: br, color, uv: [1.0, 1.0], rect_half_size: half, params },
+        Vertex {
+            pos: tl,
+            color,
+            uv: [0.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: br,
+            color,
+            uv: [1.0, 1.0],
+            rect_half_size: half,
+            params,
+        },
     ]);
 }
 
@@ -222,12 +322,48 @@ pub(crate) fn push_glyph_quad(
     let half = [rect.width * 0.5, rect.height * 0.5];
     let params = [0.0, 0.0, 3.0, 0.0];
     out.extend_from_slice(&[
-        Vertex { pos: tl, color, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: tr, color, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
-        Vertex { pos: bl, color, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
-        Vertex { pos: br, color, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
+        Vertex {
+            pos: tl,
+            color,
+            uv: [uvs[0], uvs[1]],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color,
+            uv: [uvs[0], uvs[3]],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color,
+            uv: [uvs[2], uvs[1]],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: tr,
+            color,
+            uv: [uvs[2], uvs[1]],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: bl,
+            color,
+            uv: [uvs[0], uvs[3]],
+            rect_half_size: half,
+            params,
+        },
+        Vertex {
+            pos: br,
+            color,
+            uv: [uvs[2], uvs[3]],
+            rect_half_size: half,
+            params,
+        },
     ]);
 }
 
@@ -251,5 +387,15 @@ pub(crate) fn push_hairline_quad(
         let sy1 = snap(spec.y0.max(spec.y1));
         Rect::new(sx, sy0, px, (sy1 - sy0).max(0.0))
     };
-    push_sdf_quad(out, rect, color, SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 }, surface);
+    push_sdf_quad(
+        out,
+        rect,
+        color,
+        SdfParams {
+            radius: 0.0,
+            param1: 0.0,
+            mode: 0.0,
+        },
+        surface,
+    );
 }

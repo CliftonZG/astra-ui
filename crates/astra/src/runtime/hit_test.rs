@@ -216,6 +216,17 @@ impl HitTestTree {
         }
     }
 
+    /// The `on_right_click` action of the topmost enabled target at `(x, y)`, if any. Does not
+    /// change focus — a context menu opens without stealing it.
+    #[must_use]
+    pub fn dispatch_right_click(&self, x: f32, y: f32) -> Option<String> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|t| t.enabled && t.on_right_click.is_some() && t.contains(x, y))
+            .and_then(|t| t.on_right_click.clone())
+    }
+
     #[must_use]
     pub fn hovered_id(&self) -> Option<u64> {
         self.hovered_id

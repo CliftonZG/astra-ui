@@ -160,8 +160,12 @@ fn write_macos_pasteboard(text: &str) {
         fn objc_msgSend();
     }
 
-    let Ok(val_c) = CString::new(text) else { return };
-    let Ok(type_c) = CString::new("public.utf8-plain-text") else { return };
+    let Ok(val_c) = CString::new(text) else {
+        return;
+    };
+    let Ok(type_c) = CString::new("public.utf8-plain-text") else {
+        return;
+    };
 
     unsafe {
         let msg0: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
@@ -189,7 +193,12 @@ fn write_macos_pasteboard(text: &str) {
             return;
         }
         let _ = msg0_i(pb, sel_registerName(c"clearContents".as_ptr()));
-        let _ = msg2_bool(pb, sel_registerName(c"setString:forType:".as_ptr()), ns_val, ns_type);
+        let _ = msg2_bool(
+            pb,
+            sel_registerName(c"setString:forType:".as_ptr()),
+            ns_val,
+            ns_type,
+        );
     }
 }
 
@@ -221,18 +230,30 @@ fn read_android_clipboard() -> Result<Option<String>, jni::errors::Error> {
         return Ok(None);
     }
     let item = env
-        .call_method(&clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?
+        .call_method(
+            &clip,
+            "getItemAt",
+            "(I)Landroid/content/ClipData$Item;",
+            &[JValue::Int(0)],
+        )?
         .l()?;
     if item.is_null() {
         return Ok(None);
     }
     let cs = env
-        .call_method(&item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", &[JValue::Object(&activity)])?
+        .call_method(
+            &item,
+            "coerceToText",
+            "(Landroid/content/Context;)Ljava/lang/CharSequence;",
+            &[JValue::Object(&activity)],
+        )?
         .l()?;
     if cs.is_null() {
         return Ok(None);
     }
-    let jstr_obj = env.call_method(&cs, "toString", "()Ljava/lang/String;", &[])?.l()?;
+    let jstr_obj = env
+        .call_method(&cs, "toString", "()Ljava/lang/String;", &[])?
+        .l()?;
     let jstr = JString::from(jstr_obj);
     let rust_str: String = env.get_string(&jstr)?.into();
     Ok(Some(rust_str))
@@ -300,11 +321,15 @@ fn toggle_android_soft_keyboard(show: bool) -> Result<(), jni::errors::Error> {
     if imm.is_null() {
         return Ok(());
     }
-    let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
+    let window = env
+        .call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?
+        .l()?;
     if window.is_null() {
         return Ok(());
     }
-    let decor = env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
+    let decor = env
+        .call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?
+        .l()?;
     if decor.is_null() {
         return Ok(());
     }
@@ -316,7 +341,9 @@ fn toggle_android_soft_keyboard(show: bool) -> Result<(), jni::errors::Error> {
             &[JValue::Object(&decor), JValue::Int(0)],
         );
     } else {
-        let token = env.call_method(&decor, "getWindowToken", "()Landroid/os/IBinder;", &[])?.l()?;
+        let token = env
+            .call_method(&decor, "getWindowToken", "()Landroid/os/IBinder;", &[])?
+            .l()?;
         if !token.is_null() {
             let _ = env.call_method(
                 &imm,

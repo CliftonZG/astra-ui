@@ -60,10 +60,7 @@ impl AstraApp {
     }
 
     /// Returns a mutable retained variable-extent cache for a named `LazyColumn` or `LazyRow`.
-    pub fn extent_cache_mut(
-        &mut self,
-        scroll_id: &str,
-    ) -> Option<&mut astra_widgets::ExtentCache> {
+    pub fn extent_cache_mut(&mut self, scroll_id: &str) -> Option<&mut astra_widgets::ExtentCache> {
         let id = self
             .nodes
             .values()
@@ -92,7 +89,10 @@ impl AstraApp {
         if let Some(state) = self.scroll_state(name) {
             return (state.offset_x, state.offset_y);
         }
-        self.retained_scrolls.get(name).copied().unwrap_or((0.0, 0.0))
+        self.retained_scrolls
+            .get(name)
+            .copied()
+            .unwrap_or((0.0, 0.0))
     }
 
     /// Sets `(offset_x, offset_y)` for a named scroll container (clamped to its bounds).
@@ -131,11 +131,9 @@ impl AstraApp {
 
     /// Syncs the live host scroll offset for `controller.scroll_id` back into `controller`.
     pub fn sync_lazy_controller(&self, controller: &mut LazyListController) {
-        let Some(node) = self
-            .nodes
-            .values()
-            .find(|node| node.modifiers.scroll_id.as_deref() == Some(controller.scroll_id.as_str()))
-        else {
+        let Some(node) = self.nodes.values().find(|node| {
+            node.modifiers.scroll_id.as_deref() == Some(controller.scroll_id.as_str())
+        }) else {
             return;
         };
         let Some(state) = self.scroll_states.get(&node.id.0) else {
@@ -204,7 +202,10 @@ impl AstraApp {
                 }
             }
             AccessibilityAction::Focus => {
-                let focusable = self.hit_targets.target_by_id(node_id).is_some_and(|t| t.focusable)
+                let focusable = self
+                    .hit_targets
+                    .target_by_id(node_id)
+                    .is_some_and(|t| t.focusable)
                     && self.node_enabled(node_id);
                 if !focusable {
                     return EventOutcome::default();
@@ -351,13 +352,8 @@ impl AstraApp {
 
     fn try_scroll_pane(&mut self, id: u64, spec: ScrollSpec, dx: f32, dy: f32) -> bool {
         let state = self.scroll_states.entry(id).or_default();
-        let applied = state.scroll_axis_locked(
-            dx,
-            dy,
-            spec.axis,
-            spec.viewport_size(),
-            spec.content_size(),
-        );
+        let applied =
+            state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
         if applied.abs() > f32::EPSILON {
             self.render.mark_paint_dirty(id);
             return true;
@@ -442,7 +438,10 @@ impl AstraApp {
             })
             .collect();
         for (id, (w, h)) in measured {
-            self.scroll_states.entry(id).or_default().set_measured_content(w, h);
+            self.scroll_states
+                .entry(id)
+                .or_default()
+                .set_measured_content(w, h);
         }
     }
 

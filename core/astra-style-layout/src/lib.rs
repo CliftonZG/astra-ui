@@ -33,7 +33,9 @@ pub use layout::{
 };
 pub use material3::{Material3ColorScheme, ShapeMorph, ShapeScale, StateLayerRole, TonalPalette};
 pub use responsive_grid::{GridTemplate, MediaQuery, ViewportEnv};
-pub use style::{Alignment, ComputedStyle, Overflow, Style, StyleStats, StyleTree, TextOverflow, TextWrap};
+pub use style::{
+    Alignment, ComputedStyle, Overflow, Style, StyleStats, StyleTree, TextOverflow, TextWrap,
+};
 pub use tokens::{
     Border, Color, Edges, FontWeight, Length, SelectorState, Shadow, StyleRule, StyleSheet,
     ThemeMode, ThemeTokens,
@@ -133,7 +135,8 @@ mod tests {
             ".badge { overflow: visible; white-space: nowrap; text-overflow: clip; }",
         );
 
-        let default_style = ComputedStyle::resolve(&theme, &sheet, &[], SelectorState::Normal, &Style::new());
+        let default_style =
+            ComputedStyle::resolve(&theme, &sheet, &[], SelectorState::Normal, &Style::new());
         assert_eq!(default_style.overflow, Overflow::Clip);
         assert_eq!(default_style.text_wrap, TextWrap::Word);
         assert_eq!(default_style.text_overflow, TextOverflow::Ellipsis);
@@ -180,7 +183,13 @@ mod tests {
 
         tree.attach_child(1, 2);
         tree.attach_child(2, 3);
-        tree.compute_layout(1, Constraints { max_width: 1440.0, max_height: 800.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 1440.0,
+                max_height: 800.0,
+            },
+        );
 
         assert_eq!(tree.rect(2).unwrap().width, 500.0);
         assert_eq!(tree.rect(3).unwrap().width, 500.0);
@@ -195,14 +204,29 @@ mod tests {
         tree.insert(root);
 
         for bad in [
-            Constraints { max_width: f32::NAN, max_height: f32::NAN },
-            Constraints { max_width: -120.0, max_height: -40.0 },
-            Constraints { max_width: f32::INFINITY, max_height: f32::NEG_INFINITY },
+            Constraints {
+                max_width: f32::NAN,
+                max_height: f32::NAN,
+            },
+            Constraints {
+                max_width: -120.0,
+                max_height: -40.0,
+            },
+            Constraints {
+                max_width: f32::INFINITY,
+                max_height: f32::NEG_INFINITY,
+            },
         ] {
             tree.compute_layout(1, bad);
             let r = tree.rect(1).expect("root rect");
-            assert!(r.width.is_finite() && r.width >= 0.0, "bad width for {bad:?}: {r:?}");
-            assert!(r.height.is_finite() && r.height >= 0.0, "bad height for {bad:?}: {r:?}");
+            assert!(
+                r.width.is_finite() && r.width >= 0.0,
+                "bad width for {bad:?}: {r:?}"
+            );
+            assert!(
+                r.height.is_finite() && r.height >= 0.0,
+                "bad height for {bad:?}: {r:?}"
+            );
         }
     }
 }

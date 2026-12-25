@@ -74,7 +74,10 @@ impl BoxTree {
         }
         self.entries
             .iter()
-            .filter(|e| e.visible_rect().is_some_and(|v| intersect_rects(v, viewport).is_some()))
+            .filter(|e| {
+                e.visible_rect()
+                    .is_some_and(|v| intersect_rects(v, viewport).is_some())
+            })
             .map(|e| e.id)
             .collect()
     }
@@ -143,6 +146,9 @@ mod tests {
         // Outside clip of 2 -> falls through to 1!
         assert_eq!(tree.hit_test(120.0, 120.0), Some(1));
         assert_eq!(tree.hit_test(500.0, 500.0), None);
-        assert_eq!(tree.query_rect(Rect::new(110.0, 110.0, 50.0, 50.0)), vec![1]);
+        assert_eq!(
+            tree.query_rect(Rect::new(110.0, 110.0, 50.0, 50.0)),
+            vec![1]
+        );
     }
 }

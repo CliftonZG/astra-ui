@@ -76,10 +76,34 @@ pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQu
             }
             DrawCommand::StrokeRect { rect, width, color } => {
                 let w = width.max(0.5);
-                push_metal_quad(&mut out, Rect::new(rect.x, rect.y, rect.width, w), viewport, color, 0.0);
-                push_metal_quad(&mut out, Rect::new(rect.x, rect.y + rect.height - w, rect.width, w), viewport, color, 0.0);
-                push_metal_quad(&mut out, Rect::new(rect.x, rect.y, w, rect.height), viewport, color, 0.0);
-                push_metal_quad(&mut out, Rect::new(rect.x + rect.width - w, rect.y, w, rect.height), viewport, color, 0.0);
+                push_metal_quad(
+                    &mut out,
+                    Rect::new(rect.x, rect.y, rect.width, w),
+                    viewport,
+                    color,
+                    0.0,
+                );
+                push_metal_quad(
+                    &mut out,
+                    Rect::new(rect.x, rect.y + rect.height - w, rect.width, w),
+                    viewport,
+                    color,
+                    0.0,
+                );
+                push_metal_quad(
+                    &mut out,
+                    Rect::new(rect.x, rect.y, w, rect.height),
+                    viewport,
+                    color,
+                    0.0,
+                );
+                push_metal_quad(
+                    &mut out,
+                    Rect::new(rect.x + rect.width - w, rect.y, w, rect.height),
+                    viewport,
+                    color,
+                    0.0,
+                );
             }
             DrawCommand::Hairline {
                 x0,
@@ -182,7 +206,8 @@ pub mod native {
         }
         let byte_len = std::mem::size_of_val(vertices) as u64;
         let ptr = vertices.as_ptr().cast::<std::ffi::c_void>();
-        let buffer = device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
+        let buffer =
+            device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
         encoder.set_render_pipeline_state(&pipeline.state);
         encoder.set_vertex_buffer(0, Some(&buffer), 0);
         encoder.draw_primitives(MTLPrimitiveType::Triangle, 0, vertices.len() as u64);

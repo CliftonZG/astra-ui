@@ -178,13 +178,21 @@ fn nested_subtree_emits_nested_push_clip_and_pop_clip_in_parent_child_order() {
     let frame = tree.compose(vp);
     assert_eq!(frame.commands.len(), 8);
     assert!(matches!(frame.commands[0], DrawCommand::FillRect { rect, .. } if rect == outer_rect));
-    assert_eq!(frame.commands[1], DrawCommand::PushClip { rect: outer_rect });
+    assert_eq!(
+        frame.commands[1],
+        DrawCommand::PushClip { rect: outer_rect }
+    );
     assert!(matches!(frame.commands[2], DrawCommand::FillRect { rect, .. } if rect == inner_rect));
-    assert_eq!(frame.commands[3], DrawCommand::PushClip { rect: inner_rect });
+    assert_eq!(
+        frame.commands[3],
+        DrawCommand::PushClip { rect: inner_rect }
+    );
     assert!(matches!(frame.commands[4], DrawCommand::FillRect { rect, .. } if rect == leaf_rect));
     assert_eq!(frame.commands[5], DrawCommand::PopClip);
     assert_eq!(frame.commands[6], DrawCommand::PopClip);
-    assert!(matches!(frame.commands[7], DrawCommand::FillRect { rect, .. } if rect == sibling_rect));
+    assert!(
+        matches!(frame.commands[7], DrawCommand::FillRect { rect, .. } if rect == sibling_rect)
+    );
 }
 
 #[test]
@@ -224,7 +232,11 @@ fn inherited_opacity_multiplies_down_subtree() {
         .collect();
 
     assert!((alphas[0] - 0.5).abs() < 1e-6, "root alpha: {}", alphas[0]);
-    assert!((alphas[1] - 0.25).abs() < 1e-6, "child alpha: {}", alphas[1]);
+    assert!(
+        (alphas[1] - 0.25).abs() < 1e-6,
+        "child alpha: {}",
+        alphas[1]
+    );
     // grandchild effective opacity = 0.5 * 0.5 * 0.4 = 0.1; base_alpha 0.8 * 0.1 = 0.08
     assert!(
         (alphas[2] - 0.08).abs() < 1e-6,

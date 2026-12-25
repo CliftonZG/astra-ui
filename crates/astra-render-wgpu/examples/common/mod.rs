@@ -16,7 +16,10 @@ pub struct FpsWindow {
 
 impl FpsWindow {
     pub fn new() -> Self {
-        Self { samples: VecDeque::with_capacity(120), last_frame: None }
+        Self {
+            samples: VecDeque::with_capacity(120),
+            last_frame: None,
+        }
     }
 
     pub fn record_frame(&mut self, now: Instant) {

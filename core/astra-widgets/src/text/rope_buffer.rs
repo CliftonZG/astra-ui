@@ -94,7 +94,8 @@ impl RopeBuffer {
             while end < text.len() && !text.is_char_boundary(end) {
                 end += 1;
             }
-            self.chunks.push(Chunk::from_text(text[start..end].to_string()));
+            self.chunks
+                .push(Chunk::from_text(text[start..end].to_string()));
             start = end;
         }
     }

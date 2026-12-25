@@ -7,7 +7,10 @@
 #[cfg(target_os = "macos")]
 fn main() {
     use astra::prelude::*;
-    use astra_app::{run_app_with_renderer, AppConfig, AppRenderer, FrameContext, PluginRegistry, RendererFactory};
+    use astra_app::{
+        run_app_with_renderer, AppConfig, AppRenderer, FrameContext, PluginRegistry,
+        RendererFactory,
+    };
     use astra_render::EffectQuality;
     use astra_render_metal::{
         encode_display_list_quads_ring, encode_display_list_text_ring, srgb_to_linear,
@@ -156,11 +159,15 @@ fn main() {
         .title("Hello Astra App — Direct Metal Strategy")
         .size(620.0, 420.0);
 
-    run_app_with_renderer(cfg, PluginRegistry::new(), Box::new(MetalRendererFactory), move || {
-        let spacing = if compact.get() { 8.0 } else { 14.0 };
-        let pct = (progress.get() * 100.0).round() as i32;
+    run_app_with_renderer(
+        cfg,
+        PluginRegistry::new(),
+        Box::new(MetalRendererFactory),
+        move || {
+            let spacing = if compact.get() { 8.0 } else { 14.0 };
+            let pct = (progress.get() * 100.0).round() as i32;
 
-        col![spacing;
+            col![spacing;
             txt!("Hello Astra App").font_size(26.0).bold(),
             txt!("Count: {}  (doubled: {})", count.get(), doubled.get()).font_size(15.0),
             row![10.0;
@@ -184,7 +191,8 @@ fn main() {
             ],
         ]
         .pad(28.0)
-    });
+        },
+    );
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -94,10 +94,7 @@ fn measure_view_node_inner(
     let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let pad = node_padding_for_dir(node, is_rtl);
     let resolved = env.map(|e| resolve_node_label(node, e));
-    let raw_label = resolved
-        .as_deref()
-        .or(node.label.as_deref())
-        .unwrap_or("");
+    let raw_label = resolved.as_deref().or(node.label.as_deref()).unwrap_or("");
     let display_label = match node.kind.as_str() {
         "Switch" => split_bool_suffix(raw_label).0,
         "Checkbox" => split_checkbox_state(raw_label).0,

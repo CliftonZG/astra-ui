@@ -85,12 +85,16 @@ pub trait ViewExt: View + Sized {
 
     /// Forces left-to-right layout for this subtree (for example, code editors in an RTL app).
     fn ltr(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.layout_direction = Some(crate::FlowDirection::Ltr))
+        ModifiedView::new(self, |m| {
+            m.layout_direction = Some(crate::FlowDirection::Ltr)
+        })
     }
 
     /// Forces right-to-left layout for this subtree.
     fn rtl(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.layout_direction = Some(crate::FlowDirection::Rtl))
+        ModifiedView::new(self, |m| {
+            m.layout_direction = Some(crate::FlowDirection::Rtl)
+        })
     }
 
     /// Binds this view's displayed label or placeholder to a stable localization key.
@@ -243,17 +247,23 @@ pub trait ViewExt: View + Sized {
 
     /// Sets regular (400) font weight.
     fn regular(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.font_weight = Some(crate::FontWeightMode::Regular))
+        ModifiedView::new(self, |m| {
+            m.font_weight = Some(crate::FontWeightMode::Regular)
+        })
     }
 
     /// Sets medium (500) font weight.
     fn medium(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.font_weight = Some(crate::FontWeightMode::Medium))
+        ModifiedView::new(self, |m| {
+            m.font_weight = Some(crate::FontWeightMode::Medium)
+        })
     }
 
     /// Sets semibold (600) font weight.
     fn semibold(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.font_weight = Some(crate::FontWeightMode::SemiBold))
+        ModifiedView::new(self, |m| {
+            m.font_weight = Some(crate::FontWeightMode::SemiBold)
+        })
     }
 
     /// Sets bold (700) font weight.
@@ -470,6 +480,13 @@ pub trait ViewExt: View + Sized {
     fn on_right_click_id(self, action_id: impl Into<String>) -> ModifiedView<Self> {
         let action_id = action_id.into();
         ModifiedView::new(self, move |m| m.on_right_click = Some(action_id))
+    }
+
+    /// Runs `handler` on a secondary (right) click. Shares the click-handler registry with
+    /// [`Self::on_click`], so it is invoked the same way.
+    fn on_right_click(self, handler: impl FnMut() + 'static) -> ModifiedView<Self> {
+        let id = crate::callbacks::register_click_handler(handler);
+        self.on_right_click_id(id)
     }
 
     /// Attaches an action identifier dispatched on double click.

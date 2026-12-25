@@ -53,7 +53,12 @@ mod tests {
         let mut dl = DisplayList::new();
         dl.push(DrawCommand::FillRect {
             rect: Rect::new(0.0, 0.0, 100.0, 40.0),
-            color: ColorRgba { r: 0.2, g: 0.5, b: 0.9, a: 1.0 },
+            color: ColorRgba {
+                r: 0.2,
+                g: 0.5,
+                b: 0.9,
+                a: 1.0,
+            },
         });
         dl.push(DrawCommand::PushClip {
             rect: Rect::new(10.0, 10.0, 80.0, 20.0),
@@ -61,7 +66,12 @@ mod tests {
         dl.push(DrawCommand::RoundedRect {
             rect: Rect::new(0.0, 0.0, 100.0, 40.0),
             radius: 8.0,
-            color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
         });
         dl.push(DrawCommand::PopClip);
         let batches = tessellate_display_list(&dl, 800.0, 600.0, 2.0, &mut engine, FontStyle::Sans);
@@ -82,7 +92,12 @@ mod tests {
         });
         dl.push(DrawCommand::FillRect {
             rect: Rect::new(0.0, 0.0, 200.0, 200.0),
-            color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
         });
         dl.push(DrawCommand::PopClip);
         dl.push(DrawCommand::PopClip);
@@ -108,7 +123,14 @@ mod tests {
     #[test]
     fn push_image_quad_emits_six_vertices_in_ndc() {
         let mut verts = Vec::new();
-        push_image_quad(&mut verts, Rect::new(0.0, 0.0, 400.0, 300.0), 800.0, 600.0, 12.0, 0.8);
+        push_image_quad(
+            &mut verts,
+            Rect::new(0.0, 0.0, 400.0, 300.0),
+            800.0,
+            600.0,
+            12.0,
+            0.8,
+        );
         assert_eq!(verts.len(), 6);
         assert_eq!(verts[0].pos, [-1.0, 1.0]);
         assert_eq!(verts[5].pos, [0.0, 0.0]);
@@ -131,10 +153,19 @@ mod tests {
                 font_size: 14.0,
                 style: astra_render::TextWeightStyle::Sans,
                 align,
-                color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                color: ColorRgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                },
             });
             let batches = tessellate_display_list(&dl, 400.0, 100.0, 2.0, engine, FontStyle::Sans);
-            batches[0].vertices.iter().map(|v| v.pos[0]).fold(f32::INFINITY, f32::min)
+            batches[0]
+                .vertices
+                .iter()
+                .map(|v| v.pos[0])
+                .fold(f32::INFINITY, f32::min)
         };
         let x_start = min_x_for(astra_render::TextAlign::Start, &mut engine);
         let x_center = min_x_for(astra_render::TextAlign::Center, &mut engine);
@@ -145,10 +176,27 @@ mod tests {
     #[test]
     fn hairline_tessellates_to_one_physical_pixel_at_2x_dpi() {
         let mut engine = TextEngine::new();
-        let color = ColorRgba { r: 0.5, g: 0.5, b: 0.5, a: 1.0 };
+        let color = ColorRgba {
+            r: 0.5,
+            g: 0.5,
+            b: 0.5,
+            a: 1.0,
+        };
         let mut dl = DisplayList::new();
-        dl.push(DrawCommand::Hairline { x0: 10.2, y0: 48.3, x1: 110.4, y1: 48.3, color });
-        dl.push(DrawCommand::Hairline { x0: 20.4, y0: 10.0, x1: 20.4, y1: 90.0, color });
+        dl.push(DrawCommand::Hairline {
+            x0: 10.2,
+            y0: 48.3,
+            x1: 110.4,
+            y1: 48.3,
+            color,
+        });
+        dl.push(DrawCommand::Hairline {
+            x0: 20.4,
+            y0: 10.0,
+            x1: 20.4,
+            y1: 90.0,
+            color,
+        });
         let batches = tessellate_display_list(&dl, 400.0, 200.0, 2.0, &mut engine, FontStyle::Sans);
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].vertices.len(), 12);
@@ -218,15 +266,31 @@ mod tests {
             rect: Rect::new(0.0, 0.0, 200.0, 80.0),
             radius: 8.0,
             angle_deg: 0.0,
-            start_color: ColorRgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
-            end_color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            start_color: ColorRgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            end_color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
         });
         let batches = tessellate_display_list(&dl, 400.0, 200.0, 2.0, &mut engine, FontStyle::Sans);
         assert_eq!(batches.len(), 1);
         let verts = &batches[0].vertices;
         assert_eq!(verts.len(), 6);
-        let min_r = verts.iter().map(|v| v.color[0]).fold(f32::INFINITY, f32::min);
-        let max_r = verts.iter().map(|v| v.color[0]).fold(f32::NEG_INFINITY, f32::max);
+        let min_r = verts
+            .iter()
+            .map(|v| v.color[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_r = verts
+            .iter()
+            .map(|v| v.color[0])
+            .fold(f32::NEG_INFINITY, f32::max);
         assert!(min_r < 0.01 && max_r > 0.99);
     }
 
@@ -238,7 +302,12 @@ mod tests {
             rect: Rect::new(10.0, 10.0, 120.0, 90.0),
             radius: 12.0,
             texture_id: 77,
-            tint: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.9 },
+            tint: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 0.9,
+            },
         });
         let layer = tessellate_display_list_with_effects(
             &dl,

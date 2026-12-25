@@ -157,9 +157,15 @@ mod tests {
         };
         assert_eq!(full_dark.seed_color(), Some([100, 200, 150]));
 
-        let full_light = SystemThemeSnapshot { dark_mode: false, ..full_dark };
+        let full_light = SystemThemeSnapshot {
+            dark_mode: false,
+            ..full_dark
+        };
         assert_eq!(full_light.seed_color(), Some([40, 90, 60]));
         assert_eq!(ThemeSource::default(), ThemeSource::SystemDynamic);
-        assert_eq!(NoopSystemThemePort.read_snapshot(), SystemThemeSnapshot::default());
+        assert_eq!(
+            NoopSystemThemePort.read_snapshot(),
+            SystemThemeSnapshot::default()
+        );
     }
 }

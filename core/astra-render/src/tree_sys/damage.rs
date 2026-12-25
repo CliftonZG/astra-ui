@@ -4,7 +4,9 @@ use crate::display_list::Rect;
 use serde::{Deserialize, Serialize};
 
 /// Compositing layer bucket separating rarely-changing content from high-frequency overlays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 pub struct LayerId(pub u64);
 
 impl LayerId {
@@ -48,11 +50,7 @@ impl DamageRegion {
         }
         self.rects.push(merged);
         if self.rects.len() > self.max_rects {
-            let union = self
-                .rects
-                .drain(..)
-                .reduce(Rect::union)
-                .unwrap_or_default();
+            let union = self.rects.drain(..).reduce(Rect::union).unwrap_or_default();
             self.rects.push(union);
         }
     }

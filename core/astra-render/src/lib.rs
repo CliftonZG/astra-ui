@@ -30,17 +30,18 @@ pub mod core;
 pub mod fx;
 pub mod tree_sys;
 
-pub use core::{backend, display_list, transform};
 pub use core::scale::PixelScale;
+pub use core::{backend, display_list, transform};
 pub use fx::{effects, interaction};
-pub use tree_sys::{damage, resources, tree};
 #[allow(unused_imports)]
 pub(crate) use tree_sys::tree_lifecycle;
+pub use tree_sys::{damage, resources, tree};
 
 pub use backend::{HeadlessBackend, RenderBackend};
 pub use damage::{DamageRegion, FramePlan, LayerId};
 pub use display_list::{
-    hairline_width, ColorRgba, DisplayList, DrawCommand, PaintNode, Rect, TextAlign, TextWeightStyle,
+    hairline_width, ColorRgba, DisplayList, DrawCommand, PaintNode, Rect, TextAlign,
+    TextWeightStyle,
 };
 pub use effects::{BackdropMaterial, EffectPolicy, EffectQuality};
 pub use interaction::{CursorStyle, InteractionState};
@@ -63,7 +64,12 @@ mod tests {
             dl.push(DrawCommand::StrokeRect {
                 rect,
                 width: 1.0,
-                color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+                color: ColorRgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                },
             });
             dl
         });
@@ -96,7 +102,12 @@ mod tests {
         let vp = Rect::new(0.0, 0.0, 1280.0, 800.0);
         let mut tree = RenderTree::new();
         tree.insert_on_layer(1, LayerId::BACKDROP, vp, None);
-        tree.insert_on_layer(100, LayerId::OVERLAY, Rect::new(100.0, 100.0, 2.0, 18.0), None);
+        tree.insert_on_layer(
+            100,
+            LayerId::OVERLAY,
+            Rect::new(100.0, 100.0, 2.0, 18.0),
+            None,
+        );
 
         let (p1, s1) = tree.plan_and_rebuild(vp, |_, _| DisplayList::new());
         assert!(matches!(p1, FramePlan::FullBackdrop { .. }));
@@ -112,7 +123,10 @@ mod tests {
         assert_eq!(s3.repainted, 1);
         assert_eq!(s3.reused, 1);
         match p3 {
-            FramePlan::OverlayPartial { damage_rects, damage_ratio } => {
+            FramePlan::OverlayPartial {
+                damage_rects,
+                damage_ratio,
+            } => {
                 assert_eq!(damage_rects.len(), 2);
                 assert!(damage_ratio < 0.001);
             }
@@ -126,7 +140,12 @@ mod tests {
         let editor_clip = Rect::new(200.0, 80.0, 600.0, 400.0);
         let mut tree = RenderTree::new();
         tree.insert_on_layer(1, LayerId::BACKDROP, vp, None);
-        tree.insert_on_layer(100, LayerId::OVERLAY, Rect::new(250.0, 120.0, 6.0, 20.0), None);
+        tree.insert_on_layer(
+            100,
+            LayerId::OVERLAY,
+            Rect::new(250.0, 120.0, 6.0, 20.0),
+            None,
+        );
         tree.set_clip_rect(100, Some(editor_clip));
         assert!(tree.is_node_visible(100, vp));
 
@@ -136,7 +155,12 @@ mod tests {
             if id == 100 {
                 dl.push(DrawCommand::FillRect {
                     rect,
-                    color: ColorRgba { r: 0.2, g: 0.6, b: 1.0, a: 1.0 },
+                    color: ColorRgba {
+                        r: 0.2,
+                        g: 0.6,
+                        b: 1.0,
+                        a: 1.0,
+                    },
                 });
             }
             dl
@@ -181,7 +205,12 @@ mod tests {
             let mut dl = DisplayList::new();
             dl.push(DrawCommand::FillRect {
                 rect,
-                color: ColorRgba { r: 0.2, g: 0.6, b: 1.0, a: 1.0 },
+                color: ColorRgba {
+                    r: 0.2,
+                    g: 0.6,
+                    b: 1.0,
+                    a: 1.0,
+                },
             });
             dl
         });
@@ -193,13 +222,20 @@ mod tests {
             other => panic!("expected clamped OverlayPartial, got {other:?}"),
         }
         let ov = tree.compose_layer(LayerId::OVERLAY, vp);
-        assert!(matches!(ov.commands.first(), Some(DrawCommand::PushClip { rect }) if *rect == editor_clip));
+        assert!(
+            matches!(ov.commands.first(), Some(DrawCommand::PushClip { rect }) if *rect == editor_clip)
+        );
         assert!(matches!(ov.commands.last(), Some(DrawCommand::PopClip)));
     }
 
     #[test]
     fn effect_policy_allows_per_surface_override_and_graceful_downgrade() {
-        let tint = ColorRgba { r: 0.1, g: 0.12, b: 0.16, a: 0.55 };
+        let tint = ColorRgba {
+            r: 0.1,
+            g: 0.12,
+            b: 0.16,
+            a: 0.55,
+        };
         let glass = BackdropMaterial::LiquidGlass {
             tint,
             blur_radius: 18.0,
@@ -227,11 +263,17 @@ mod tests {
             BackdropMaterial::Solid { .. }
         ));
         assert!(matches!(
-            glass.resolve_for(EffectQuality::Opaque, EffectPolicy::Force(EffectQuality::Ultra)),
+            glass.resolve_for(
+                EffectQuality::Opaque,
+                EffectPolicy::Force(EffectQuality::Ultra)
+            ),
             BackdropMaterial::LiquidGlass { .. }
         ));
         assert!(matches!(
-            glass.resolve_for(EffectQuality::Ultra, EffectPolicy::Cap(EffectQuality::Lightweight)),
+            glass.resolve_for(
+                EffectQuality::Ultra,
+                EffectPolicy::Cap(EffectQuality::Lightweight)
+            ),
             BackdropMaterial::Tinted { .. }
         ));
     }
@@ -240,8 +282,18 @@ mod tests {
     fn backdrop_damage_invalidates_glass_overlay_within_sample_radius() {
         let vp = Rect::new(0.0, 0.0, 1000.0, 800.0);
         let mut tree = RenderTree::new();
-        tree.insert_on_layer(1, LayerId::BACKDROP, Rect::new(100.0, 100.0, 40.0, 40.0), None);
-        tree.insert_on_layer(2, LayerId::OVERLAY, Rect::new(150.0, 100.0, 120.0, 80.0), None);
+        tree.insert_on_layer(
+            1,
+            LayerId::BACKDROP,
+            Rect::new(100.0, 100.0, 40.0, 40.0),
+            None,
+        );
+        tree.insert_on_layer(
+            2,
+            LayerId::OVERLAY,
+            Rect::new(150.0, 100.0, 120.0, 80.0),
+            None,
+        );
         tree.set_backdrop_sample_radius(2, 20.0);
 
         let _ = tree.plan_and_rebuild(vp, |_, _| DisplayList::new());
@@ -251,7 +303,10 @@ mod tests {
         match plan {
             FramePlan::FullBackdrop { damage_rects } => {
                 let union = damage_rects.into_iter().reduce(Rect::union).unwrap();
-                assert!(union.x + union.width >= 270.0, "expected halo damage to include glass overlay");
+                assert!(
+                    union.x + union.width >= 270.0,
+                    "expected halo damage to include glass overlay"
+                );
             }
             other => panic!("expected FullBackdrop, got {other:?}"),
         }
@@ -261,7 +316,12 @@ mod tests {
     fn culled_backdrop_node_is_reported_then_cleared_on_next_plan() {
         let vp = Rect::new(0.0, 0.0, 1280.0, 800.0);
         let mut tree = RenderTree::new();
-        tree.insert_on_layer(1, LayerId::BACKDROP, Rect::new(960.0, 40.0, 320.0, 720.0), None);
+        tree.insert_on_layer(
+            1,
+            LayerId::BACKDROP,
+            Rect::new(960.0, 40.0, 320.0, 720.0),
+            None,
+        );
 
         let (initial, _) = tree.plan_and_rebuild(vp, |_, _| DisplayList::new());
         assert!(matches!(initial, FramePlan::FullBackdrop { .. }));
@@ -282,8 +342,18 @@ mod tests {
     fn styled_text_icon_and_rounded_image_commands_roundtrip_serde() {
         assert_eq!(TextWeightStyle::default(), TextWeightStyle::Sans);
 
-        let color = ColorRgba { r: 0.9, g: 0.92, b: 0.96, a: 1.0 };
-        let tint = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.85 };
+        let color = ColorRgba {
+            r: 0.9,
+            g: 0.92,
+            b: 0.96,
+            a: 1.0,
+        };
+        let tint = ColorRgba {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 0.85,
+        };
         let rect = Rect::new(10.0, 20.0, 48.0, 48.0);
 
         let mut dl = DisplayList::new();
@@ -376,7 +446,12 @@ mod tests {
             y0: 48.5,
             x1: 320.0,
             y1: 48.5,
-            color: ColorRgba { r: 0.3, g: 0.35, b: 0.4, a: 1.0 },
+            color: ColorRgba {
+                r: 0.3,
+                g: 0.35,
+                b: 0.4,
+                a: 1.0,
+            },
         });
         let json = serde_json::to_string(&dl).expect("serialize hairline display list");
         let decoded: DisplayList =
@@ -392,8 +467,18 @@ mod tests {
             rect: Rect::new(0.0, 0.0, 200.0, 60.0),
             radius: 10.0,
             angle_deg: 90.0,
-            start_color: ColorRgba { r: 0.1, g: 0.4, b: 0.9, a: 1.0 },
-            end_color: ColorRgba { r: 0.6, g: 0.2, b: 0.8, a: 1.0 },
+            start_color: ColorRgba {
+                r: 0.1,
+                g: 0.4,
+                b: 0.9,
+                a: 1.0,
+            },
+            end_color: ColorRgba {
+                r: 0.6,
+                g: 0.2,
+                b: 0.8,
+                a: 1.0,
+            },
         });
         let json = serde_json::to_string(&dl).expect("serialize gradient display list");
         let decoded: DisplayList =

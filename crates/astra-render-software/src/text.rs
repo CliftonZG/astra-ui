@@ -55,29 +55,76 @@ fn draw_run(cv: &mut RgbaCanvas, engine: &mut TextEngine, run: &Run<'_>, place: 
             r.width as usize,
             r.height as usize,
         );
-        let dst = (((ox + g.x) * run.scale).round() as i32, ((oy + g.y) * run.scale).round() as i32);
+        let dst = (
+            ((ox + g.x) * run.scale).round() as i32,
+            ((oy + g.y) * run.scale).round() as i32,
+        );
         cv.blit_mask(atlas.pixels(), aw as usize, src, dst, run.color);
     }
 }
 
 impl RgbaCanvas {
     /// Renders shapes plus `TextRun` / `StyledTextRun` / `AlignedTextRun` glyphs from `engine`.
-    pub fn render_with_text(&mut self, list: &DisplayList, scale: f32, engine: &mut TextEngine, default_style: FontStyle) {
+    pub fn render_with_text(
+        &mut self,
+        list: &DisplayList,
+        scale: f32,
+        engine: &mut TextEngine,
+        default_style: FontStyle,
+    ) {
         self.render_inner(list, scale, |cv, cmd| match cmd {
-            DrawCommand::TextRun { origin, text, font_size, color } => {
-                let run = Run { text, style: default_style, size: *font_size, scale, color: *color };
+            DrawCommand::TextRun {
+                origin,
+                text,
+                font_size,
+                color,
+            } => {
+                let run = Run {
+                    text,
+                    style: default_style,
+                    size: *font_size,
+                    scale,
+                    color: *color,
+                };
                 draw_run(cv, engine, &run, &Placement::Origin(origin.0, origin.1));
             }
-            DrawCommand::StyledTextRun { origin, text, font_size, style, color } => {
-                let run = Run { text, style: map_style(*style), size: *font_size, scale, color: *color };
+            DrawCommand::StyledTextRun {
+                origin,
+                text,
+                font_size,
+                style,
+                color,
+            } => {
+                let run = Run {
+                    text,
+                    style: map_style(*style),
+                    size: *font_size,
+                    scale,
+                    color: *color,
+                };
                 draw_run(cv, engine, &run, &Placement::Origin(origin.0, origin.1));
             }
-            DrawCommand::AlignedTextRun { rect, text, font_size, style, align, color } => {
-                let run = Run { text, style: map_style(*style), size: *font_size, scale, color: *color };
+            DrawCommand::AlignedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+            } => {
+                let run = Run {
+                    text,
+                    style: map_style(*style),
+                    size: *font_size,
+                    scale,
+                    color: *color,
+                };
                 draw_run(cv, engine, &run, &Placement::Aligned(*rect, *align));
             }
             DrawCommand::Icon { rect, name, color } => {
-                let Some(icon) = VectorIcon::from_name(name) else { return };
+                let Some(icon) = VectorIcon::from_name(name) else {
+                    return;
+                };
                 let size = rect.width.min(rect.height).max(4.0);
                 let r = engine.rasterize_icon(icon, size, scale);
                 if r.width == 0 || r.height == 0 {
@@ -85,7 +132,12 @@ impl RgbaCanvas {
                 }
                 let atlas = engine.atlas();
                 let (aw, ah) = (atlas.width() as f32, atlas.height() as f32);
-                let src = ((r.u0 * aw).round() as usize, (r.v0 * ah).round() as usize, r.width as usize, r.height as usize);
+                let src = (
+                    (r.u0 * aw).round() as usize,
+                    (r.v0 * ah).round() as usize,
+                    r.width as usize,
+                    r.height as usize,
+                );
                 let dst = (
                     ((rect.x + rect.width * 0.5) * scale - r.width as f32 * 0.5).round() as i32,
                     ((rect.y + rect.height * 0.5) * scale - r.height as f32 * 0.5).round() as i32,
@@ -109,13 +161,21 @@ mod tests {
             origin: (2.0, 2.0),
             text: "Hi".into(),
             font_size: 14.0,
-            color: ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 },
+            color: ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            },
         });
         let mut cv = RgbaCanvas::new(40, 24, [0, 0, 0, 255]);
         cv.render_with_text(&dl, 1.0, &mut engine, FontStyle::Sans);
         let shaped = engine.shape_line_cached("Hi", FontStyle::Sans, 14.0, 1.0);
         if !shaped.glyphs.is_empty() {
-            assert!(cv.pixels.chunks_exact(4).any(|p| p[0] > 0), "glyph coverage should be blitted");
+            assert!(
+                cv.pixels.chunks_exact(4).any(|p| p[0] > 0),
+                "glyph coverage should be blitted"
+            );
         }
     }
 }

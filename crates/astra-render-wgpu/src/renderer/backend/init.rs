@@ -240,11 +240,47 @@ fn fullscreen_blit_vertices() -> [Vertex; 6] {
     let half = [1.0, 1.0];
     let p = [0.0, 0.0, 4.0, 0.0];
     [
-        Vertex { pos: [-1.0, 1.0], color: c, uv: [0.0, 0.0], rect_half_size: half, params: p },
-        Vertex { pos: [-1.0, -1.0], color: c, uv: [0.0, 1.0], rect_half_size: half, params: p },
-        Vertex { pos: [1.0, 1.0], color: c, uv: [1.0, 0.0], rect_half_size: half, params: p },
-        Vertex { pos: [1.0, 1.0], color: c, uv: [1.0, 0.0], rect_half_size: half, params: p },
-        Vertex { pos: [-1.0, -1.0], color: c, uv: [0.0, 1.0], rect_half_size: half, params: p },
-        Vertex { pos: [1.0, -1.0], color: c, uv: [1.0, 1.0], rect_half_size: half, params: p },
+        Vertex {
+            pos: [-1.0, 1.0],
+            color: c,
+            uv: [0.0, 0.0],
+            rect_half_size: half,
+            params: p,
+        },
+        Vertex {
+            pos: [-1.0, -1.0],
+            color: c,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params: p,
+        },
+        Vertex {
+            pos: [1.0, 1.0],
+            color: c,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params: p,
+        },
+        Vertex {
+            pos: [1.0, 1.0],
+            color: c,
+            uv: [1.0, 0.0],
+            rect_half_size: half,
+            params: p,
+        },
+        Vertex {
+            pos: [-1.0, -1.0],
+            color: c,
+            uv: [0.0, 1.0],
+            rect_half_size: half,
+            params: p,
+        },
+        Vertex {
+            pos: [1.0, -1.0],
+            color: c,
+            uv: [1.0, 1.0],
+            rect_half_size: half,
+            params: p,
+        },
     ]
 }

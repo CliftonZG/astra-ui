@@ -230,7 +230,8 @@ impl<T: Clone + 'static> CxMemo<T> {
 pub fn signal<T: 'static>(initial: T) -> CxSignal<T> {
     ensure_cx(|cx| {
         let id = cx.runtime.alloc_signal_id();
-        cx.values.insert(id, Rc::new(RefCell::new(Box::new(initial))));
+        cx.values
+            .insert(id, Rc::new(RefCell::new(Box::new(initial))));
         CxSignal {
             id,
             _marker: PhantomData,

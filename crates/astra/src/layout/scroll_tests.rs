@@ -1,7 +1,7 @@
 use crate::host::DeclarativeHost;
 use crate::prelude::*;
-use astra_widgets::ScrollPhase;
 use astra_render::DrawCommand;
+use astra_widgets::ScrollPhase;
 
 #[test]
 fn nested_scrollers_follow_the_gesture_axis_and_retain_only_opted_in_offsets() {

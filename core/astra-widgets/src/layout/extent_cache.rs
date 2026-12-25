@@ -112,11 +112,7 @@ impl ExtentCache {
     }
 
     /// Rebuilds the lazy prefix-offset table when `total_items` or `revision` changes.
-    pub fn ensure_prefix_offsets(
-        &mut self,
-        total_items: usize,
-        key_at: impl Fn(usize) -> String,
-    ) {
+    pub fn ensure_prefix_offsets(&mut self, total_items: usize, key_at: impl Fn(usize) -> String) {
         self.ensure_prefix_offsets_typed(total_items, key_at, |_| None);
     }
 
@@ -205,8 +201,7 @@ impl ExtentCache {
             let stride = self.estimated_extent + self.spacing;
             return ((target / stride).floor() as usize).min(total_items - 1);
         }
-        let pos = self.prefix_offsets[..total_items]
-            .partition_point(|&start| start <= target);
+        let pos = self.prefix_offsets[..total_items].partition_point(|&start| start <= target);
         pos.saturating_sub(1).min(total_items - 1)
     }
 

@@ -136,13 +136,23 @@ mod tests {
         let t0 = Instant::now();
 
         let l1 = Arc::clone(&log);
-        let one_shot = sched.start(TimerMode::SingleShot, Duration::from_millis(50), t0, move || {
-            l1.lock().expect("lock").push("once");
-        });
+        let one_shot = sched.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(50),
+            t0,
+            move || {
+                l1.lock().expect("lock").push("once");
+            },
+        );
         let l2 = Arc::clone(&log);
-        let rep = sched.start(TimerMode::Repeated, Duration::from_millis(100), t0, move || {
-            l2.lock().expect("lock").push("tick");
-        });
+        let rep = sched.start(
+            TimerMode::Repeated,
+            Duration::from_millis(100),
+            t0,
+            move || {
+                l2.lock().expect("lock").push("tick");
+            },
+        );
 
         assert_eq!(sched.next_deadline(), Some(t0 + Duration::from_millis(50)));
         assert_eq!(sched.poll_due(t0 + Duration::from_millis(40)), 0);

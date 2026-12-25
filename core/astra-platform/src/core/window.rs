@@ -37,7 +37,12 @@ impl SafeAreaInsets {
     /// Creates explicit safe-area insets in logical points.
     #[must_use]
     pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
-        Self { top, right, bottom, left }
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
     }
 
     /// Sensible fallback safe-area insets before native window insets are delivered.
@@ -46,9 +51,10 @@ impl SafeAreaInsets {
         match platform {
             PlatformKind::Android => Self::new(42.0, 0.0, 24.0, 0.0),
             PlatformKind::Ios => Self::new(48.0, 0.0, 34.0, 0.0),
-            PlatformKind::MacOs | PlatformKind::Windows | PlatformKind::Linux | PlatformKind::Web => {
-                Self::new(0.0, 0.0, 0.0, 0.0)
-            }
+            PlatformKind::MacOs
+            | PlatformKind::Windows
+            | PlatformKind::Linux
+            | PlatformKind::Web => Self::new(0.0, 0.0, 0.0, 0.0),
         }
     }
 
@@ -197,7 +203,9 @@ impl MultiWindowRegistry {
     /// Returns `true` when `id` exists and is not minimized, occluded, or zero-sized.
     #[must_use]
     pub fn is_window_active(&self, id: WindowId) -> bool {
-        self.windows.get(&id).is_some_and(WindowRecord::is_rendering_active)
+        self.windows
+            .get(&id)
+            .is_some_and(WindowRecord::is_rendering_active)
     }
 
     /// Returns `true` if at least one registered window is actively visible and non-zero-sized.

@@ -65,15 +65,31 @@ fn build_flex_lines(
             max_width: (ctx.inner_max_w - meta.margin.left - meta.margin.right).max(0.0),
             max_height: (ctx.inner_max_h - meta.margin.top - meta.margin.bottom).max(0.0),
         };
-        let (cw, ch) = tree.layout_node_at(child_id, 0.0, 0.0, child_constraints, ctx.is_rtl, stats);
+        let (cw, ch) =
+            tree.layout_node_at(child_id, 0.0, 0.0, child_constraints, ctx.is_rtl, stats);
         let (mut main, cross) = if is_row { (cw, ch) } else { (ch, cw) };
         let (margin_main_start, margin_main_end, margin_cross_start, margin_cross_end) =
             if is_row && ctx.is_rtl {
-                (meta.margin.right, meta.margin.left, meta.margin.top, meta.margin.bottom)
+                (
+                    meta.margin.right,
+                    meta.margin.left,
+                    meta.margin.top,
+                    meta.margin.bottom,
+                )
             } else if is_row {
-                (meta.margin.left, meta.margin.right, meta.margin.top, meta.margin.bottom)
+                (
+                    meta.margin.left,
+                    meta.margin.right,
+                    meta.margin.top,
+                    meta.margin.bottom,
+                )
             } else {
-                (meta.margin.top, meta.margin.bottom, meta.margin.left, meta.margin.right)
+                (
+                    meta.margin.top,
+                    meta.margin.bottom,
+                    meta.margin.left,
+                    meta.margin.right,
+                )
             };
 
         if let Some(basis) = meta.basis {
@@ -124,8 +140,16 @@ pub(crate) fn solve_flex(
     stats: &mut LayoutStats,
 ) -> (f32, f32) {
     let is_row = node.direction == FlexDirection::Row;
-    let main_max = if is_row { ctx.inner_max_w } else { ctx.inner_max_h };
-    let cross_max = if is_row { ctx.inner_max_h } else { ctx.inner_max_w };
+    let main_max = if is_row {
+        ctx.inner_max_w
+    } else {
+        ctx.inner_max_h
+    };
+    let cross_max = if is_row {
+        ctx.inner_max_h
+    } else {
+        ctx.inner_max_w
+    };
 
     // Pass 1: measure children, apply flex_basis, and partition into flex lines when wrapping.
     let lines = build_flex_lines(tree, node, ctx, stats, is_row, main_max, cross_max);
@@ -156,20 +180,33 @@ pub(crate) fn solve_flex(
                 }
             }
         } else if node.flex_wrap == FlexWrap::NoWrap && base_main > main_max {
-            shrink_line(&mut line, base_main - main_max, is_row, cross_max, tree, stats);
+            shrink_line(
+                &mut line,
+                base_main - main_max,
+                is_row,
+                cross_max,
+                tree,
+                stats,
+            );
         }
 
         let final_main: f32 = line.iter().map(LineItem::outer_main).sum::<f32>() + gaps_total;
-        let line_cross = line.iter().map(LineItem::outer_cross).fold(0.0_f32, f32::max);
+        let line_cross = line
+            .iter()
+            .map(LineItem::outer_cross)
+            .fold(0.0_f32, f32::max);
         let has_explicit_cross = match if is_row { node.height } else { node.width } {
-            crate::tokens::Length::Px(_) | crate::tokens::Length::Percent(_) | crate::tokens::Length::Fill => true,
+            crate::tokens::Length::Px(_)
+            | crate::tokens::Length::Percent(_)
+            | crate::tokens::Length::Fill => true,
             crate::tokens::Length::Auto => false,
         };
-        let target_cross = if single_line && (node.align_items == AlignItems::Stretch || has_explicit_cross) {
-            cross_max.max(line_cross)
-        } else {
-            line_cross
-        };
+        let target_cross =
+            if single_line && (node.align_items == AlignItems::Stretch || has_explicit_cross) {
+                cross_max.max(line_cross)
+            } else {
+                line_cross
+            };
         let leftover = (main_max - final_main).max(0.0);
 
         let (mut main_cursor, extra_gap) = match node.justify_content {
@@ -189,16 +226,20 @@ pub(crate) fn solve_flex(
 
         for (i, item) in line.iter().enumerate() {
             let (cross_offset, final_cross) = match node.align_items {
-                AlignItems::Start if !is_row && ctx.is_rtl => {
-                    (target_cross - item.cross - item.margin_cross_end, item.cross)
-                }
+                AlignItems::Start if !is_row && ctx.is_rtl => (
+                    target_cross - item.cross - item.margin_cross_end,
+                    item.cross,
+                ),
                 AlignItems::Start => (item.margin_cross_start, item.cross),
                 AlignItems::Center => (
                     (target_cross - item.outer_cross()) * 0.5 + item.margin_cross_start,
                     item.cross,
                 ),
                 AlignItems::End if !is_row && ctx.is_rtl => (item.margin_cross_start, item.cross),
-                AlignItems::End => (target_cross - item.cross - item.margin_cross_end, item.cross),
+                AlignItems::End => (
+                    target_cross - item.cross - item.margin_cross_end,
+                    item.cross,
+                ),
                 AlignItems::Stretch => (
                     item.margin_cross_start,
                     (target_cross - item.margin_cross()).max(0.0),
@@ -206,17 +247,32 @@ pub(crate) fn solve_flex(
             };
             let main_pos = main_cursor + item.margin_main_start;
             let (tx, ty) = if is_row && ctx.is_rtl {
-                (start_x + (main_max - main_pos - item.main), start_y + line_cross_cursor + cross_offset)
+                (
+                    start_x + (main_max - main_pos - item.main),
+                    start_y + line_cross_cursor + cross_offset,
+                )
             } else if is_row {
-                (start_x + main_pos, start_y + line_cross_cursor + cross_offset)
+                (
+                    start_x + main_pos,
+                    start_y + line_cross_cursor + cross_offset,
+                )
             } else {
-                (start_x + line_cross_cursor + cross_offset, start_y + main_pos)
+                (
+                    start_x + line_cross_cursor + cross_offset,
+                    start_y + main_pos,
+                )
             };
             tree.position_subtree(item.id, tx, ty);
-            if node.align_items == AlignItems::Stretch && (final_cross - item.cross).abs() > f32::EPSILON {
+            if node.align_items == AlignItems::Stretch
+                && (final_cross - item.cross).abs() > f32::EPSILON
+            {
                 tree.set_child_cross_extent(item.id, is_row, final_cross);
             }
-            let gap = if i + 1 < line.len() { node.gap + extra_gap } else { 0.0 };
+            let gap = if i + 1 < line.len() {
+                node.gap + extra_gap
+            } else {
+                0.0
+            };
             main_cursor += item.outer_main() + gap;
         }
 
@@ -238,9 +294,15 @@ pub(crate) fn solve_flex(
 
 fn main_cross_constraints(is_row: bool, main: f32, cross: f32) -> Constraints {
     if is_row {
-        Constraints { max_width: main, max_height: cross }
+        Constraints {
+            max_width: main,
+            max_height: cross,
+        }
     } else {
-        Constraints { max_width: cross, max_height: main }
+        Constraints {
+            max_width: cross,
+            max_height: main,
+        }
     }
 }
 
@@ -311,7 +373,13 @@ mod tests {
         tree.attach_child(1, 3);
         tree.attach_child(1, 4);
 
-        tree.compute_layout(1, Constraints { max_width: 400.0, max_height: 100.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 400.0,
+                max_height: 100.0,
+            },
+        );
         assert_eq!(tree.rect(2).unwrap().x, 0.0);
         assert_eq!(tree.rect(3).unwrap().width, 244.0); // 400 - 60 - 80 - 16
         assert_eq!(tree.rect(4).unwrap().x, 320.0); // 400 - 80
@@ -329,7 +397,13 @@ mod tests {
         tree.attach_child(1, 2);
         tree.attach_child(1, 3);
 
-        tree.compute_layout(1, Constraints { max_width: 300.0, max_height: 100.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 300.0,
+                max_height: 100.0,
+            },
+        );
         // Total main = 40 + 10 + 50 = 100, leftover = 200 -> start = 100.
         assert_eq!(tree.rect(2).unwrap().x, 100.0);
         // Cross height = 60, child 2 height = 20 -> centered y = 20.
@@ -349,7 +423,13 @@ mod tests {
         tree.insert(LayoutNode::leaf(2, 20.0, 16.0));
         tree.attach_child(1, 2);
 
-        tree.compute_layout(1, Constraints { max_width: 200.0, max_height: 200.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 200.0,
+                max_height: 200.0,
+            },
+        );
         let r = tree.rect(2).unwrap();
         assert_eq!((r.x, r.y), (40.0, 22.0));
     }
@@ -357,8 +437,8 @@ mod tests {
     #[test]
     fn row_with_explicit_height_centers_shorter_child_vertically() {
         let mut tree = LayoutTree::new();
-        let mut row = LayoutNode::flex(1, FlexDirection::Row, 0.0)
-            .with_align_items(AlignItems::Center);
+        let mut row =
+            LayoutNode::flex(1, FlexDirection::Row, 0.0).with_align_items(AlignItems::Center);
         row.width = Length::Px(40.0);
         row.height = Length::Px(36.0);
         tree.insert(row);
@@ -367,7 +447,13 @@ mod tests {
         tree.attach_child(1, 2);
         tree.attach_child(1, 3);
 
-        tree.compute_layout(1, Constraints { max_width: 100.0, max_height: 100.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 100.0,
+                max_height: 100.0,
+            },
+        );
         let bar = tree.rect(2).unwrap();
         assert_eq!((bar.x, bar.y), (0.0, 6.0));
     }
@@ -384,7 +470,13 @@ mod tests {
         tree.attach_child(1, 3);
         tree.attach_child(1, 4);
 
-        tree.compute_layout(1, Constraints { max_width: 240.0, max_height: 200.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 240.0,
+                max_height: 200.0,
+            },
+        );
         assert_eq!(tree.rect(2).unwrap().y, 0.0);
         assert_eq!(tree.rect(3).unwrap().x, 110.0);
         assert_eq!(tree.rect(3).unwrap().y, 0.0);
@@ -399,13 +491,25 @@ mod tests {
             .with_min_size(80.0, 40.0)
             .with_max_size(120.0, 50.0);
         tree.insert(leaf);
-        tree.compute_layout(1, Constraints { max_width: 400.0, max_height: 400.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 400.0,
+                max_height: 400.0,
+            },
+        );
         let r = tree.rect(1).unwrap();
         assert_eq!((r.width, r.height), (80.0, 40.0));
 
         let big = LayoutNode::leaf(2, 500.0, 300.0).with_max_size(120.0, 50.0);
         tree.insert(big);
-        tree.compute_layout(2, Constraints { max_width: 400.0, max_height: 400.0 });
+        tree.compute_layout(
+            2,
+            Constraints {
+                max_width: 400.0,
+                max_height: 400.0,
+            },
+        );
         let r2 = tree.rect(2).unwrap();
         assert_eq!((r2.width, r2.height), (120.0, 50.0));
     }
@@ -414,14 +518,24 @@ mod tests {
     fn flex_shrink_reduces_overflowing_children_proportionally_with_min_floor() {
         let mut tree = LayoutTree::new();
         tree.insert(LayoutNode::flex(1, FlexDirection::Row, 0.0));
-        tree.insert(LayoutNode::leaf(2, 200.0, 30.0).with_flex_shrink(1.0).with_min_size(150.0, 0.0));
+        tree.insert(
+            LayoutNode::leaf(2, 200.0, 30.0)
+                .with_flex_shrink(1.0)
+                .with_min_size(150.0, 0.0),
+        );
         tree.insert(LayoutNode::leaf(3, 200.0, 30.0).with_flex_shrink(1.0));
         tree.attach_child(1, 2);
         tree.attach_child(1, 3);
 
         // Total base = 400, max = 260 -> overflow = 140.
         // Child 2 hits min_width=150 (shrinks 50), Child 3 absorbs remaining 90 -> 110.
-        tree.compute_layout(1, Constraints { max_width: 260.0, max_height: 100.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 260.0,
+                max_height: 100.0,
+            },
+        );
         let r2 = tree.rect(2).unwrap();
         let r3 = tree.rect(3).unwrap();
         assert!((r2.width - 150.0).abs() < 1e-3);
@@ -436,11 +550,21 @@ mod tests {
         root.width = Length::Fill;
         tree.insert(root);
         tree.insert(LayoutNode::leaf(2, 20.0, 30.0).with_flex_basis(100.0));
-        tree.insert(LayoutNode::leaf(3, 20.0, 30.0).with_flex_basis(50.0).with_flex_grow(1.0));
+        tree.insert(
+            LayoutNode::leaf(3, 20.0, 30.0)
+                .with_flex_basis(50.0)
+                .with_flex_grow(1.0),
+        );
         tree.attach_child(1, 2);
         tree.attach_child(1, 3);
 
-        tree.compute_layout(1, Constraints { max_width: 300.0, max_height: 100.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 300.0,
+                max_height: 100.0,
+            },
+        );
         assert_eq!(tree.rect(2).unwrap().width, 100.0);
         assert_eq!(tree.rect(3).unwrap().x, 100.0);
         assert_eq!(tree.rect(3).unwrap().width, 200.0);
@@ -450,19 +574,23 @@ mod tests {
     fn margin_reserves_outer_space_in_flex_placement_and_container_sizing() {
         let mut tree = LayoutTree::new();
         tree.insert(LayoutNode::flex(1, FlexDirection::Row, 0.0));
-        tree.insert(
-            LayoutNode::leaf(2, 50.0, 20.0).with_margin(Edges {
-                top: 4.0,
-                right: 10.0,
-                bottom: 6.0,
-                left: 8.0,
-            }),
-        );
+        tree.insert(LayoutNode::leaf(2, 50.0, 20.0).with_margin(Edges {
+            top: 4.0,
+            right: 10.0,
+            bottom: 6.0,
+            left: 8.0,
+        }));
         tree.insert(LayoutNode::leaf(3, 40.0, 30.0).with_margin(Edges::all(5.0)));
         tree.attach_child(1, 2);
         tree.attach_child(1, 3);
 
-        tree.compute_layout(1, Constraints { max_width: 400.0, max_height: 200.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 400.0,
+                max_height: 200.0,
+            },
+        );
         let r1 = tree.rect(1).unwrap();
         let r2 = tree.rect(2).unwrap();
         let r3 = tree.rect(3).unwrap();
@@ -481,8 +609,20 @@ mod tests {
         let tall = LayoutNode::leaf(2, 0.0, 100.0).with_aspect_ratio(0.5);
         tree.insert(tall);
 
-        tree.compute_layout(1, Constraints { max_width: 800.0, max_height: 600.0 });
-        tree.compute_layout(2, Constraints { max_width: 800.0, max_height: 600.0 });
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 800.0,
+                max_height: 600.0,
+            },
+        );
+        tree.compute_layout(
+            2,
+            Constraints {
+                max_width: 800.0,
+                max_height: 600.0,
+            },
+        );
 
         let r1 = tree.rect(1).unwrap();
         let r2 = tree.rect(2).unwrap();

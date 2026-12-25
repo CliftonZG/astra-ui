@@ -118,10 +118,7 @@ impl BackdropMaterial {
                 },
             },
             (t @ Self::Tinted { .. }, _) => t,
-            (
-                Self::Frosted { tint, .. },
-                EffectQuality::Opaque,
-            ) => Self::Solid {
+            (Self::Frosted { tint, .. }, EffectQuality::Opaque) => Self::Solid {
                 color: ColorRgba {
                     r: tint.r,
                     g: tint.g,
@@ -129,18 +126,12 @@ impl BackdropMaterial {
                     a: 1.0,
                 },
             },
-            (
-                Self::Frosted { tint, .. },
-                EffectQuality::Lightweight,
-            ) => Self::Tinted {
+            (Self::Frosted { tint, .. }, EffectQuality::Lightweight) => Self::Tinted {
                 tint,
                 opacity: tint.a.clamp(0.84, 0.96),
             },
             (f @ Self::Frosted { .. }, EffectQuality::Balanced | EffectQuality::Ultra) => f,
-            (
-                Self::LiquidGlass { tint, .. },
-                EffectQuality::Opaque,
-            ) => Self::Solid {
+            (Self::LiquidGlass { tint, .. }, EffectQuality::Opaque) => Self::Solid {
                 color: ColorRgba {
                     r: tint.r,
                     g: tint.g,
@@ -148,10 +139,7 @@ impl BackdropMaterial {
                     a: 1.0,
                 },
             },
-            (
-                Self::LiquidGlass { tint, .. },
-                EffectQuality::Lightweight,
-            ) => Self::Tinted {
+            (Self::LiquidGlass { tint, .. }, EffectQuality::Lightweight) => Self::Tinted {
                 tint,
                 opacity: tint.a.clamp(0.82, 0.95),
             },
@@ -171,10 +159,7 @@ impl BackdropMaterial {
                 rim_light,
             },
             (lg @ Self::LiquidGlass { .. }, EffectQuality::Ultra) => lg,
-            (
-                Self::CustomShader { tint, .. },
-                EffectQuality::Opaque,
-            ) => Self::Solid {
+            (Self::CustomShader { tint, .. }, EffectQuality::Opaque) => Self::Solid {
                 color: ColorRgba {
                     r: tint.r,
                     g: tint.g,

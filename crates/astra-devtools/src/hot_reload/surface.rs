@@ -22,9 +22,13 @@ pub struct ReloadSurface(Rc<Life>);
 impl Default for ReloadSurface {
     fn default() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        let id = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .expect("exhausted reload surface identities");
-        Self(Rc::new(Life { id: SurfaceId(id), alive: Cell::new(true) }))
+        Self(Rc::new(Life {
+            id: SurfaceId(id),
+            alive: Cell::new(true),
+        }))
     }
 }
 
@@ -40,7 +44,9 @@ impl ReloadSurface {
         let recording = SESSION.with_borrow_mut(|session| {
             let session = session.as_mut()?;
             let frame = Rc::new(Recording {
-                id: self.id(), life: Rc::downgrade(&self.0), uses: RefCell::default(),
+                id: self.id(),
+                life: Rc::downgrade(&self.0),
+                uses: RefCell::default(),
             });
             session.active.push(frame.clone());
             Some(frame)
@@ -71,17 +77,34 @@ pub struct RenderScope {
 
 impl Drop for RenderScope {
     fn drop(&mut self) {
-        let Some(frame) = self.recording.take() else { return };
+        let Some(frame) = self.recording.take() else {
+            return;
+        };
         let _ = SESSION.try_with(|session| {
             let mut session = session.borrow_mut();
-            let Some(session) = session.as_mut() else { return };
+            let Some(session) = session.as_mut() else {
+                return;
+            };
             // An old guard must not register dependencies in a replacement session,
             // or resurrect a dropped host. Exact Rc identity handles both cases.
-            let Some(index) = session.active.iter().position(|active| Rc::ptr_eq(active, &frame)) else { return };
+            let Some(index) = session
+                .active
+                .iter()
+                .position(|active| Rc::ptr_eq(active, &frame))
+            else {
+                return;
+            };
             session.active.remove(index);
-            if !std::thread::panicking() && frame.life.upgrade().is_some_and(|life| life.alive.get()) {
+            if !std::thread::panicking()
+                && frame.life.upgrade().is_some_and(|life| life.alive.get())
+            {
                 let uses = frame.uses.take();
-                if let Some(outer) = session.active.iter().rev().find(|outer| outer.id == frame.id) {
+                if let Some(outer) = session
+                    .active
+                    .iter()
+                    .rev()
+                    .find(|outer| outer.id == frame.id)
+                {
                     outer.uses.borrow_mut().extend(uses);
                 } else {
                     session.owners.insert(frame.id, uses);
@@ -108,14 +131,19 @@ pub(super) type Owners = BTreeMap<SurfaceId, BTreeSet<ComponentUse>>;
 
 impl Session {
     pub(super) fn record_use(&mut self, path: &'static str, name: Option<&'static str>) -> bool {
-        let Some(frame) = self.active.last() else { return false };
+        let Some(frame) = self.active.last() else {
+            return false;
+        };
         frame.uses.borrow_mut().insert(ComponentUse { path, name });
         true
     }
 
     fn suspend_unused(&mut self) {
-        let mut paths: BTreeSet<_> = self.owners.values()
-            .flat_map(|uses| uses.iter().map(|used| used.path)).collect();
+        let mut paths: BTreeSet<_> = self
+            .owners
+            .values()
+            .flat_map(|uses| uses.iter().map(|used| used.path))
+            .collect();
         for frame in &self.active {
             paths.extend(frame.uses.borrow().iter().map(|used| used.path));
         }
@@ -129,12 +157,22 @@ impl Session {
     }
 
     pub(super) fn affected(&self, updates: &[ReloadUpdate]) -> Vec<SurfaceId> {
-        let matches = |uses: &BTreeSet<ComponentUse>| uses.iter().any(|used| {
-            updates.iter().any(|update| update.path == Path::new(used.path)
-                && used.name.is_none_or(|name| update.components.iter().any(|changed| changed == name)))
-        });
-        let mut ids: BTreeSet<_> = self.owners.iter()
-            .filter(|(_, uses)| matches(uses)).map(|(&id, _)| id).collect();
+        let matches = |uses: &BTreeSet<ComponentUse>| {
+            uses.iter().any(|used| {
+                updates.iter().any(|update| {
+                    update.path == Path::new(used.path)
+                        && used.name.is_none_or(|name| {
+                            update.components.iter().any(|changed| changed == name)
+                        })
+                })
+            })
+        };
+        let mut ids: BTreeSet<_> = self
+            .owners
+            .iter()
+            .filter(|(_, uses)| matches(uses))
+            .map(|(&id, _)| id)
+            .collect();
         for frame in &self.active {
             if matches(&frame.uses.borrow()) {
                 ids.insert(frame.id);

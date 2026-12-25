@@ -114,7 +114,9 @@ impl StudioApp {
         let first_file = workspace
             .searchable_files
             .iter()
-            .find(|(rel, _)| rel.ends_with("README.md") || rel.ends_with("Cargo.toml") || rel.ends_with(".rs"))
+            .find(|(rel, _)| {
+                rel.ends_with("README.md") || rel.ends_with("Cargo.toml") || rel.ends_with(".rs")
+            })
             .or_else(|| workspace.searchable_files.first())
             .map(|(rel, _)| rel.clone());
 
@@ -129,11 +131,28 @@ impl StudioApp {
 
         let full = Rect::new(0.0, 0.0, 1360.0, 860.0);
         let mut render_tree = RenderTree::new();
-        for id in [NODE_TOOLBAR, NODE_EXPLORER, NODE_EDITOR, NODE_TERMINAL, NODE_AI, NODE_STATUS] {
+        for id in [
+            NODE_TOOLBAR,
+            NODE_EXPLORER,
+            NODE_EDITOR,
+            NODE_TERMINAL,
+            NODE_AI,
+            NODE_STATUS,
+        ] {
             render_tree.insert_on_layer(id, LayerId::BACKDROP, full, None);
         }
-        render_tree.insert_on_layer(NODE_CARET_OVERLAY, LayerId::OVERLAY, Rect::new(300.0, 92.0, 2.0, 17.0), None);
-        render_tree.insert_on_layer(NODE_QUICK_OPEN, LayerId::OVERLAY, Rect::new(0.0, 0.0, 0.0, 0.0), None);
+        render_tree.insert_on_layer(
+            NODE_CARET_OVERLAY,
+            LayerId::OVERLAY,
+            Rect::new(300.0, 92.0, 2.0, 17.0),
+            None,
+        );
+        render_tree.insert_on_layer(
+            NODE_QUICK_OPEN,
+            LayerId::OVERLAY,
+            Rect::new(0.0, 0.0, 0.0, 0.0),
+            None,
+        );
         render_tree.set_backdrop_sample_radius(NODE_QUICK_OPEN, 24.0);
 
         let mut app = Self {
@@ -170,8 +189,14 @@ impl StudioApp {
             terminal: TerminalPane::new(root),
             ai_prompt: TextInputState::new(""),
             ai_messages: vec![
-                (false, "Real disk workspace loaded over Metal + Swash atlas!".into()),
-                (false, "Shortcuts: Cmd+P Quick Open, Cmd+S Save, Cmd+J Terminal.".into()),
+                (
+                    false,
+                    "Real disk workspace loaded over Metal + Swash atlas!".into(),
+                ),
+                (
+                    false,
+                    "Shortcuts: Cmd+P Quick Open, Cmd+S Save, Cmd+J Terminal.".into(),
+                ),
             ],
         };
         if let Some(ref fid) = first_file {
@@ -183,10 +208,19 @@ impl StudioApp {
     pub(crate) fn editor_bounds(&self) -> Rect {
         let toolbar_h = 44.0;
         let status_h = 28.0;
-        let term_h = if self.show_terminal { self.terminal_h } else { 0.0 };
+        let term_h = if self.show_terminal {
+            self.terminal_h
+        } else {
+            0.0
+        };
         let body_h = (self.size.1 - toolbar_h - status_h).max(160.0);
         let ed_w = (self.size.0 - self.sidebar_w - self.ai_w).max(240.0);
-        Rect::new(self.sidebar_w, toolbar_h + 34.0, ed_w, (body_h - 34.0 - term_h).max(80.0))
+        Rect::new(
+            self.sidebar_w,
+            toolbar_h + 34.0,
+            ed_w,
+            (body_h - 34.0 - term_h).max(80.0),
+        )
     }
 
     pub(crate) fn caret_rect(&self) -> Rect {
@@ -197,12 +231,20 @@ impl StudioApp {
             .and_then(|id| self.buffers.get(id))
             .map_or((1, 1), TextInputState::line_col);
         let cx = ed.x + 56.0 + (col.saturating_sub(1) as f32) * CHAR_W;
-        let cy = ed.y + 12.0 - self.editor_scroll.offset_y + (line.saturating_sub(1) as f32) * LINE_H;
+        let cy =
+            ed.y + 12.0 - self.editor_scroll.offset_y + (line.saturating_sub(1) as f32) * LINE_H;
         Rect::new(cx, cy, 2.0, 17.0)
     }
 
     pub(crate) fn mark_all_backdrop_dirty(&mut self) {
-        for id in [NODE_TOOLBAR, NODE_EXPLORER, NODE_EDITOR, NODE_TERMINAL, NODE_AI, NODE_STATUS] {
+        for id in [
+            NODE_TOOLBAR,
+            NODE_EXPLORER,
+            NODE_EDITOR,
+            NODE_TERMINAL,
+            NODE_AI,
+            NODE_STATUS,
+        ] {
             self.render_tree.mark_paint_dirty(id);
         }
         self.refresh_caret(true);
@@ -214,7 +256,8 @@ impl StudioApp {
             self.next_blink = Instant::now() + BLINK_INTERVAL;
         }
         let cr = self.caret_rect();
-        self.render_tree.set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
+        self.render_tree
+            .set_clip_rect(NODE_CARET_OVERLAY, Some(self.editor_bounds()));
         self.render_tree.update_bounds(
             NODE_CARET_OVERLAY,
             Rect::new(cr.x - 2.0, cr.y - 2.0, cr.width + 4.0, cr.height + 4.0),
@@ -224,7 +267,8 @@ impl StudioApp {
     pub(crate) fn open_file(&mut self, id: &str) {
         if !self.buffers.contains_key(id) {
             let content = self.workspace.load_file(id).unwrap_or_else(|e| e);
-            self.buffers.insert(id.to_string(), TextInputState::new(content));
+            self.buffers
+                .insert(id.to_string(), TextInputState::new(content));
         }
         if !self.open_tabs.iter().any(|t| t == id) {
             self.open_tabs.push(id.to_string());
@@ -240,10 +284,19 @@ impl StudioApp {
     }
 
     pub(crate) fn save_active(&mut self) {
-        let Some(id) = self.active_file.clone() else { return };
-        let Some(content) = self.buffers.get(&id).map(|b| b.text.clone()) else { return };
+        let Some(id) = self.active_file.clone() else {
+            return;
+        };
+        let Some(content) = self.buffers.get(&id).map(|b| b.text.clone()) else {
+            return;
+        };
         match self.workspace.save_file(&id, &content) {
-            Ok(()) => self.status_flash = Some((format!("Saved {}", self.workspace.display_name(&id)), Instant::now() + Duration::from_secs(2))),
+            Ok(()) => {
+                self.status_flash = Some((
+                    format!("Saved {}", self.workspace.display_name(&id)),
+                    Instant::now() + Duration::from_secs(2),
+                ))
+            }
             Err(e) => self.status_flash = Some((e, Instant::now() + Duration::from_secs(3))),
         }
         self.render_tree.mark_paint_dirty(NODE_EDITOR);
@@ -258,10 +311,14 @@ impl StudioApp {
             self.focus = FocusPane::QuickOpen;
             let mw = 520.0;
             let mx = (self.size.0 - mw) * 0.5;
-            self.render_tree.update_bounds(NODE_QUICK_OPEN, Rect::new(mx - 12.0, 74.0, mw + 24.0, 396.0));
+            self.render_tree.update_bounds(
+                NODE_QUICK_OPEN,
+                Rect::new(mx - 12.0, 74.0, mw + 24.0, 396.0),
+            );
         } else {
             self.focus = FocusPane::Editor;
-            self.render_tree.update_bounds(NODE_QUICK_OPEN, Rect::new(0.0, 0.0, 0.0, 0.0));
+            self.render_tree
+                .update_bounds(NODE_QUICK_OPEN, Rect::new(0.0, 0.0, 0.0, 0.0));
         }
         self.render_tree.mark_paint_dirty(NODE_QUICK_OPEN);
         self.refresh_caret(!self.quick_open_open);
@@ -285,14 +342,19 @@ impl StudioApp {
 
 impl ApplicationHandler for StudioApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() { return; }
+        if self.window.is_some() {
+            return;
+        }
         let attrs = Window::default_attributes()
             .with_title("Astra UI — IDE Demo")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("window"));
         self.scale_factor = window.scale_factor();
         let phys = window.inner_size();
-        self.size = (phys.width as f32 / self.scale_factor as f32, phys.height as f32 / self.scale_factor as f32);
+        self.size = (
+            phys.width as f32 / self.scale_factor as f32,
+            phys.height as f32 / self.scale_factor as f32,
+        );
         let backend = WgpuBackend::new(Arc::clone(&window)).expect("wgpu");
         self.window = Some(window);
         self.backend = Some(backend);
@@ -309,7 +371,9 @@ impl ApplicationHandler for StudioApp {
         if !self.focused
             || self.focus != FocusPane::Editor
             || self.quick_open_open
-            || !self.render_tree.is_node_visible(NODE_CARET_OVERLAY, viewport)
+            || !self
+                .render_tree
+                .is_node_visible(NODE_CARET_OVERLAY, viewport)
         {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
@@ -334,8 +398,13 @@ impl ApplicationHandler for StudioApp {
                 self.request_redraw();
             }
             WindowEvent::Resized(sz) => {
-                if let Some(ref mut b) = self.backend { b.on_resize(sz.width, sz.height); }
-                self.size = (sz.width as f32 / self.scale_factor as f32, sz.height as f32 / self.scale_factor as f32);
+                if let Some(ref mut b) = self.backend {
+                    b.on_resize(sz.width, sz.height);
+                }
+                self.size = (
+                    sz.width as f32 / self.scale_factor as f32,
+                    sz.height as f32 / self.scale_factor as f32,
+                );
                 self.mark_all_backdrop_dirty();
                 self.request_redraw();
             }
@@ -352,12 +421,22 @@ impl ApplicationHandler for StudioApp {
                     self.request_redraw();
                 }
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
                 self.dragging_splitter = None;
             }
             WindowEvent::MouseWheel { delta, .. } => self.handle_wheel(delta),
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.handle_left_press(),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.handle_key_press(&event, event_loop),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.handle_left_press(),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                self.handle_key_press(&event, event_loop)
+            }
             WindowEvent::RedrawRequested => self.render_frame(),
             _ => {}
         }

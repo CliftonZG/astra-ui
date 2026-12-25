@@ -38,7 +38,11 @@ pub struct VirtualTreeTableModel {
 impl VirtualTreeTableModel {
     #[must_use]
     pub fn new(roots: Vec<TreeTableRow>, row_height: u32) -> Self {
-        Self { roots, expanded: BTreeSet::new(), row_height: row_height.max(1) }
+        Self {
+            roots,
+            expanded: BTreeSet::new(),
+            row_height: row_height.max(1),
+        }
     }
 
     pub fn toggle_expand(&mut self, id: u64) -> bool {
@@ -102,8 +106,18 @@ mod tests {
             label: "src".into(),
             cells: vec!["folder".into()],
             children: vec![
-                TreeTableRow { id: 2, label: "main.rs".into(), cells: vec!["file".into()], children: vec![] },
-                TreeTableRow { id: 3, label: "lib.rs".into(), cells: vec!["file".into()], children: vec![] },
+                TreeTableRow {
+                    id: 2,
+                    label: "main.rs".into(),
+                    cells: vec!["file".into()],
+                    children: vec![],
+                },
+                TreeTableRow {
+                    id: 3,
+                    label: "lib.rs".into(),
+                    cells: vec!["file".into()],
+                    children: vec![],
+                },
             ],
         }];
         let mut model = VirtualTreeTableModel::new(roots, 24);

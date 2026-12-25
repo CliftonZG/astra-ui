@@ -54,7 +54,9 @@ impl<K: Hash + Eq + Clone, V: Clone> QueryCache<K, V> {
         let stale_after = self.stale_after;
         match self.entries.get(key) {
             None => QueryState::Missing,
-            Some(e) if e.invalidated || now.saturating_duration_since(e.fetched_at) >= stale_after => {
+            Some(e)
+                if e.invalidated || now.saturating_duration_since(e.fetched_at) >= stale_after =>
+            {
                 QueryState::Stale(e.value.clone())
             }
             Some(e) => QueryState::Fresh(e.value.clone()),
@@ -69,7 +71,14 @@ impl<K: Hash + Eq + Clone, V: Clone> QueryCache<K, V> {
     pub fn complete(&mut self, key: K, value: V, now: Instant) {
         self.in_flight.remove(&key);
         self.errors.remove(&key);
-        self.entries.insert(key, Entry { value, fetched_at: now, invalidated: false });
+        self.entries.insert(
+            key,
+            Entry {
+                value,
+                fetched_at: now,
+                invalidated: false,
+            },
+        );
     }
 
     /// Records a failed fetch; any previously cached value is kept.
@@ -90,7 +99,10 @@ impl<K: Hash + Eq + Clone, V: Clone> QueryCache<K, V> {
 
     /// Marks one key stale so the next request refetches it.
     pub fn invalidate(&mut self, key: &K) -> bool {
-        self.entries.peek_mut(key).map(|e| e.invalidated = true).is_some()
+        self.entries
+            .peek_mut(key)
+            .map(|e| e.invalidated = true)
+            .is_some()
     }
 
     /// Marks every cached key matching `pred` stale; returns how many were marked.
@@ -113,7 +125,9 @@ pub struct QueryClient<K, V> {
 
 impl<K, V> Clone for QueryClient<K, V> {
     fn clone(&self) -> Self {
-        Self { inner: Arc::clone(&self.inner) }
+        Self {
+            inner: Arc::clone(&self.inner),
+        }
     }
 }
 
@@ -128,7 +142,9 @@ where
 {
     #[must_use]
     pub fn new(capacity: usize, stale_after: Duration) -> Self {
-        Self { inner: Arc::new(Mutex::new(QueryCache::new(capacity, stale_after))) }
+        Self {
+            inner: Arc::new(Mutex::new(QueryCache::new(capacity, stale_after))),
+        }
     }
 
     /// Returns the cached state now and starts a background fetch if it is missing/stale and
@@ -223,8 +239,14 @@ mod tests {
         assert!(c.begin_fetch(&"a"));
         assert!(!c.begin_fetch(&"a"), "second fetch deduped");
         c.complete("a", 1, t0);
-        assert_eq!(c.state(&"a", t0 + Duration::from_secs(5)), QueryState::Fresh(1));
-        assert_eq!(c.state(&"a", t0 + Duration::from_secs(10)), QueryState::Stale(1));
+        assert_eq!(
+            c.state(&"a", t0 + Duration::from_secs(5)),
+            QueryState::Fresh(1)
+        );
+        assert_eq!(
+            c.state(&"a", t0 + Duration::from_secs(10)),
+            QueryState::Stale(1)
+        );
         c.complete("a", 2, t0);
         assert_eq!(c.invalidate_where(|k| k.starts_with('a')), 1);
         assert_eq!(c.state(&"a", t0), QueryState::Stale(2));
@@ -246,29 +268,53 @@ mod tests {
             }
         };
 
-        assert_eq!(client.request(&exec, 7, Instant::now(), fetcher(&calls)), QueryState::Missing);
+        assert_eq!(
+            client.request(&exec, 7, Instant::now(), fetcher(&calls)),
+            QueryState::Missing
+        );
         // Still in flight: must not start a second fetch.
-        assert_eq!(client.request(&exec, 7, Instant::now(), fetcher(&calls)), QueryState::Missing);
-        pump(&exec, || matches!(client.state(&7, Instant::now()), QueryState::Fresh(_)));
+        assert_eq!(
+            client.request(&exec, 7, Instant::now(), fetcher(&calls)),
+            QueryState::Missing
+        );
+        pump(&exec, || {
+            matches!(client.state(&7, Instant::now()), QueryState::Fresh(_))
+        });
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(client.state(&7, Instant::now()), QueryState::Fresh("user 7".into()));
+        assert_eq!(
+            client.state(&7, Instant::now()),
+            QueryState::Fresh("user 7".into())
+        );
 
         let done = Arc::new(AtomicUsize::new(0));
         let done_cb = Arc::clone(&done);
-        client.mutate(&exec, || Ok::<_, String>(()), vec![7], move |r| {
-            assert!(r.is_ok());
-            done_cb.fetch_add(1, Ordering::SeqCst);
-        });
+        client.mutate(
+            &exec,
+            || Ok::<_, String>(()),
+            vec![7],
+            move |r| {
+                assert!(r.is_ok());
+                done_cb.fetch_add(1, Ordering::SeqCst);
+            },
+        );
         pump(&exec, || done.load(Ordering::SeqCst) == 1);
-        assert_eq!(client.state(&7, Instant::now()), QueryState::Stale("user 7".into()));
+        assert_eq!(
+            client.state(&7, Instant::now()),
+            QueryState::Stale("user 7".into())
+        );
 
         // Failed mutation leaves the cache untouched.
         client.request(&exec, 7, Instant::now(), fetcher(&calls));
-        pump(&exec, || matches!(client.state(&7, Instant::now()), QueryState::Fresh(_)));
+        pump(&exec, || {
+            matches!(client.state(&7, Instant::now()), QueryState::Fresh(_))
+        });
         client.mutate(&exec, || Err::<(), _>("nope".to_string()), vec![7], |_| {});
         exec.drain_foreground();
         sleep(Duration::from_millis(30));
         exec.drain_foreground();
-        assert!(matches!(client.state(&7, Instant::now()), QueryState::Fresh(_)));
+        assert!(matches!(
+            client.state(&7, Instant::now()),
+            QueryState::Fresh(_)
+        ));
     }
 }

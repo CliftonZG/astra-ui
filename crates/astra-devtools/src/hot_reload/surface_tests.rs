@@ -12,13 +12,17 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("astra-surface-unit-{name}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("astra-surface-unit-{name}-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("view.rs"), CODE).unwrap();
         fs::write(root.join("other.rs"), CODE).unwrap();
         let checkout = root.clone();
         let guard = HotReload::install_with_paths(|| {}, move |path| checkout.join(path)).unwrap();
-        Self { root, _guard: guard }
+        Self {
+            root,
+            _guard: guard,
+        }
     }
 }
 
@@ -33,13 +37,21 @@ fn used(name: &'static str) {
 }
 
 fn affected(name: &str) -> Vec<SurfaceId> {
-    SESSION.with_borrow(|session| session.as_ref().unwrap().affected(&[
-        ReloadUpdate { path: "view.rs".into(), components: vec![name.into()] }
-    ]))
+    SESSION.with_borrow(|session| {
+        session.as_ref().unwrap().affected(&[ReloadUpdate {
+            path: "view.rs".into(),
+            components: vec![name.into()],
+        }])
+    })
 }
 
 fn watching(path: &str) -> bool {
-    SESSION.with_borrow(|session| matches!(session.as_ref().unwrap().files[path].subscription, Subscription::Watching(_)))
+    SESSION.with_borrow(|session| {
+        matches!(
+            session.as_ref().unwrap().files[path].subscription,
+            Subscription::Watching(_)
+        )
+    })
 }
 
 #[test]

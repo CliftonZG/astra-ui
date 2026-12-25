@@ -18,12 +18,39 @@ fn hebrew_in_ltr_moves_visually_left_and_selects_single_letter() {
     let first_char_end = heb_start + 'ש'.len_utf8();
     let second_char_end = first_char_end + 'ל'.len_utf8();
 
-    let x0 = visual_caret_x(text, heb_start, TextDirection::Ltr, FontStyle::Sans, 14.0, &mut engine);
-    let x1 = visual_caret_x(text, first_char_end, TextDirection::Ltr, FontStyle::Sans, 14.0, &mut engine);
-    let x2 = visual_caret_x(text, second_char_end, TextDirection::Ltr, FontStyle::Sans, 14.0, &mut engine);
+    let x0 = visual_caret_x(
+        text,
+        heb_start,
+        TextDirection::Ltr,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let x1 = visual_caret_x(
+        text,
+        first_char_end,
+        TextDirection::Ltr,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let x2 = visual_caret_x(
+        text,
+        second_char_end,
+        TextDirection::Ltr,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
 
-    assert!(x1 < x0, "advancing into Hebrew inside LTR must move visually left ({x1} < {x0})");
-    assert!(x2 < x1, "advancing again inside Hebrew must keep moving visually left ({x2} < {x1})");
+    assert!(
+        x1 < x0,
+        "advancing into Hebrew inside LTR must move visually left ({x1} < {x0})"
+    );
+    assert!(
+        x2 < x1,
+        "advancing again inside Hebrew must keep moving visually left ({x2} < {x1})"
+    );
 
     let sel = visual_selection_spans(
         text,
@@ -36,7 +63,10 @@ fn hebrew_in_ltr_moves_visually_left_and_selects_single_letter() {
     );
     assert_eq!(sel.len(), 1);
     assert!(sel[0].1 > 0.0);
-    assert!(sel[0].0 < x1, "single-letter selection must lie to the left of x1");
+    assert!(
+        sel[0].0 < x1,
+        "single-letter selection must lie to the left of x1"
+    );
 }
 
 #[test]
@@ -54,13 +84,47 @@ fn latin_and_digits_inside_rtl_paragraph_order_visually_ltr() {
     let d1_idx = text.find('1').expect("digit 1");
     let d2_idx = text.find('2').expect("digit 2");
 
-    let xa = visual_caret_x(text, a_idx, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
-    let xb = visual_caret_x(text, b_idx, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
-    let x1 = visual_caret_x(text, d1_idx, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
-    let x2 = visual_caret_x(text, d2_idx, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
+    let xa = visual_caret_x(
+        text,
+        a_idx,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let xb = visual_caret_x(
+        text,
+        b_idx,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let x1 = visual_caret_x(
+        text,
+        d1_idx,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let x2 = visual_caret_x(
+        text,
+        d2_idx,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
 
-    assert!(xb > xa, "Latin inside RTL must progress visually right ({xb} > {xa})");
-    assert!(x2 > x1, "Digits inside RTL must progress visually right ({x2} > {x1})");
+    assert!(
+        xb > xa,
+        "Latin inside RTL must progress visually right ({xb} > {xa})"
+    );
+    assert!(
+        x2 > x1,
+        "Digits inside RTL must progress visually right ({x2} > {x1})"
+    );
 }
 
 #[test]
@@ -74,10 +138,22 @@ fn explicit_rtl_line_click_past_left_edge_and_caret_at_logical_end() {
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].direction, TextDirection::Rtl);
 
-    let logical_start_x =
-        visual_caret_x(text, 0, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
-    let logical_end_x =
-        visual_caret_x(text, text.len(), TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
+    let logical_start_x = visual_caret_x(
+        text,
+        0,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
+    let logical_end_x = visual_caret_x(
+        text,
+        text.len(),
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
 
     assert!(
         logical_end_x <= 1e-3,
@@ -88,8 +164,14 @@ fn explicit_rtl_line_click_past_left_edge_and_caret_at_logical_end() {
         "logical start caret must sit to the right of logical end ({logical_start_x} > {logical_end_x})"
     );
 
-    let click_past_left =
-        logical_index_at_visual_x(text, -40.0, TextDirection::Rtl, FontStyle::Sans, 14.0, &mut engine);
+    let click_past_left = logical_index_at_visual_x(
+        text,
+        -40.0,
+        TextDirection::Rtl,
+        FontStyle::Sans,
+        14.0,
+        &mut engine,
+    );
     assert_eq!(click_past_left, text.len());
 
     let click_past_right = logical_index_at_visual_x(

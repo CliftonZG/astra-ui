@@ -70,20 +70,41 @@ mod tests {
     #[test]
     fn style_rule_resolves_highest_pseudoclass_specificity() {
         let rules = [
-            StyleRule { kind: "Button", requires: PseudoClass::NONE, token: "btn.base" },
-            StyleRule { kind: "Button", requires: PseudoClass::HOVER, token: "btn.hover" },
+            StyleRule {
+                kind: "Button",
+                requires: PseudoClass::NONE,
+                token: "btn.base",
+            },
+            StyleRule {
+                kind: "Button",
+                requires: PseudoClass::HOVER,
+                token: "btn.hover",
+            },
             StyleRule {
                 kind: "Button",
                 requires: PseudoClass::HOVER.union(PseudoClass::ACTIVE),
                 token: "btn.hover_active",
             },
         ];
-        assert_eq!(resolve_style_token(&rules, "Button", PseudoClass::NONE), Some("btn.base"));
-        assert_eq!(resolve_style_token(&rules, "Button", PseudoClass::HOVER), Some("btn.hover"));
         assert_eq!(
-            resolve_style_token(&rules, "Button", PseudoClass::HOVER.union(PseudoClass::ACTIVE)),
+            resolve_style_token(&rules, "Button", PseudoClass::NONE),
+            Some("btn.base")
+        );
+        assert_eq!(
+            resolve_style_token(&rules, "Button", PseudoClass::HOVER),
+            Some("btn.hover")
+        );
+        assert_eq!(
+            resolve_style_token(
+                &rules,
+                "Button",
+                PseudoClass::HOVER.union(PseudoClass::ACTIVE)
+            ),
             Some("btn.hover_active")
         );
-        assert_eq!(resolve_style_token(&rules, "Label", PseudoClass::HOVER), None);
+        assert_eq!(
+            resolve_style_token(&rules, "Label", PseudoClass::HOVER),
+            None
+        );
     }
 }

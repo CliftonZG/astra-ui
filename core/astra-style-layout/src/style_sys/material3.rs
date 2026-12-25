@@ -137,7 +137,11 @@ impl Material3ColorScheme {
     #[must_use]
     pub fn to_theme_tokens(&self, dark: bool) -> ThemeTokens {
         ThemeTokens {
-            mode: if dark { ThemeMode::Dark } else { ThemeMode::Light },
+            mode: if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
             background: self.surface,
             surface: self.surface_container,
             foreground: self.on_surface,
@@ -218,7 +222,11 @@ impl ShapeMorph {
     /// Interpolates between `rest_radius` (`t = 0.0`) and `pressed_radius` (`t = 1.0`).
     #[must_use]
     pub fn lerp(self, t: f32) -> f32 {
-        let clamped = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+        let clamped = if t.is_finite() {
+            t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.rest_radius + (self.pressed_radius - self.rest_radius) * clamped
     }
 }
@@ -259,7 +267,11 @@ fn hsl_to_rgb(h_deg: f32, s: f32, l: f32) -> (f32, f32, f32) {
         240..=299 => (x, 0.0, c),
         _ => (c, 0.0, x),
     };
-    ((r1 + m).clamp(0.0, 1.0), (g1 + m).clamp(0.0, 1.0), (b1 + m).clamp(0.0, 1.0))
+    (
+        (r1 + m).clamp(0.0, 1.0),
+        (g1 + m).clamp(0.0, 1.0),
+        (b1 + m).clamp(0.0, 1.0),
+    )
 }
 
 #[cfg(test)]
@@ -296,7 +308,10 @@ mod tests {
         let blended = StateLayerRole::Press.apply(Color::BLACK, Color::WHITE);
         assert!((blended.r - 0.10).abs() < 1e-5);
         assert_eq!(StateLayerRole::Drag.opacity(), 0.16);
-        let morph = ShapeMorph { rest_radius: 28.0, pressed_radius: 8.0 };
+        let morph = ShapeMorph {
+            rest_radius: 28.0,
+            pressed_radius: 8.0,
+        };
         assert!((morph.lerp(0.0) - 28.0).abs() < 1e-5);
         assert!((morph.lerp(0.5) - 18.0).abs() < 1e-5);
         assert!((morph.lerp(1.0) - 8.0).abs() < 1e-5);

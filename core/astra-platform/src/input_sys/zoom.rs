@@ -43,10 +43,22 @@ impl ZoomState {
     /// Creates a new [`ZoomState`] with sanitized bounds and step size.
     /// Non-finite/non-positive inputs fall back to defaults; inverted bounds are swapped.
     pub fn new(min_scale: f32, max_scale: f32, step: f32) -> Self {
-        let a = if min_scale.is_finite() && min_scale > 0.0 { min_scale } else { 0.6 };
-        let b = if max_scale.is_finite() && max_scale > 0.0 { max_scale } else { 3.0 };
+        let a = if min_scale.is_finite() && min_scale > 0.0 {
+            min_scale
+        } else {
+            0.6
+        };
+        let b = if max_scale.is_finite() && max_scale > 0.0 {
+            max_scale
+        } else {
+            3.0
+        };
         let (min_scale, max_scale) = if a <= b { (a, b) } else { (b, a) };
-        let step = if step.is_finite() && step > 0.0 { step } else { 0.1 };
+        let step = if step.is_finite() && step > 0.0 {
+            step
+        } else {
+            0.1
+        };
         Self {
             scale: 1.0_f32.clamp(min_scale, max_scale),
             min_scale,
@@ -171,12 +183,21 @@ mod tests {
     #[test]
     fn defaults_and_sanitized_new() {
         let d = ZoomState::default();
-        assert_eq!((d.scale, d.min_scale, d.max_scale, d.step), (1.0, 0.6, 3.0, 0.1));
+        assert_eq!(
+            (d.scale, d.min_scale, d.max_scale, d.step),
+            (1.0, 0.6, 3.0, 0.1)
+        );
         assert_eq!(d.anchor, ZoomAnchor::FocalPoint);
         assert!(d.is_default() && d.percent() == 100);
         let z = ZoomState::new(2.5, 1.5, -1.0);
-        assert_eq!((z.min_scale, z.max_scale, z.step, z.scale), (1.5, 2.5, 0.1, 1.5));
-        assert_eq!(ZoomState::new(f32::NAN, f32::INFINITY, f32::NEG_INFINITY), d);
+        assert_eq!(
+            (z.min_scale, z.max_scale, z.step, z.scale),
+            (1.5, 2.5, 0.1, 1.5)
+        );
+        assert_eq!(
+            ZoomState::new(f32::NAN, f32::INFINITY, f32::NEG_INFINITY),
+            d
+        );
     }
 
     #[test]
@@ -207,7 +228,10 @@ mod tests {
         assert!((before_content_y - after_content_y).abs() < 1e-4);
 
         let mut origin_z = ZoomState::default().with_anchor(ZoomAnchor::Origin);
-        assert_eq!(origin_z.apply_pinch_anchored(0.5, 250.0, 50.0, 120.0), Some(120.0));
+        assert_eq!(
+            origin_z.apply_pinch_anchored(0.5, 250.0, 50.0, 120.0),
+            Some(120.0)
+        );
         assert_eq!(origin_z.toggle_anchor(), ZoomAnchor::FocalPoint);
 
         let mut z2 = ZoomState::default();

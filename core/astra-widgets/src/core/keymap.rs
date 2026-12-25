@@ -39,12 +39,7 @@ impl Keymap {
     }
 
     /// Binds a space-separated chord (e.g. `"cmd-k cmd-s"`) to `action`, optionally scoped to `context`.
-    pub fn bind(
-        &mut self,
-        chord: &str,
-        action: impl Into<String>,
-        context: Option<&str>,
-    ) {
+    pub fn bind(&mut self, chord: &str, action: impl Into<String>, context: Option<&str>) {
         let strokes: Vec<String> = chord
             .split_whitespace()
             .map(|s| s.to_ascii_lowercase())
@@ -180,11 +175,7 @@ impl ActionDispatcher {
         let entry = self.nodes.entry(node_id).or_default();
         entry.handlers.insert(
             TypeId::of::<A>(),
-            Box::new(move |act| {
-                act.as_any()
-                    .downcast_ref::<A>()
-                    .is_some_and(&mut handler)
-            }),
+            Box::new(move |act| act.as_any().downcast_ref::<A>().is_some_and(&mut handler)),
         );
     }
 
@@ -230,7 +221,10 @@ mod tests {
         km.bind("cmd-s", "editor_save_format", Some("Editor"));
 
         assert_eq!(km.dispatch("cmd-k", None), KeyMatch::Pending);
-        assert_eq!(km.dispatch("cmd-s", None), KeyMatch::Matched("open_shortcuts"));
+        assert_eq!(
+            km.dispatch("cmd-s", None),
+            KeyMatch::Matched("open_shortcuts")
+        );
 
         assert_eq!(km.dispatch("cmd-s", None), KeyMatch::Matched("save_file"));
         assert_eq!(
@@ -258,12 +252,18 @@ mod tests {
 
         let l_root = std::sync::Arc::clone(&log);
         disp.on_action::<SaveAction>(1, move |a| {
-            l_root.lock().expect("lock").push(format!("root:{}", a.format));
+            l_root
+                .lock()
+                .expect("lock")
+                .push(format!("root:{}", a.format));
             true
         });
         let l_mid = std::sync::Arc::clone(&log);
         disp.on_action::<SaveAction>(2, move |a| {
-            l_mid.lock().expect("lock").push(format!("mid:{}", a.format));
+            l_mid
+                .lock()
+                .expect("lock")
+                .push(format!("mid:{}", a.format));
             false // pass upward
         });
         let l_leaf = std::sync::Arc::clone(&log);

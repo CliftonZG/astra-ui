@@ -93,13 +93,20 @@ impl<A: Clone> Default for ShortcutRegistry<A> {
 impl<A: Clone> ShortcutRegistry<A> {
     #[must_use]
     pub fn new() -> Self {
-        Self { bindings: Vec::new() }
+        Self {
+            bindings: Vec::new(),
+        }
     }
 
     /// Registers a shortcut binding, replacing any existing binding with the same modifiers/key.
     pub fn bind(&mut self, shortcut: Shortcut, action: A) {
         self.bindings.retain(|(existing, _)| {
-            !existing.matches(&shortcut.key, shortcut.primary_mod, shortcut.shift, shortcut.alt)
+            !existing.matches(
+                &shortcut.key,
+                shortcut.primary_mod,
+                shortcut.shift,
+                shortcut.alt,
+            )
         });
         self.bindings.push((shortcut, action));
     }
@@ -163,7 +170,10 @@ impl<T> FormFieldState<T> {
     }
 
     /// Runs `validator` against the current value and stores any resulting error.
-    pub fn validate(&mut self, validator: impl FnOnce(&T) -> Result<(), String>) -> ValidationState {
+    pub fn validate(
+        &mut self,
+        validator: impl FnOnce(&T) -> Result<(), String>,
+    ) -> ValidationState {
         match validator(&self.value) {
             Ok(()) => {
                 self.error = None;
@@ -195,7 +205,10 @@ mod tests {
 
         reg.bind(palette, "command_palette");
         assert_eq!(reg.len(), 1);
-        assert_eq!(reg.resolve("P", true, true, false), Some(&"command_palette"));
+        assert_eq!(
+            reg.resolve("P", true, true, false),
+            Some(&"command_palette")
+        );
         assert_eq!(reg.resolve("p", true, false, false), None);
     }
 
@@ -207,7 +220,11 @@ mod tests {
         email.set_value("invalid".into());
         assert!(email.dirty);
         let state = email.validate(|v| {
-            if v.contains('@') { Ok(()) } else { Err("Missing @".into()) }
+            if v.contains('@') {
+                Ok(())
+            } else {
+                Err("Missing @".into())
+            }
         });
         assert_eq!(state, ValidationState::Invalid("Missing @".into()));
         assert!(!email.is_valid());
@@ -215,7 +232,11 @@ mod tests {
         email.mark_touched();
         email.set_value("dev@example.com".into());
         assert_eq!(
-            email.validate(|v| if v.contains('@') { Ok(()) } else { Err("Missing @".into()) }),
+            email.validate(|v| if v.contains('@') {
+                Ok(())
+            } else {
+                Err("Missing @".into())
+            }),
             ValidationState::Valid
         );
         assert!(email.touched && email.is_valid());

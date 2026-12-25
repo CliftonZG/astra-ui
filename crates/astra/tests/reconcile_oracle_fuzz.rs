@@ -172,13 +172,21 @@ fn oracle_fuzz_focused_key_survives_reorders_until_deleted() {
             .expect("tracked key after reorder")
             .id;
         assert_eq!(now_id, tracked_id, "keyed node id must survive reorder");
-        assert_eq!(frame.focused, Some(tracked_id), "focus must follow keyed node");
+        assert_eq!(
+            frame.focused,
+            Some(tracked_id),
+            "focus must follow keyed node"
+        );
     }
 
     items.retain(|(k, _)| k != &tracked_key);
     let after_delete = scene.render(build_list(&items));
     assert!(
-        scene.host.hit_targets.target_by_action(&tracked_key).is_none(),
+        scene
+            .host
+            .hit_targets
+            .target_by_action(&tracked_key)
+            .is_none(),
         "deleted key must be removed from hit targets"
     );
     assert_ne!(

@@ -60,7 +60,11 @@ fn dock_renders_pane_per_leaf_with_tabbar() {
     let tabs = snap.get_all_by_role(SemanticsRole::Tab);
     assert_eq!(tabs.len(), 2, "one tab per leaf pane");
     for tab in &tabs {
-        assert_eq!(tab.state.selected, Some(true), "active tab reports aria-selected");
+        assert_eq!(
+            tab.state.selected,
+            Some(true),
+            "active tab reports aria-selected"
+        );
     }
     assert_eq!(snap.get_all_by_role(SemanticsRole::Splitter).len(), 1);
 

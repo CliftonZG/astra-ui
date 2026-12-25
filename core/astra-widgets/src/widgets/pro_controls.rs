@@ -19,7 +19,13 @@ impl Knob {
     pub fn new(value: f32, min: f32, max: f32) -> Self {
         let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
         let v = value.clamp(lo, hi);
-        Self { value: v, min: lo, max: hi, default_value: v, modifiers: ViewModifier::default() }
+        Self {
+            value: v,
+            min: lo,
+            max: hi,
+            default_value: v,
+            modifiers: ViewModifier::default(),
+        }
     }
 
     #[must_use]
@@ -30,7 +36,8 @@ impl Knob {
     /// Adjusts value from vertical pointer drag (`delta_y < 0` turns clockwise/up).
     pub fn apply_drag(&mut self, delta_y: f32, sensitivity: f32) {
         let span = self.max - self.min;
-        self.value = (self.value - delta_y * sensitivity.max(0.0001) * span).clamp(self.min, self.max);
+        self.value =
+            (self.value - delta_y * sensitivity.max(0.0001) * span).clamp(self.min, self.max);
     }
 
     pub fn reset(&mut self) {
@@ -42,7 +49,14 @@ impl View for Knob {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let id = ViewId(*next_id);
         *next_id += 1;
-        ViewNode { id, kind: "Knob".into(), label: Some(format!("{:.2}", self.value).into()), spacing: 0.0, modifiers: self.modifiers, children: Vec::new() }
+        ViewNode {
+            id,
+            kind: "Knob".into(),
+            label: Some(format!("{:.2}", self.value).into()),
+            spacing: 0.0,
+            modifiers: self.modifiers,
+            children: Vec::new(),
+        }
     }
 }
 
@@ -56,7 +70,10 @@ pub struct XYPad {
 impl XYPad {
     #[must_use]
     pub fn new(x: f32, y: f32) -> Self {
-        Self { x: x.clamp(0.0, 1.0), y: y.clamp(0.0, 1.0) }
+        Self {
+            x: x.clamp(0.0, 1.0),
+            y: y.clamp(0.0, 1.0),
+        }
     }
 
     pub fn set(&mut self, x: f32, y: f32) {
@@ -79,7 +96,13 @@ impl Spinbox {
     #[must_use]
     pub fn new(value: f64, min: f64, max: f64, step: f64) -> Self {
         let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
-        Self { value: value.clamp(lo, hi), min: lo, max: hi, step: step.max(1e-6), modifiers: ViewModifier::default() }
+        Self {
+            value: value.clamp(lo, hi),
+            min: lo,
+            max: hi,
+            step: step.max(1e-6),
+            modifiers: ViewModifier::default(),
+        }
     }
 
     pub fn increment(&mut self) {
@@ -95,7 +118,14 @@ impl View for Spinbox {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let id = ViewId(*next_id);
         *next_id += 1;
-        ViewNode { id, kind: "Spinbox".into(), label: Some(format!("{}", self.value).into()), spacing: 0.0, modifiers: self.modifiers, children: Vec::new() }
+        ViewNode {
+            id,
+            kind: "Spinbox".into(),
+            label: Some(format!("{}", self.value).into()),
+            spacing: 0.0,
+            modifiers: self.modifiers,
+            children: Vec::new(),
+        }
     }
 }
 
@@ -110,7 +140,10 @@ impl Rating {
     #[must_use]
     pub fn new(value: u8, max_stars: u8) -> Self {
         let max = max_stars.max(1);
-        Self { value: value.min(max), max_stars: max }
+        Self {
+            value: value.min(max),
+            max_stars: max,
+        }
     }
 
     pub fn set(&mut self, value: u8) {
@@ -128,7 +161,10 @@ pub struct Avatar {
 impl Avatar {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), online: None }
+        Self {
+            name: name.into(),
+            online: None,
+        }
     }
 
     #[must_use]

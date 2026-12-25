@@ -7,9 +7,9 @@
 //! - **Android**: invokes `VibrationEffect.createOneShot` / `VibrationEffect.createWaveform` via JNI.
 //! - **Other targets**: safe no-op until platform bridges are added.
 
-use astra_platform::{HapticCapabilities, HapticEffect, HapticPolicy, HapticPort};
 #[cfg(any(target_os = "macos", target_os = "android"))]
 use astra_platform::HapticStyle;
+use astra_platform::{HapticCapabilities, HapticEffect, HapticPolicy, HapticPort};
 
 /// Native OS haptic feedback adapter selected automatically at compile time.
 #[derive(Debug, Default, Clone, Copy)]
@@ -178,7 +178,11 @@ fn play_native(effect: &HapticEffect, policy: HapticPolicy) {
                 let _ = trigger_android_oneshot(ms, amp.clamp(1, 255));
             }
         }
-        HapticEffect::Pulse { duration_ms, intensity, .. } => {
+        HapticEffect::Pulse {
+            duration_ms,
+            intensity,
+            ..
+        } => {
             let amp = (policy.effective_intensity(*intensity) * 255.0).round() as i32;
             if *duration_ms > 0 && amp > 0 {
                 let _ = trigger_android_oneshot(i64::from(*duration_ms), amp.clamp(1, 255));
@@ -334,8 +338,18 @@ mod tests {
             sharpness: 0.4,
         });
         port.play(&HapticEffect::Waveform(vec![
-            HapticStep { delay_ms: 0, duration_ms: 10, intensity: 0.5, sharpness: 0.5 },
-            HapticStep { delay_ms: 20, duration_ms: 15, intensity: 0.9, sharpness: 0.8 },
+            HapticStep {
+                delay_ms: 0,
+                duration_ms: 10,
+                intensity: 0.5,
+                sharpness: 0.5,
+            },
+            HapticStep {
+                delay_ms: 20,
+                duration_ms: 15,
+                intensity: 0.9,
+                sharpness: 0.8,
+            },
         ]));
         port.play(&HapticEffect::Custom {
             tag: "test".into(),

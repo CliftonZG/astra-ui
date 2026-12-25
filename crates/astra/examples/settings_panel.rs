@@ -60,7 +60,12 @@ fn main() {
 
     // 4. One material intent resolves cleanly across every quality tier.
     let glass = BackdropMaterial::LiquidGlass {
-        tint: ColorRgba { r: 0.1, g: 0.12, b: 0.16, a: 0.5 },
+        tint: ColorRgba {
+            r: 0.1,
+            g: 0.12,
+            b: 0.16,
+            a: 0.5,
+        },
         blur_radius: 18.0,
         refraction: 14.0,
         dispersion: 1.4,
@@ -68,7 +73,8 @@ fn main() {
         thickness: 22.0,
         saturation: 1.25,
     };
-    let resolved_battery = glass.resolve_for(EffectQuality::Lightweight, EffectPolicy::FollowGlobal);
+    let resolved_battery =
+        glass.resolve_for(EffectQuality::Lightweight, EffectPolicy::FollowGlobal);
 
     // 5. Resizable split pane: a file tree beside the settings editor. Children are passed to
     //    `hsplit` by value; configuration (ratio, min extents, divider) is chained after.
@@ -78,7 +84,10 @@ fn main() {
     )
     .ratio(0.3)
     .min_extents(160.0, 320.0)
-    .divider(DividerStyle { thickness: 1.0, handle: 8.0 })
+    .divider(DividerStyle {
+        thickness: 1.0,
+        handle: 8.0,
+    })
     .on_resize_id("settings.split")
     .fill_max_size();
     let split_frame = app.mount_and_render(split, bounds);
@@ -88,9 +97,25 @@ fn main() {
     budget.record_frame(1, 3.2, false, 1);
     budget.record_frame(2, 0.4, true, 0);
 
-    println!("Frame 1 repainted: {} | Frame 2 repainted: {} (reused: {})", first.nodes_repainted, second.nodes_repainted, second.nodes_reused);
-    println!("Split pane painted {} nodes across both panes and the divider", split_frame.nodes_repainted);
-    println!("Spring settled at {:.2}px in {} ticks | clock active: {}", blur.get(), frames, clock.has_active());
+    println!(
+        "Frame 1 repainted: {} | Frame 2 repainted: {} (reused: {})",
+        first.nodes_repainted, second.nodes_repainted, second.nodes_reused
+    );
+    println!(
+        "Split pane painted {} nodes across both panes and the divider",
+        split_frame.nodes_repainted
+    );
+    println!(
+        "Spring settled at {:.2}px in {} ticks | clock active: {}",
+        blur.get(),
+        frames,
+        clock.has_active()
+    );
     println!("Battery-saver material: {resolved_battery:?}");
-    println!("Budget p50: {:.2}ms | partial ratio: {:.0}% | dropped: {}", budget.p50_ms().unwrap_or(0.0), budget.partial_ratio() * 100.0, budget.dropped_frames());
+    println!(
+        "Budget p50: {:.2}ms | partial ratio: {:.0}% | dropped: {}",
+        budget.p50_ms().unwrap_or(0.0),
+        budget.partial_ratio() * 100.0,
+        budget.dropped_frames()
+    );
 }

@@ -17,12 +17,22 @@ pub struct LogicalEdges {
 impl LogicalEdges {
     #[must_use]
     pub const fn new(start: f32, top: f32, end: f32, bottom: f32) -> Self {
-        Self { start, end, top, bottom }
+        Self {
+            start,
+            end,
+            top,
+            bottom,
+        }
     }
 
     #[must_use]
     pub const fn symmetric(horizontal: f32, vertical: f32) -> Self {
-        Self { start: horizontal, end: horizontal, top: vertical, bottom: vertical }
+        Self {
+            start: horizontal,
+            end: horizontal,
+            top: vertical,
+            bottom: vertical,
+        }
     }
 
     /// Resolves logical edges into physical [`Edges`] for the given direction.
@@ -65,16 +75,35 @@ mod tests {
     fn logical_edges_swap_start_and_end_in_rtl() {
         let logical = LogicalEdges::new(16.0, 4.0, 8.0, 12.0);
         let ltr = logical.resolve(false);
-        assert_eq!((ltr.left, ltr.right, ltr.top, ltr.bottom), (16.0, 8.0, 4.0, 12.0));
+        assert_eq!(
+            (ltr.left, ltr.right, ltr.top, ltr.bottom),
+            (16.0, 8.0, 4.0, 12.0)
+        );
 
         let rtl = logical.resolve(true);
-        assert_eq!((rtl.left, rtl.right, rtl.top, rtl.bottom), (8.0, 16.0, 4.0, 12.0));
+        assert_eq!(
+            (rtl.left, rtl.right, rtl.top, rtl.bottom),
+            (8.0, 16.0, 4.0, 12.0)
+        );
     }
 
     #[test]
     fn mirror_rect_x_flips_within_container() {
-        let r = LayoutRect { x: 20.0, y: 10.0, width: 80.0, height: 30.0 };
+        let r = LayoutRect {
+            x: 20.0,
+            y: 10.0,
+            width: 80.0,
+            height: 30.0,
+        };
         let m = mirror_rect_x(r, 400.0);
-        assert_eq!(m, LayoutRect { x: 300.0, y: 10.0, width: 80.0, height: 30.0 });
+        assert_eq!(
+            m,
+            LayoutRect {
+                x: 300.0,
+                y: 10.0,
+                width: 80.0,
+                height: 30.0
+            }
+        );
     }
 }

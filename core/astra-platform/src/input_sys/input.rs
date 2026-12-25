@@ -31,11 +31,27 @@ pub enum PointerButton {
 /// Unified mouse/trackpad/touch pointer event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PointerEvent {
-    Move { x: f32, y: f32 },
-    Down { x: f32, y: f32, button: PointerButton },
-    Up { x: f32, y: f32, button: PointerButton },
-    Scroll { delta_x: f32, delta_y: f32 },
-    Pinch { magnification: f32 },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Down {
+        x: f32,
+        y: f32,
+        button: PointerButton,
+    },
+    Up {
+        x: f32,
+        y: f32,
+        button: PointerButton,
+    },
+    Scroll {
+        delta_x: f32,
+        delta_y: f32,
+    },
+    Pinch {
+        magnification: f32,
+    },
 }
 
 /// Input-method editor (IME) composition event.

@@ -153,7 +153,10 @@ mod tests {
         assert_eq!(parse_portal_color_scheme(0), None);
         assert_eq!(parse_portal_color_scheme(1), Some(true));
         assert_eq!(parse_portal_color_scheme(2), Some(false));
-        assert_eq!(parse_portal_accent_color(0.2, 0.5, 1.0), Some([51, 128, 255]));
+        assert_eq!(
+            parse_portal_accent_color(0.2, 0.5, 1.0),
+            Some([51, 128, 255])
+        );
         assert_eq!(parse_portal_accent_color(-0.1, 0.5, 0.5), None);
         assert_eq!(parse_portal_accent_color(f64::NAN, 0.5, 0.5), None);
         assert_eq!(parse_portal_contrast(0), 0.0);
@@ -174,7 +177,10 @@ BackgroundNormal=61,174,233
 ";
         let dark = parse_kdeglobals(dark_ini);
         assert!(dark.dark_mode);
-        assert_eq!(dark.dynamic_color, DynamicColorSource::SeedColor([61, 174, 233]));
+        assert_eq!(
+            dark.dynamic_color,
+            DynamicColorSource::SeedColor([61, 174, 233])
+        );
 
         let light_ini = "\
 [Colors:Window]
@@ -185,7 +191,10 @@ BackgroundNormal=29,153,243
 ";
         let light = parse_kdeglobals(light_ini);
         assert!(!light.dark_mode);
-        assert_eq!(light.dynamic_color, DynamicColorSource::SeedColor([29, 153, 243]));
+        assert_eq!(
+            light.dynamic_color,
+            DynamicColorSource::SeedColor([29, 153, 243])
+        );
     }
 
     #[test]

@@ -63,8 +63,14 @@ impl Lerp for [f32; 4] {
 
 #[derive(Clone, Copy, Debug)]
 enum ActiveAnimation {
-    Spring { state: SpringState, spec: SpringSpec },
-    Tween { elapsed_secs: f32, spec: TweenSpec },
+    Spring {
+        state: SpringState,
+        spec: SpringSpec,
+    },
+    Tween {
+        elapsed_secs: f32,
+        spec: TweenSpec,
+    },
 }
 
 /// Stateful animatable value driven by either a [`SpringSpec`] or a [`TweenSpec`].

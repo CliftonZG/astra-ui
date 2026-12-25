@@ -126,7 +126,11 @@ impl CaretBlinkState {
         match self.mode {
             CaretBlinkMode::Solid => None,
             CaretBlinkMode::Hard => {
-                let next = if phase < interval { interval - phase } else { cycle - phase };
+                let next = if phase < interval {
+                    interval - phase
+                } else {
+                    cycle - phase
+                };
                 Some(next.max(0.001))
             }
             CaretBlinkMode::Smooth => {

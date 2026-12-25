@@ -1,8 +1,8 @@
 //! Direct Metal glyph-atlas upload and text draw encoding.
 
 use crate::encoders::frame::color_to_linear;
-use crate::scissor::{ClipStack, ScissorBounds};
 use crate::pipelines::text::MetalTextVertex;
+use crate::scissor::{ClipStack, ScissorBounds};
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_text::{FontStyle, TextEngine, VectorIcon};
 
@@ -75,7 +75,9 @@ pub fn build_scissored_text_batches(
     let mut batches: Vec<ScissoredTextBatch> = Vec::new();
     let mut current: Vec<MetalTextVertex> = Vec::new();
 
-    let flush = |clips: &ClipStack, current: &mut Vec<MetalTextVertex>, batches: &mut Vec<ScissoredTextBatch>| {
+    let flush = |clips: &ClipStack,
+                 current: &mut Vec<MetalTextVertex>,
+                 batches: &mut Vec<ScissoredTextBatch>| {
         if current.is_empty() {
             return;
         }
@@ -92,7 +94,9 @@ pub fn build_scissored_text_batches(
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
         match cmd {
-            DrawCommand::PushLayer { opacity: layer_op, .. } => {
+            DrawCommand::PushLayer {
+                opacity: layer_op, ..
+            } => {
                 opacity_stack.push((opacity * layer_op).clamp(0.0, 1.0));
             }
             DrawCommand::PopLayer => {
@@ -108,36 +112,87 @@ pub fn build_scissored_text_batches(
                 flush(&clips, &mut current, &mut batches);
                 clips.pop();
             }
-            DrawCommand::TextRun { origin, text, font_size, color } => {
-                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+            DrawCommand::TextRun {
+                origin,
+                text,
+                font_size,
+                color,
+            } => {
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
                 let shaped = text_engine.shape_line_cached(text, default_style, *font_size, dpi);
                 for g in &shaped.glyphs {
                     let r = &g.region;
-                    let rect = Rect::new(origin.0 + g.x, origin.1 + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
-                    push_metal_glyph_quad(&mut current, rect, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                    let rect = Rect::new(
+                        origin.0 + g.x,
+                        origin.1 + g.y,
+                        r.width as f32 / dpi,
+                        r.height as f32 / dpi,
+                    );
+                    push_metal_glyph_quad(
+                        &mut current,
+                        rect,
+                        (r.u0, r.v0, r.u1, r.v1),
+                        viewport,
+                        c,
+                    );
                 }
             }
-            DrawCommand::StyledTextRun { origin, text, font_size, style, color } => {
-                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+            DrawCommand::StyledTextRun {
+                origin,
+                text,
+                font_size,
+                style,
+                color,
+            } => {
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
-                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped =
+                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 for g in &shaped.glyphs {
                     let r = &g.region;
-                    let rect = Rect::new(origin.0 + g.x, origin.1 + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
-                    push_metal_glyph_quad(&mut current, rect, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                    let rect = Rect::new(
+                        origin.0 + g.x,
+                        origin.1 + g.y,
+                        r.width as f32 / dpi,
+                        r.height as f32 / dpi,
+                    );
+                    push_metal_glyph_quad(
+                        &mut current,
+                        rect,
+                        (r.u0, r.v0, r.u1, r.v1),
+                        viewport,
+                        c,
+                    );
                 }
             }
-            DrawCommand::AlignedTextRun { rect, text, font_size, style, align, color } => {
-                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+            DrawCommand::AlignedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+            } => {
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
-                let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped =
+                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 let ox = match align {
                     TextAlign::Start => rect.x,
                     TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
@@ -146,12 +201,20 @@ pub fn build_scissored_text_batches(
                 let oy = rect.y + (rect.height - shaped.line_height) * 0.5;
                 for g in &shaped.glyphs {
                     let r = &g.region;
-                    let gr = Rect::new(ox + g.x, oy + g.y, r.width as f32 / dpi, r.height as f32 / dpi);
+                    let gr = Rect::new(
+                        ox + g.x,
+                        oy + g.y,
+                        r.width as f32 / dpi,
+                        r.height as f32 / dpi,
+                    );
                     push_metal_glyph_quad(&mut current, gr, (r.u0, r.v0, r.u1, r.v1), viewport, c);
                 }
             }
             DrawCommand::Icon { rect, name, color } => {
-                if clips.active_scissor(dpi, drawable_size.0, drawable_size.1).is_none() {
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
                     continue;
                 }
                 if let Some(icon) = VectorIcon::from_name(name) {
@@ -160,8 +223,19 @@ pub fn build_scissored_text_batches(
                     if r.width > 0 && r.height > 0 {
                         let iw = r.width as f32 / dpi;
                         let ih = r.height as f32 / dpi;
-                        let ir = Rect::new(rect.x + (rect.width - iw) * 0.5, rect.y + (rect.height - ih) * 0.5, iw, ih);
-                        push_metal_glyph_quad(&mut current, ir, (r.u0, r.v0, r.u1, r.v1), viewport, color_to_linear(*color, opacity));
+                        let ir = Rect::new(
+                            rect.x + (rect.width - iw) * 0.5,
+                            rect.y + (rect.height - ih) * 0.5,
+                            iw,
+                            ih,
+                        );
+                        push_metal_glyph_quad(
+                            &mut current,
+                            ir,
+                            (r.u0, r.v0, r.u1, r.v1),
+                            viewport,
+                            color_to_linear(*color, opacity),
+                        );
                     }
                 }
             }
@@ -175,8 +249,8 @@ pub fn build_scissored_text_batches(
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native {
     use super::build_scissored_text_batches;
-    use crate::scissor::apply_scissor;
     use crate::pipelines::text::{native::TextPipeline, MetalTextVertex};
+    use crate::scissor::apply_scissor;
     use astra_render::DisplayList;
     use astra_text::{FontStyle, TextEngine};
     use metal::{
@@ -213,7 +287,8 @@ pub mod native {
         }
         let byte_len = std::mem::size_of_val(vertices) as u64;
         let ptr = vertices.as_ptr().cast::<std::ffi::c_void>();
-        let buffer = device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
+        let buffer =
+            device.new_buffer_with_data(ptr, byte_len, MTLResourceOptions::StorageModeShared);
         encoder.set_render_pipeline_state(&pipeline.state);
         encoder.set_vertex_buffer(0, Some(&buffer), 0);
         encoder.set_fragment_texture(0, Some(atlas_tex));

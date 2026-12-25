@@ -122,11 +122,23 @@ mod tests {
 
     #[test]
     fn responsive_breakpoints_classify_widths() {
-        assert_eq!(ResponsiveBreakpoint::from_width(390.0), ResponsiveBreakpoint::Compact);
+        assert_eq!(
+            ResponsiveBreakpoint::from_width(390.0),
+            ResponsiveBreakpoint::Compact
+        );
         assert!(ResponsiveBreakpoint::from_width(f32::NAN).is_compact());
-        assert_eq!(ResponsiveBreakpoint::from_width(600.0), ResponsiveBreakpoint::Medium);
-        assert_eq!(ResponsiveBreakpoint::from_width(959.9), ResponsiveBreakpoint::Medium);
-        assert_eq!(ResponsiveBreakpoint::from_width(960.0), ResponsiveBreakpoint::Expanded);
+        assert_eq!(
+            ResponsiveBreakpoint::from_width(600.0),
+            ResponsiveBreakpoint::Medium
+        );
+        assert_eq!(
+            ResponsiveBreakpoint::from_width(959.9),
+            ResponsiveBreakpoint::Medium
+        );
+        assert_eq!(
+            ResponsiveBreakpoint::from_width(960.0),
+            ResponsiveBreakpoint::Expanded
+        );
         assert!(!ResponsiveBreakpoint::from_width(1440.0).is_compact());
     }
 }

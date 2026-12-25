@@ -73,7 +73,10 @@ pub struct StaggerConfig {
 impl StaggerConfig {
     #[must_use]
     pub const fn new(step_secs: f32, max_delay_secs: f32) -> Self {
-        Self { step_secs, max_delay_secs }
+        Self {
+            step_secs,
+            max_delay_secs,
+        }
     }
 
     /// Returns the clamped entrance delay in seconds for item `index`.
@@ -106,7 +109,11 @@ impl ReducedMotionPolicy {
     /// Scales `duration_secs` to `0.0` when reduced motion is active.
     #[must_use]
     pub const fn effective_duration(self, duration_secs: f32, os_reduced_motion: bool) -> f32 {
-        if self.should_snap(os_reduced_motion) { 0.0 } else { duration_secs }
+        if self.should_snap(os_reduced_motion) {
+            0.0
+        } else {
+            duration_secs
+        }
     }
 }
 
@@ -118,9 +125,15 @@ mod tests {
     fn keyframe_track_sorts_and_interpolates_stops() {
         let track = KeyframeTrack::new(
             vec![
-                Keyframe { t: 1.0, value: 100.0_f32 },
+                Keyframe {
+                    t: 1.0,
+                    value: 100.0_f32,
+                },
                 Keyframe { t: 0.0, value: 0.0 },
-                Keyframe { t: 0.5, value: 20.0 },
+                Keyframe {
+                    t: 0.5,
+                    value: 20.0,
+                },
             ],
             CubicBezier::LINEAR,
         );
@@ -139,6 +152,9 @@ mod tests {
         assert!(ReducedMotionPolicy::RespectOs.should_snap(true));
         assert!(!ReducedMotionPolicy::RespectOs.should_snap(false));
         assert!(!ReducedMotionPolicy::AlwaysFull.should_snap(true));
-        assert_eq!(ReducedMotionPolicy::AlwaysInstant.effective_duration(0.3, false), 0.0);
+        assert_eq!(
+            ReducedMotionPolicy::AlwaysInstant.effective_duration(0.3, false),
+            0.0
+        );
     }
 }

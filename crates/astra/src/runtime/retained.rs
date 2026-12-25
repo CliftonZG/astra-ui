@@ -78,12 +78,8 @@ impl AstraApp {
         if patch.layout_changed {
             let is_rtl = parse_dir_override(node.modifiers.layout_direction)
                 .unwrap_or_else(|| self.layout.effective_rtl(node.id.0));
-            let intrinsic = measure_view_node_with_env(
-                node,
-                &mut self.text_engine,
-                &self.resource_env,
-                is_rtl,
-            );
+            let intrinsic =
+                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.update(build_layout(node, intrinsic));
         }
         if patch.semantics_changed {
