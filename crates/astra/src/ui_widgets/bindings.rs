@@ -44,3 +44,43 @@ pub fn slider_bind(
 ) -> ModifiedView<astra_widgets::Slider> {
     crate::ui::slider(state.get(), min, max).on_slider_change(move |v| state.set(v))
 }
+
+/// Two-way bound single-line [`astra_widgets::TextField`] driven directly by a `Copy` `CxSignal<String>`.
+///
+/// Tracks the previous value per `field_id` so:
+/// - Typing in the field updates `value` cleanly.
+/// - External `value.set(...)` calls (e.g., Preset / Reset buttons) update the field buffer.
+/// - Idle redraws perform zero redundant writes.
+#[must_use]
+pub fn text_field_bind(
+    placeholder: impl Into<String>,
+    field_id: &str,
+    value: CxSignal<String>,
+) -> ModifiedView<astra_widgets::TextField> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static SHADOW: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+    let sig_val = value.get();
+    let field_val = astra_widgets::current_field_value(field_id);
+    SHADOW.with(|cell| {
+        let mut map = cell.borrow_mut();
+        match (map.get(field_id).cloned(), field_val) {
+            (None, _) => {
+                astra_widgets::request_set_field_value(field_id, sig_val.clone());
+                map.insert(field_id.to_owned(), sig_val);
+            }
+            (Some(prev), Some(live)) if live != prev => {
+                value.set(live.clone());
+                map.insert(field_id.to_owned(), live);
+            }
+            (Some(prev), _) if sig_val != prev => {
+                astra_widgets::request_set_field_value(field_id, sig_val.clone());
+                map.insert(field_id.to_owned(), sig_val);
+            }
+            _ => {}
+        }
+    });
+    crate::ui::text_field(placeholder).field_id(field_id)
+}

@@ -13,11 +13,10 @@ pub use crate::text_area::{text_area, TextArea};
 pub use crate::scroll::{scroll_view, ScrollView};
 pub use crate::ui::{
     box_view, button, checkbox, container, divider, dot, hstack, icon, progress_bar, slider,
-    spacer, switch, text, text_field, text_field_bound, vertical_divider, vstack, zstack,
-    Container, Divider, Dot,
+    spacer, switch, text, text_field, vertical_divider, vstack, zstack, Container, Divider, Dot,
     Icon, Spacer,
 };
-pub use crate::ui_widgets::bindings::{checkbox_bind, slider_bind, switch_bind};
+pub use crate::ui_widgets::bindings::{checkbox_bind, slider_bind, switch_bind, text_field_bind};
 pub use crate::{col, component, row, txt, AstraApp};
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
 pub use astra_render::TextAlign;

@@ -67,16 +67,18 @@ Peek without subscribing with `untrack(|| count.get())`, and run side effects wi
 
 ## 3. Two-Way Bindings for Form Controls
 
-`switch_bind`, `checkbox_bind`, and `slider_bind` wire a control directly to a
-signal, replacing the read-plus-write pair:
+`switch_bind`, `checkbox_bind`, `slider_bind`, and `text_field_bind` wire a control
+directly to a signal, replacing the read-plus-write pair:
 
 ```rust
 use astra::prelude::*;
 
 let notifications = signal(true);
 let volume = signal(0.5_f32);
+let query = signal(String::new());
 
 let settings = col![12.0;
+    text_field_bind("Search...", "search", query),
     switch_bind("Notifications", notifications),
     slider_bind(volume, 0.0, 1.0),
 ];
@@ -149,12 +151,28 @@ fn main() {
 }
 ```
 
+For a quick prototype with default window settings, `astra_app::run("Title", build)`
+wraps `run_app(AppConfig::default().title("Title"), build)`:
+
+```rust,no_run
+use astra::prelude::*;
+
+fn main() {
+    astra_app::run("Hello Astra", || txt!("Hello, Astra!").pad(24.0));
+}
+```
+
+For dynamic bitmaps (charts, QR codes, or `image::DynamicImage::into_rgba8()`), pass
+pixels directly to `rgba_image(id, width, height, rgba)` — the active backend uploads
+and coalesces updates automatically.
+
 Run any of the live examples to see the real pipeline:
 
 ```sh
 cargo run -p astra-app --example quick_app
 cargo run -p astra-app --example interactive_showcase
 cargo run -p astra-app --example hello_astra
+cargo run -p astra-app --example survey_bench --features accesskit
 ```
 
 ## 7. Next Steps

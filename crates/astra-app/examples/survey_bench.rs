@@ -67,7 +67,7 @@ fn main() {
                     .font_size(18.0)
                     .bold(),
             )
-            .push(text_field_bound("Type text (IME supported)", "survey_input", content).size(360.0, 36.0))
+            .push(text_field_bind("Type text (IME supported)", "survey_input", content).size(360.0, 36.0))
             .push(
                 Text::new(format!("Echo ({} chars): {value}", value.chars().count()))
                     .font_size(14.0),

@@ -504,6 +504,13 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
     }
 }
 
+/// Launches a native GPU window with default [`AppConfig`] settings and the given title.
+///
+/// Use [`run_app`] directly when customizing size, theme, fonts, or effect quality.
+pub fn run<V: View>(title: impl Into<String>, build: impl FnMut() -> V + 'static) {
+    run_app(AppConfig::default().title(title), build);
+}
+
 /// Launches a native GPU window running the real [`AstraApp`] pipeline using the default `wgpu` backend.
 pub fn run_app<V: View>(config: AppConfig, build: impl FnMut() -> V + 'static) {
     run_app_with_renderer(
