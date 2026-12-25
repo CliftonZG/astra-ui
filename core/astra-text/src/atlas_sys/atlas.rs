@@ -69,7 +69,8 @@ impl Default for GlyphAtlas {
 }
 
 impl GlyphAtlas {
-    /// Creates an empty zero-initialized glyph atlas.
+    /// Creates an empty glyph atlas whose backing R8 pixel buffer is allocated lazily
+    /// on the first non-empty glyph insertion (0 bytes for layout-only `TextEngine`s).
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
         let w = width.max(64);
@@ -77,17 +78,12 @@ impl GlyphAtlas {
         Self {
             width: w,
             height: h,
-            pixels: vec![0u8; (w as usize) * (h as usize)],
+            pixels: Vec::new(),
             regions: HashMap::new(),
             cursor_x: 1,
             cursor_y: 1,
             shelf_h: 0,
-            dirty_rect: Some(AtlasDirtyRect {
-                x: 0,
-                y: 0,
-                width: w,
-                height: h,
-            }),
+            dirty_rect: None,
         }
     }
 
@@ -127,16 +123,20 @@ impl GlyphAtlas {
     /// Resets the atlas shelf cursor, clears all packed regions and pixels, and marks it dirty.
     pub fn clear(&mut self) {
         self.regions.clear();
-        self.pixels.fill(0);
         self.cursor_x = 1;
         self.cursor_y = 1;
         self.shelf_h = 0;
-        self.dirty_rect = Some(AtlasDirtyRect {
-            x: 0,
-            y: 0,
-            width: self.width,
-            height: self.height,
-        });
+        if self.pixels.is_empty() {
+            self.dirty_rect = None;
+        } else {
+            self.pixels.fill(0);
+            self.dirty_rect = Some(AtlasDirtyRect {
+                x: 0,
+                y: 0,
+                width: self.width,
+                height: self.height,
+            });
+        }
     }
 
     /// Returns the number of distinct cached glyphs currently packed in the atlas.
@@ -191,6 +191,11 @@ impl GlyphAtlas {
 
         let ox = self.cursor_x;
         let oy = self.cursor_y;
+        let newly_allocated = self.pixels.is_empty();
+        if newly_allocated {
+            self.pixels
+                .resize((self.width as usize) * (self.height as usize), 0);
+        }
         for row in 0..gh {
             let dst_start = ((oy + row) * self.width + ox) as usize;
             let src_start = (row * gw) as usize;
@@ -203,11 +208,21 @@ impl GlyphAtlas {
 
         self.cursor_x += gw + pad;
         self.shelf_h = self.shelf_h.max(gh);
-        let inserted = AtlasDirtyRect {
-            x: ox,
-            y: oy,
-            width: gw,
-            height: gh,
+        let inserted = if newly_allocated {
+            // First allocation must clear the full GPU texture so untouched texels start at zero.
+            AtlasDirtyRect {
+                x: 0,
+                y: 0,
+                width: self.width,
+                height: self.height,
+            }
+        } else {
+            AtlasDirtyRect {
+                x: ox,
+                y: oy,
+                width: gw,
+                height: gh,
+            }
         };
         self.dirty_rect = Some(match self.dirty_rect {
             Some(prev) => prev.union(inserted),
@@ -236,6 +251,17 @@ mod tests {
     #[test]
     fn dirty_rect_tracks_minimal_union_and_resets_on_clear() {
         let mut atlas = GlyphAtlas::new(128, 128);
+        assert!(atlas.pixels().is_empty());
+        assert_eq!(atlas.dirty_rect(), None);
+        assert!(!atlas.is_dirty());
+
+        // First non-empty insert allocates the backing buffer and marks the full texture dirty once.
+        let k0 = GlyphKey {
+            font_slot: 0,
+            glyph_id: 10,
+            size_tenths: 140,
+        };
+        let _ = atlas.insert(k0, 4, 4, 0, 4, &[255; 16]);
         assert_eq!(
             atlas.dirty_rect(),
             Some(AtlasDirtyRect {
@@ -258,7 +284,7 @@ mod tests {
         assert_eq!(
             atlas.dirty_rect(),
             Some(AtlasDirtyRect {
-                x: 1,
+                x: 6,
                 y: 1,
                 width: 6,
                 height: 8
@@ -274,7 +300,7 @@ mod tests {
         assert_eq!(
             atlas.dirty_rect(),
             Some(AtlasDirtyRect {
-                x: 1,
+                x: 6,
                 y: 1,
                 width: 11,
                 height: 10
