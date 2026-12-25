@@ -339,7 +339,9 @@ fn render_thread_loop(
             guard.take_batch()
         };
 
-        apply_work_batch(&mut backend, batch);
+        with_autorelease_pool(|| {
+            apply_work_batch(&mut backend, batch);
+        });
         telemetry
             .atlas_glyphs
             .store(backend.atlas_glyph_count(), Ordering::Relaxed);
@@ -350,6 +352,31 @@ fn render_thread_loop(
             *stats = backend.stats;
         }
     }
+}
+
+/// Drains Objective-C autoreleased `MTLTexture` / `CAMetalDrawable` / `MTLCommandBuffer` objects
+/// created by `wgpu`'s Metal backend on this background thread (which has no AppKit `NSRunLoop`).
+#[cfg(target_os = "macos")]
+fn with_autorelease_pool<R>(f: impl FnOnce() -> R) -> R {
+    use std::ffi::c_void;
+    #[link(name = "objc", kind = "dylib")]
+    extern "C" {
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+    struct PoolGuard(*mut c_void);
+    impl Drop for PoolGuard {
+        fn drop(&mut self) {
+            unsafe { objc_autoreleasePoolPop(self.0) };
+        }
+    }
+    let _guard = PoolGuard(unsafe { objc_autoreleasePoolPush() });
+    f()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn with_autorelease_pool<R>(f: impl FnOnce() -> R) -> R {
+    f()
 }
 
 fn apply_work_batch(backend: &mut WgpuBackend, batch: WorkBatch) {
