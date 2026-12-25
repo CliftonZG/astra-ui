@@ -314,7 +314,9 @@ pub trait ViewExt: View + Sized {
         ModifiedView::new(self, move |m| m.a11y_label = Some(label))
     }
 
-    /// Marks this control selected/checked/pressed, surfaced as `SemanticsState.checked`.
+    /// Marks this control selected (a tab, nav row, or list item), surfaced as
+    /// `SemanticsState.selected` (ARIA `aria-selected`). For checkbox/switch/toggle value state
+    /// use the widget's own checked state, which surfaces as `SemanticsState.checked`.
     fn selected(self, selected: bool) -> ModifiedView<Self> {
         ModifiedView::new(self, move |m| m.selected = Some(selected))
     }

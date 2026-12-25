@@ -212,7 +212,9 @@ pub(crate) fn semantics_state_for(
     }
     state.disabled = node.modifiers.enabled == Some(false);
     if let Some(selected) = node.modifiers.selected {
-        state.checked = Some(selected);
+        // Selection is distinct from checkedness: a selected tab/nav row/list item announces as
+        // "selected" (aria-selected), not "checked" (aria-checked, reserved for checkables).
+        state.selected = Some(selected);
     }
     state
 }

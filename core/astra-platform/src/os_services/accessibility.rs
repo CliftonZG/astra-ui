@@ -34,7 +34,12 @@ pub enum SemanticsRole {
 pub struct SemanticsState {
     pub focused: bool,
     pub disabled: bool,
+    /// Checkable state for checkboxes, switches, and toggle buttons (maps to ARIA `aria-checked`).
     pub checked: Option<bool>,
+    /// Selection state for tabs, list items, nav rows, and other single/multi-select widgets
+    /// (maps to ARIA `aria-selected`). Distinct from [`Self::checked`]: a selected tab is not a
+    /// checked checkbox, and a screen reader announces the two differently.
+    pub selected: Option<bool>,
     pub value: Option<String>,
 }
 
@@ -279,6 +284,7 @@ mod tests {
                 focused: false,
                 disabled: true,
                 checked: Some(true),
+                selected: Some(false),
                 value: None,
             },
             children: vec![],
@@ -288,6 +294,7 @@ mod tests {
         assert_eq!(decoded, node);
         assert!(decoded.state.disabled);
         assert_eq!(decoded.state.checked, Some(true));
+        assert_eq!(decoded.state.selected, Some(false));
         assert_eq!(decoded.role, SemanticsRole::Link);
     }
 

@@ -84,7 +84,8 @@ pub struct ViewModifier {
     /// Accessible-name override, distinct from the visual label and `resource_key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a11y_label: Option<String>,
-    /// Selected/checked/pressed state surfaced as `SemanticsState.checked`.
+    /// Selection state (tab, nav row, list item) surfaced as `SemanticsState.selected`
+    /// (ARIA `aria-selected`), distinct from a checkable's `SemanticsState.checked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<bool>,
     /// Enabled gate (`None` == enabled). `Some(false)` makes the node inert and announced disabled.

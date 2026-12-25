@@ -266,6 +266,35 @@ fn existing_controls_unaffected() {
 }
 
 #[test]
+fn selected_and_checked_are_distinct_states() {
+    // Regression: `.selected()` must surface as aria-selected (state.selected), NOT aria-checked
+    // (state.checked). Conflating them makes a selected tab announce as "checked" and prevents a
+    // checkable inside a selected row from being distinguished.
+    let mut scene = TestScene::new(bounds(320., 120.));
+    let tab = container(text("Overview"))
+        .on_click_id("tab.overview")
+        .role(SemanticsRoleTag::Tab)
+        .a11y_label("Overview")
+        .selected(true)
+        .size(120., 40.);
+    let snap = scene.render(tab);
+    let node = snap
+        .semantics
+        .iter()
+        .find(|n| n.label == "Overview")
+        .expect("the tab should expose a semantic node");
+    assert_eq!(
+        node.state.selected,
+        Some(true),
+        "selected must surface as aria-selected"
+    );
+    assert_eq!(
+        node.state.checked, None,
+        "selection must not set the checked (aria-checked) state"
+    );
+}
+
+#[test]
 fn selected_state_toggles_with_one_patch() {
     let mut scene = TestScene::new(bounds(320., 120.));
     let selected = |on: bool| {
@@ -278,13 +307,15 @@ fn selected_state_toggles_with_one_patch() {
     };
     let snap = scene.render(selected(true));
     let id = id_for_label(&snap, "Bold");
+    // `.selected(..)` surfaces as SemanticsState.selected (aria-selected), NOT .checked:
+    // checkedness (aria-checked) is reserved for checkbox/switch/toggle value state.
     assert_eq!(
         snap.semantics
             .iter()
             .find(|n| n.id == id)
             .unwrap()
             .state
-            .checked,
+            .selected,
         Some(true)
     );
 
@@ -299,7 +330,7 @@ fn selected_state_toggles_with_one_patch() {
             .find(|n| n.id == id)
             .unwrap()
             .state
-            .checked,
+            .selected,
         Some(false)
     );
 }
