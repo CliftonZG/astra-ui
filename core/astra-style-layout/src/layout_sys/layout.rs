@@ -32,6 +32,12 @@ impl LayoutTree {
         Self::default()
     }
 
+    /// Clears all layout nodes while keeping backing allocations warm for full remounts.
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.dirty_boundaries.clear();
+    }
+
     pub fn insert(&mut self, node: LayoutNode) {
         self.nodes.insert(node.id, node);
     }

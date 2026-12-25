@@ -336,6 +336,12 @@ impl StyleTree {
         Self::default()
     }
 
+    /// Clears all entries while keeping backing allocations warm for full remounts.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.dirty_ids.clear();
+    }
+
     /// Release computed style and selector state for an unmounted node.
     pub fn remove(&mut self, id: u64) -> bool {
         self.entries.remove(&id).is_some()

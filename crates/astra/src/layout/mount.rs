@@ -35,11 +35,11 @@ impl AstraApp {
         let root_id = incoming.id;
         // A full mount reuses positional IDs. Drop removed siblings and their cached paint.
         if !self.nodes.is_empty() {
-            self.render = astra_render::RenderTree::new();
-            self.layout = astra_style_layout::LayoutTree::new();
-            self.styles = astra_style_layout::StyleTree::new();
+            self.render.clear();
+            self.layout.clear();
+            self.styles.clear();
             self.semantics = astra_platform::SemanticsTree::new();
-            self.hit_targets = crate::HitTestTree::new();
+            self.hit_targets.clear();
             self.extent_caches.clear();
             self.dragging_text_id = None;
             self.dragging_split_id = None;

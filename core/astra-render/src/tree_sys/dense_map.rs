@@ -102,4 +102,10 @@ impl<V> DenseIdMap<V> {
         }
         prev
     }
+
+    pub(crate) fn clear(&mut self) {
+        self.dense.clear();
+        self.overflow.clear();
+        self.len = 0;
+    }
 }

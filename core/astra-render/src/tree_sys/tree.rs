@@ -31,6 +31,15 @@ impl RenderTree {
         Self::default()
     }
 
+    /// Clears all render nodes while keeping backing allocations warm for full remounts.
+    pub fn clear(&mut self) {
+        self.nodes.clear();
+        self.order.clear();
+        self.culled_nodes.clear();
+        self.removed.clear();
+        self.dirty_paint_ids.clear();
+    }
+
     /// Inserts or replaces a node on [`LayerId::BACKDROP`], marking it dirty for the next frame.
     pub fn insert(&mut self, id: u64, bounds: Rect, cached_layer_id: Option<u64>) {
         self.insert_on_layer(id, LayerId::BACKDROP, bounds, cached_layer_id);

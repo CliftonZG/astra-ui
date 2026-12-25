@@ -65,6 +65,14 @@ impl HitTestTree {
         Self::default()
     }
 
+    /// Clears targets and interaction state while keeping the target vector allocation warm.
+    pub fn clear(&mut self) {
+        self.targets.clear();
+        self.scroll_parents.clear();
+        self.hovered_id = None;
+        self.focused_id = None;
+    }
+
     /// Rebuilds hit targets from `root` and computed rects inside `layout`.
     pub fn rebuild_from_layout(&mut self, root: &ViewNode, layout: &LayoutTree) {
         self.targets.clear();
