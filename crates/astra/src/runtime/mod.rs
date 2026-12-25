@@ -8,6 +8,7 @@ pub use executor::{CancelToken, TaskExecutor};
 pub mod globals;
 pub mod hit_test;
 pub mod host;
+pub mod id_map;
 pub mod reactive_bind;
 pub(crate) mod rect_map;
 pub(crate) mod resource_runtime;

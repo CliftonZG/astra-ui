@@ -534,7 +534,7 @@ fn rect_to_semantics_bounds(rect: astra_render::Rect) -> [i32; 4] {
 /// container counts only as its own frame: its children scroll inside it.
 fn extend_bounds(
     id: u64,
-    nodes: &BTreeMap<u64, ViewNode>,
+    nodes: &crate::runtime::id_map::IdMap<ViewNode>,
     layout: &astra_style_layout::LayoutTree,
     right: &mut f32,
     bottom: &mut f32,

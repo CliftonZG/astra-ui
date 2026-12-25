@@ -304,7 +304,7 @@ pub struct NodePatch {
 #[must_use]
 pub fn diff_same_topology(
     incoming: &ViewNode,
-    retained: &BTreeMap<u64, ViewNode>,
+    retained: &crate::runtime::id_map::IdMap<ViewNode>,
     patches: &mut Vec<NodePatch>,
 ) -> Option<usize> {
     let prev = retained.get(&incoming.id.0)?;

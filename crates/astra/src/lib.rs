@@ -111,7 +111,7 @@ pub struct AstraApp {
     pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
     /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
     pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
-    pub(crate) nodes: BTreeMap<u64, ViewNode>,
+    pub(crate) nodes: runtime::id_map::IdMap<ViewNode>,
     pub(crate) last_rects: runtime::rect_map::RectMap,
     pub(crate) scratch_rects: runtime::rect_map::RectMap,
     last_display_list: DisplayList,
@@ -183,7 +183,7 @@ impl AstraApp {
             dragging_split_id: None,
             split_drag_origin: None,
             dragging_tab: None,
-            nodes: BTreeMap::new(),
+            nodes: runtime::id_map::IdMap::default(),
             last_rects: runtime::rect_map::RectMap::new(),
             scratch_rects: runtime::rect_map::RectMap::new(),
             last_display_list: DisplayList::new(),
