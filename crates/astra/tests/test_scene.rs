@@ -249,3 +249,58 @@ fn a_requested_scroll_offset_is_applied_and_clamped_to_the_content() {
     scene.render_with(build);
     assert_eq!(scene.host.app().scroll_offset("log").1, 400.);
 }
+
+fn rows(count: usize) -> VStack {
+    (0..count).fold(VStack::new(0.), |col, i| {
+        col.push(
+            box_view()
+                .width(80.)
+                .height(30.)
+                .a11y_label(format!("row {i}")),
+        )
+    })
+}
+
+#[test]
+fn a_scroll_view_reaches_its_last_child_when_the_declared_extent_is_too_small() {
+    let mut scene = TestScene::new(Constraints {
+        max_width: 100.,
+        max_height: 100.,
+    });
+    // Ten 30px rows plus 10px padding top and bottom = 320px of content; 0.0 is declared.
+    let build = || {
+        scroll_view(100., 100., 0.)
+            .push(rows(10).pad(10.))
+            .scroll_id("auto")
+    };
+    scene.render_with(build);
+    astra::widgets::request_scroll_offset("auto", 0., f32::MAX);
+    scene.render_with(build);
+    assert_eq!(scene.host.app().scroll_offset("auto").1, 220.);
+}
+
+#[test]
+fn a_scroll_to_the_end_follows_content_that_grew_in_the_same_frame() {
+    let mut scene = TestScene::new(Constraints {
+        max_width: 100.,
+        max_height: 100.,
+    });
+    scene.render(scroll_view(100., 100., 0.).push(rows(4)).scroll_id("log"));
+    // The frame that adds two rows also asks for the end: it must land on the new end (180 - 100).
+    astra::widgets::request_scroll_offset("log", 0., f32::MAX);
+    scene.render(scroll_view(100., 100., 0.).push(rows(6)).scroll_id("log"));
+    assert_eq!(scene.host.app().scroll_offset("log").1, 80.);
+}
+
+#[test]
+fn a_larger_declared_extent_still_wins_over_the_measured_one() {
+    let mut scene = TestScene::new(Constraints {
+        max_width: 100.,
+        max_height: 100.,
+    });
+    let build = || scroll_view(100., 100., 500.).push(rows(2)).scroll_id("big");
+    scene.render_with(build);
+    astra::widgets::request_scroll_offset("big", 0., f32::MAX);
+    scene.render_with(build);
+    assert_eq!(scene.host.app().scroll_offset("big").1, 400.);
+}

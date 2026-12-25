@@ -281,13 +281,16 @@ impl AstraApp {
     pub fn render_frame(&mut self, root_id: u64, constraints: Constraints) -> FrameProfile {
         self.frame_index += 1;
         self.apply_pending_field_writes();
-        for (name, x, y) in astra_widgets::take_pending_scrolls() {
-            self.set_scroll_offset(&name, x, y);
-        }
         self.sync_resource_env();
         let style_stats = self.styles.recalculate_dirty(&self.theme, &self.stylesheet);
         let layout_stats = self.layout.compute_layout(root_id, constraints);
 
+        // Measure first, then apply programmatic scrolls: a request to scroll to the end of
+        // content that grew this frame must clamp against the new extent, not last frame's.
+        self.measure_scroll_content();
+        for (name, x, y) in astra_widgets::take_pending_scrolls() {
+            self.set_scroll_offset(&name, x, y);
+        }
         self.sync_scroll_geometry();
 
         let hovered = self.hit_targets.hovered_id();

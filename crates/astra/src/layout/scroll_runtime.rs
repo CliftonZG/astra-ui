@@ -417,6 +417,35 @@ impl AstraApp {
         self.scroll_states.get(&node.id.0)
     }
 
+    /// Records each `ScrollView`'s laid-out content size in its scroll state, so clamping and
+    /// the scrollbar cover every child even when the declared `content_h` is an estimate.
+    /// Lazy lists keep their own extent bookkeeping and are skipped.
+    pub(crate) fn measure_scroll_content(&mut self) {
+        let measured: Vec<(u64, (f32, f32))> = self
+            .nodes
+            .values()
+            .filter(|node| node.kind == "ScrollView")
+            .filter_map(|node| {
+                let frame = self.layout.rect(node.id.0)?;
+                let (mut right, mut bottom) = (frame.x, frame.y);
+                for child in &node.children {
+                    extend_bounds(child, &self.layout, &mut right, &mut bottom);
+                }
+                let pad = crate::reconcile::node_padding_for_dir(
+                    node,
+                    self.layout.effective_rtl(node.id.0),
+                );
+                Some((
+                    node.id.0,
+                    (right - frame.x + pad.right, bottom - frame.y + pad.bottom),
+                ))
+            })
+            .collect();
+        for (id, (w, h)) in measured {
+            self.scroll_states.entry(id).or_default().set_measured_content(w, h);
+        }
+    }
+
     pub(crate) fn sync_scroll_geometry(&mut self) {
         for node in self
             .nodes
@@ -456,5 +485,27 @@ impl AstraApp {
             self.hit_targets.rebuild_from_rects(root, &rects);
             self.last_rects = rects;
         }
+    }
+}
+
+/// Grows `(right, bottom)` to cover `node` and its descendants in layout space. A nested scroll
+/// container counts only as its own frame: its children scroll inside it.
+fn extend_bounds(
+    node: &ViewNode,
+    layout: &astra_style_layout::LayoutTree,
+    right: &mut f32,
+    bottom: &mut f32,
+) {
+    if let Some(rect) = layout.rect(node.id.0) {
+        if rect.width.is_finite() && rect.height.is_finite() {
+            *right = right.max(rect.x + rect.width);
+            *bottom = bottom.max(rect.y + rect.height);
+        }
+    }
+    if is_scroll_kind(&node.kind) {
+        return;
+    }
+    for child in &node.children {
+        extend_bounds(child, layout, right, bottom);
     }
 }

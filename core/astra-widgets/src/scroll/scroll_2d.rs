@@ -31,6 +31,11 @@ pub struct ScrollState2D {
     locked_axis: Option<ScrollAxis>,
     #[serde(skip)]
     last_activity_secs: Option<f64>,
+    /// Content size measured from the laid-out children, `(width, height)`. Clamping and thumb
+    /// metrics use the larger of this and the caller's declared content size, so a scroll view
+    /// whose declared extent is an estimate (or `0.0`) still reaches its last child.
+    #[serde(skip)]
+    measured_content: (f32, f32),
 }
 
 impl ScrollState2D {
@@ -44,7 +49,29 @@ impl ScrollState2D {
             velocity_y: 0.0,
             locked_axis: None,
             last_activity_secs: None,
+            measured_content: (0.0, 0.0),
         }
+    }
+
+    /// Records the content size the layout produced this frame (see `measured_content`).
+    pub fn set_measured_content(&mut self, width: f32, height: f32) {
+        let finite = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        self.measured_content = (finite(width), finite(height));
+    }
+
+    /// The content size measured from layout, `(0.0, 0.0)` before the first layout.
+    #[must_use]
+    pub const fn measured_content(&self) -> (f32, f32) {
+        self.measured_content
+    }
+
+    /// `content` widened to the measured content size.
+    #[must_use]
+    pub fn effective_content(&self, content: (f32, f32)) -> (f32, f32) {
+        (
+            content.0.max(self.measured_content.0),
+            content.1.max(self.measured_content.1),
+        )
     }
 
     /// Records the timestamp (in monotonic seconds) of the latest scroll activity.
@@ -159,6 +186,7 @@ impl ScrollState2D {
 
     /// Scrolls both axes by `(dx, dy)`, clamping cleanly to `[0, max_scroll]`.
     pub fn scroll_by(&mut self, dx: f32, dy: f32, viewport: (f32, f32), content: (f32, f32)) {
+        let content = self.effective_content(content);
         let max_x = (content.0 - viewport.0).max(0.0);
         let max_y = (content.1 - viewport.1).max(0.0);
         if dx.is_finite() {
@@ -178,6 +206,7 @@ impl ScrollState2D {
         track_len: f32,
         min_thumb: f32,
     ) -> ScrollThumbMetrics {
+        let content_w = content_w.max(self.measured_content.0);
         compute_thumb(self.offset_x, viewport_w, content_w, track_len, min_thumb)
     }
 
@@ -190,6 +219,7 @@ impl ScrollState2D {
         track_len: f32,
         min_thumb: f32,
     ) -> ScrollThumbMetrics {
+        let content_h = content_h.max(self.measured_content.1);
         compute_thumb(self.offset_y, viewport_h, content_h, track_len, min_thumb)
     }
 
