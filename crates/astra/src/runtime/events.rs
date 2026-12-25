@@ -282,7 +282,7 @@ impl AstraApp {
                 }
             }
             if mods.primary && self.is_dock_tab(fid) {
-                if let Some(outcome) = self.handle_dock_tab_key(fid, key, mods.shift) {
+                if let Some(outcome) = self.handle_dock_tab_key(fid, key, mods.shift, mods.alt) {
                     return outcome;
                 }
             }

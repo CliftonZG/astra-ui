@@ -345,13 +345,21 @@ impl AstraApp {
         })
     }
 
-    /// Keyboard tab moves for a focused `"DockTab"`: `Ctrl+Arrow` reorders within the pane;
-    /// `Ctrl+Shift+Arrow` moves to the adjacent pane. Emits the same `movetab` action a drag would.
+    /// Keyboard tab moves for a focused `"DockTab"` (all gated behind `Ctrl/Cmd`):
+    /// `Ctrl+Alt+Arrow` splits the tab out to a pane edge (keyboard edge-dock, Decision B3);
+    /// `Ctrl+Shift+Arrow` moves to the adjacent pane; `Ctrl+Arrow` reorders within the pane.
+    ///
+    /// Horizontal arrows pick the `Horizontal` split axis, vertical arrows pick `Vertical`.
+    /// When both `alt` and `shift` are held, `alt` (split-out) wins (Decision B2). The split-out
+    /// branch only emits for a pane with ≥2 tabs — splitting a lone tab is a no-op in the model,
+    /// so the key is left unhandled (Decision B1). Emits the same `splittab`/`movetab` action a
+    /// drag would, so the caller resolves it identically.
     pub(crate) fn handle_dock_tab_key(
         &mut self,
         tab_id: u64,
         key: &str,
         shift: bool,
+        alt: bool,
     ) -> Option<EventOutcome> {
         let (pane, tab_key) = self.dock_tab_identity(tab_id)?;
         let prefix = self.dock_tab_prefix(tab_id)?;
@@ -363,7 +371,20 @@ impl AstraApp {
         if !forward && !backward {
             return None;
         }
-        let action = if shift {
+        let action = if alt {
+            // Split-out (keyboard edge-dock): the source pane is both source and split target,
+            // matching `DockLayout::split_with_tab(tab, axis)`. Left/Right → horizontal,
+            // Up/Down → vertical. Only panes with ≥2 tabs can split; a lone tab is unhandled.
+            if count < 2 {
+                return None;
+            }
+            let ax = if matches!(key, "ArrowLeft" | "ArrowRight") {
+                "h"
+            } else {
+                "v"
+            };
+            format!("{prefix}:splittab:{pane}:{tab_key}@{pane}:{ax}")
+        } else if shift {
             // Move to the adjacent pane (append). The caller resolves the destination pane from
             // its own model; v1 reports a directional move keyed by the current pane.
             let dir = if forward { "next" } else { "prev" };
