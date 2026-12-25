@@ -299,6 +299,17 @@ pub trait ViewExt: View + Sized {
         self.on_click_id(id)
     }
 
+    /// Attaches a submit callback for a single-line text field, invoked with the field's current
+    /// text when the user presses Enter in it. The handler id rides the same action slot as
+    /// `on_click`; the event loop recognises it via `is_text_action` and dispatches the text
+    /// instead of a plain click. Use on a `text_field(..).field_id(..)` to react to submitted
+    /// input without per-keystroke events.
+    #[track_caller]
+    fn on_text_submit(self, handler: impl FnMut(String) + 'static) -> ModifiedView<Self> {
+        let id = crate::callbacks::register_text_handler(handler);
+        self.on_click_id(id)
+    }
+
     /// Declares the accessible role so screen readers announce this view as a real control
     /// instead of defaulting a custom container to a group. Interactive roles
     /// (`Button`, `Checkbox`, `Switch`, `Slider`, `Link`, `ListItem`) also make the node

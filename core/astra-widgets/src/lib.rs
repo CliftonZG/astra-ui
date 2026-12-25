@@ -60,7 +60,8 @@ pub use value_controls::{ColorPicker, DragValue, RangeSlider};
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use callbacks::{
     clear_click_handlers, clear_window_click_handlers, invoke_click_handler,
-    invoke_slider_handler, is_slider_action, register_click_handler, register_slider_handler,
+    invoke_slider_handler, invoke_text_handler, is_slider_action, is_text_action,
+    register_click_handler, register_slider_handler, register_text_handler,
     set_active_callback_window,
 };
 pub use code_metrics::CodeEditorMetrics;

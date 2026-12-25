@@ -118,3 +118,47 @@ fn click_label_action_runs_the_on_click_closure() {
         "click_label_action runs the on_click closure exactly once"
     );
 }
+
+#[test]
+fn single_line_field_submits_its_text_on_enter() {
+    use astra::events::KeyMods;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // A single-line field with on_text_submit: pressing Enter must invoke the handler with the
+    // field's current text. This is the pipeline a form/composer needs — app code can finally
+    // read submitted input through the public run_app model.
+    let submitted: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&submitted);
+    let mut scene = TestScene::new(Constraints {
+        max_width: 300.,
+        max_height: 60.,
+    });
+
+    scene.render_with(move || {
+        let sink = Rc::clone(&sink);
+        text_field("Search")
+            .field_id("q")
+            .on_text_submit(move |value| sink.borrow_mut().push(value))
+    });
+
+    assert!(scene.focus_field("q"), "field should be focusable");
+    assert!(
+        scene.set_field_value("q", "ripgrep"),
+        "field value should set"
+    );
+
+    let outcome = scene.dispatch(UiEvent::KeyDown {
+        key: "Enter".into(),
+        mods: KeyMods::default(),
+    });
+    assert!(
+        outcome.handled,
+        "Enter on the focused field should be handled"
+    );
+    assert_eq!(
+        &*submitted.borrow(),
+        &["ripgrep".to_string()],
+        "submit delivers the current text"
+    );
+}

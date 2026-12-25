@@ -259,6 +259,32 @@ impl TestScene {
         ran
     }
 
+    /// Read a mounted text field / editor by its `field_id`. Convenience forwarding to the
+    /// underlying `AstraApp` so form and composer tests do not reach through `host().app()`.
+    #[must_use]
+    pub fn field_value(&self, field_id: &str) -> Option<String> {
+        self.host.app().field_value(field_id).map(str::to_owned)
+    }
+
+    /// Set a mounted field's text (resets selection/undo). Returns false for an unknown id.
+    /// Refreshes so the change is visible to the next frame.
+    pub fn set_field_value(&mut self, field_id: &str, value: impl Into<String>) -> bool {
+        let ok = self.host.app_mut().set_field_value(field_id, value);
+        if ok {
+            self.host.refresh(self.constraints);
+        }
+        ok
+    }
+
+    /// Focus a mounted field by id. Returns false for an unknown id.
+    pub fn focus_field(&mut self, field_id: &str) -> bool {
+        let ok = self.host.app_mut().focus_field(field_id);
+        if ok {
+            self.host.refresh(self.constraints);
+        }
+        ok
+    }
+
     /// Deterministically refreshes layout/state until no further redraw is needed (up to `max_passes`).
     ///
     /// Inspired by Floem's `settle.rs` to eliminate sleep-based flakiness in headless UI tests.

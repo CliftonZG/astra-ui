@@ -303,6 +303,25 @@ impl AstraApp {
                         handled: true,
                     };
                 }
+                // Enter in a SINGLE-LINE field submits: if the field declared `on_text_submit`,
+                // dispatch its handler with the current text. A multiline editor is handled above
+                // (Enter inserts a newline), so this only fires for single-line fields.
+                if !mods.primary && key.eq_ignore_ascii_case("Enter") {
+                    if let Some(action) = self
+                        .nodes
+                        .get(&fid)
+                        .and_then(|n| n.modifiers.on_click.clone())
+                        .filter(|a| astra_widgets::is_text_action(a))
+                    {
+                        let value = self.text_field_value(fid).unwrap_or_default().to_owned();
+                        astra_widgets::invoke_text_handler(&action, &value);
+                        return EventOutcome {
+                            action: Some(action),
+                            needs_redraw: true,
+                            handled: true,
+                        };
+                    }
+                }
                 if let Some(text_ev) = map_key_to_text_event(key, mods) {
                     let changed = self.handle_text_event(text_ev);
                     return EventOutcome {

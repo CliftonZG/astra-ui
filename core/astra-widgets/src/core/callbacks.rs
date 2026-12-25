@@ -14,15 +14,18 @@ use std::panic::Location;
 
 const CB_PREFIX: &str = "__astra_cb_";
 const SLIDER_PREFIX: &str = "__astra_slider_";
+const TEXT_PREFIX: &str = "__astra_text_";
 
 type ClickHandler = Box<dyn FnMut() + 'static>;
 type SliderHandler = Box<dyn FnMut(f32) + 'static>;
+type TextHandler = Box<dyn FnMut(String) + 'static>;
 type HandlerKey = (u64, u32);
 
 struct WindowCallbacks {
     callsite_counts: HashMap<u64, u32>,
     handlers: HashMap<HandlerKey, ClickHandler>,
     sliders: HashMap<HandlerKey, SliderHandler>,
+    texts: HashMap<HandlerKey, TextHandler>,
 }
 
 impl WindowCallbacks {
@@ -31,6 +34,7 @@ impl WindowCallbacks {
             callsite_counts: HashMap::new(),
             handlers: HashMap::new(),
             sliders: HashMap::new(),
+            texts: HashMap::new(),
         }
     }
 
@@ -49,6 +53,7 @@ impl WindowCallbacks {
     fn clear(&mut self) {
         self.handlers.clear();
         self.sliders.clear();
+        self.texts.clear();
         self.callsite_counts.clear();
     }
 }
@@ -152,6 +157,45 @@ pub fn is_slider_action(action_id: &str) -> bool {
     action_id.starts_with(SLIDER_PREFIX)
 }
 
+/// Registers a text-submit callback keyed by its caller location and returns its action ID. The
+/// handler receives the field's current text when the field is submitted (Enter on a single-line
+/// field). Mirrors [`register_slider_handler`] for the text-input pipeline.
+#[track_caller]
+pub fn register_text_handler(handler: impl FnMut(String) + 'static) -> String {
+    let loc = Location::caller();
+    CLICK_REGISTRY.with(|cell| {
+        let mut reg = cell.borrow_mut();
+        let cur = reg.current_mut();
+        let key = cur.next_key(loc);
+        cur.texts.insert(key, Box::new(handler));
+        format_key(TEXT_PREFIX, key)
+    })
+}
+
+/// Invokes the text-submit callback associated with `action_id` with `value`, returning `true` if
+/// one was found. Re-inserts the handler so repeated submits keep working.
+pub fn invoke_text_handler(action_id: &str, value: &str) -> bool {
+    let Some(key) = parse_key(action_id, TEXT_PREFIX) else {
+        return false;
+    };
+    let handler = CLICK_REGISTRY.with(|cell| cell.borrow_mut().current_mut().texts.remove(&key));
+    if let Some(mut f) = handler {
+        f(value.to_owned());
+        CLICK_REGISTRY.with(|cell| {
+            cell.borrow_mut().current_mut().texts.insert(key, f);
+        });
+        true
+    } else {
+        false
+    }
+}
+
+/// Returns `true` when `action_id` belongs to a registered text-submit callback.
+#[must_use]
+pub fn is_text_action(action_id: &str) -> bool {
+    action_id.starts_with(TEXT_PREFIX)
+}
+
 /// Invokes the closure handler associated with `action_id`, returning `true` if found.
 pub fn invoke_click_handler(action_id: &str) -> bool {
     let Some(key) = parse_key(action_id, CB_PREFIX) else {
@@ -179,7 +223,7 @@ pub fn clear_click_handlers() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     #[test]
@@ -217,6 +261,23 @@ mod tests {
         assert_eq!(id_without_extra, id_with_extra);
         assert!(invoke_slider_handler(&id_without_extra, 0.75));
         assert!((val.get() - 0.75).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn text_handler_registers_invokes_with_value_and_clears() {
+        clear_click_handlers();
+        let last = Rc::new(RefCell::new(String::new()));
+        let sink = Rc::clone(&last);
+        let id = register_text_handler(move |v| *sink.borrow_mut() = v);
+        assert!(is_text_action(&id));
+        assert!(invoke_text_handler(&id, "hello"));
+        assert_eq!(&*last.borrow(), "hello");
+        // Repeated submit works (handler re-inserted).
+        assert!(invoke_text_handler(&id, "again"));
+        assert_eq!(&*last.borrow(), "again");
+        assert!(!invoke_text_handler("not_a_text_action", "x"));
+        clear_click_handlers();
+        assert!(!invoke_text_handler(&id, "after clear"));
     }
 
     #[test]
