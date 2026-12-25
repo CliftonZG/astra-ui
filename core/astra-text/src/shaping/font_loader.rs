@@ -2,8 +2,8 @@
 
 use fontdb::{Database, Family, Query, Source, Style, Weight, ID};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 pub(crate) const PRIMARY_FONT_COUNT: usize = 7;
 pub(crate) const FALLBACK_SLOT_BASE: u8 = 16;
@@ -77,8 +77,29 @@ struct LazyFallbacks {
     db: Option<Database>,
     loaded: Vec<(u8, LoadedFont)>,
     seen_ids: HashSet<ID>,
-    file_cache: HashMap<PathBuf, Arc<[u8]>>,
     next_family: usize,
+}
+
+fn shared_file_cache() -> &'static Mutex<HashMap<PathBuf, Weak<[u8]>>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Weak<[u8]>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Loads a font file into a shared `Arc<[u8]>`, deduplicating across primary slots,
+/// lazy fallbacks, and app-registered custom fonts while letting replaced fonts free.
+pub(crate) fn load_shared_font_file(path: &Path) -> Option<Arc<[u8]>> {
+    if let Ok(guard) = shared_file_cache().lock() {
+        if let Some(existing) = guard.get(path).and_then(Weak::upgrade) {
+            return Some(existing);
+        }
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let shared: Arc<[u8]> = Arc::from(bytes);
+    if let Ok(mut guard) = shared_file_cache().lock() {
+        guard.retain(|_, w| w.strong_count() > 0);
+        guard.insert(path.to_path_buf(), Arc::downgrade(&shared));
+    }
+    Some(shared)
 }
 
 fn fallback_state() -> &'static Mutex<LazyFallbacks> {
@@ -98,6 +119,7 @@ pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)
         return state.loaded.get(existing_len).cloned();
     }
     if state.next_family >= FALLBACK_FAMILIES.len() {
+        state.db = None;
         return None;
     }
     if state.db.is_none() {
@@ -116,10 +138,7 @@ pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)
             style: Style::Normal,
             ..Query::default()
         };
-        let found = {
-            let LazyFallbacks { db, file_cache, .. } = &mut *state;
-            db.as_ref().and_then(|d| load_query(d, &query, file_cache))
-        };
+        let found = state.db.as_ref().and_then(|d| load_query(d, &query));
         if let Some((id, font)) = found {
             if state.seen_ids.insert(id) {
                 let slot = FALLBACK_SLOT_BASE.saturating_add(state.loaded.len() as u8);
@@ -128,6 +147,7 @@ pub(crate) fn load_next_fallback(existing_len: usize) -> Option<(u8, LoadedFont)
             }
         }
     }
+    state.db = None;
     None
 }
 
@@ -140,15 +160,14 @@ fn load_system_fallbacks_all() -> Vec<(u8, LoadedFont)> {
     out
 }
 
-/// Discover primary system fonts once per process. Fallback CJK/symbol/emoji fonts
-/// are loaded lazily via [`load_next_fallback`] only when an unmapped glyph appears.
+/// Discover primary system fonts using the shared [`Weak`] file cache so replaced fonts
+/// (e.g. via [`crate::TextEngine::register_font_file`]) are immediately freed from RAM.
 pub(crate) fn load_system_fonts() -> (
     [Option<LoadedFont>; PRIMARY_FONT_COUNT],
     Vec<(u8, LoadedFont)>,
 ) {
-    static CACHE: OnceLock<SystemFonts> = OnceLock::new();
-    let cached = CACHE.get_or_init(load_system_fonts_uncached);
-    (cached.primary.clone(), cached.fallbacks.clone())
+    let loaded = load_system_fonts_uncached();
+    (loaded.primary, loaded.fallbacks)
 }
 
 fn load_system_fonts_uncached() -> SystemFonts {
@@ -156,7 +175,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
     db.load_system_fonts();
     #[cfg(target_os = "android")]
     db.load_fonts_dir("/system/fonts");
-    let mut file_cache: HashMap<PathBuf, Arc<[u8]>> = HashMap::new();
 
     let sans = load_first_matching(
         &db,
@@ -178,7 +196,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
     let sans_bold = load_first_matching(
         &db,
@@ -200,7 +217,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
     let mono = load_first_matching(
         &db,
@@ -222,7 +238,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
     let sans_medium = load_first_matching(
         &db,
@@ -254,7 +269,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
     let mono_bold = load_first_matching(
         &db,
@@ -276,7 +290,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
     let mono_italic = load_first_matching(
         &db,
@@ -308,7 +321,6 @@ fn load_system_fonts_uncached() -> SystemFonts {
                 Style::Normal,
             ),
         ],
-        &mut file_cache,
     );
 
     #[allow(unused_mut)]
@@ -381,7 +393,6 @@ fn apply_android_file_fallbacks(
 fn load_first_matching(
     db: &Database,
     candidates: &[(&[Family<'_>], Weight, Style)],
-    file_cache: &mut HashMap<PathBuf, Arc<[u8]>>,
 ) -> Option<(ID, LoadedFont)> {
     for (families, weight, style) in candidates {
         let query = Query {
@@ -390,32 +401,20 @@ fn load_first_matching(
             style: *style,
             ..Query::default()
         };
-        if let Some(found) = load_query(db, &query, file_cache) {
+        if let Some(found) = load_query(db, &query) {
             return Some(found);
         }
     }
     None
 }
 
-fn load_query(
-    db: &Database,
-    query: &Query<'_>,
-    file_cache: &mut HashMap<PathBuf, Arc<[u8]>>,
-) -> Option<(ID, LoadedFont)> {
+fn load_query(db: &Database, query: &Query<'_>) -> Option<(ID, LoadedFont)> {
     let id = db.query(query)?;
     let face = db.face(id)?;
     let index = face.index;
     let data = match &face.source {
         Source::Binary(bytes) => Some(Arc::from(bytes.as_ref().as_ref())),
-        Source::File(path) | Source::SharedFile(path, _) => {
-            if let Some(cached) = file_cache.get(path) {
-                Some(Arc::clone(cached))
-            } else {
-                let loaded: Arc<[u8]> = Arc::from(std::fs::read(path).ok()?);
-                file_cache.insert(path.clone(), Arc::clone(&loaded));
-                Some(loaded)
-            }
-        }
+        Source::File(path) | Source::SharedFile(path, _) => load_shared_font_file(path),
     }?;
     Some((
         id,

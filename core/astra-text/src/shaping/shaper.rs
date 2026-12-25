@@ -201,6 +201,19 @@ impl TextEngine {
         true
     }
 
+    /// Loads `path` through the process-wide deduplicating font cache and registers it for `style`.
+    pub fn register_font_file(
+        &mut self,
+        style: FontStyle,
+        path: impl AsRef<std::path::Path>,
+        weight: Option<f32>,
+    ) -> bool {
+        let Some(bytes) = font_loader::load_shared_font_file(path.as_ref()) else {
+            return false;
+        };
+        self.register_font_shared(style, bytes, weight)
+    }
+
     /// The `wght` a primary slot renders at; fallback slots use their default instance.
     fn slot_weight(&self, slot: u8) -> Option<f32> {
         self.fonts.get(slot as usize)?.as_ref()?.weight
