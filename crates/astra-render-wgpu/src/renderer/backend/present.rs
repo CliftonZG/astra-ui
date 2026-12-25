@@ -57,7 +57,9 @@ impl WgpuBackend {
             self.layers_backdrop_valid = false;
             self.layers_uv_size = (0, 0);
             self.last_glass_used_at = None;
-            self.glass.drop_pyramid();
+            if let Some(glass) = self.glass.as_mut() {
+                glass.drop_pyramid();
+            }
             self.gpu.device.poll(wgpu::Maintain::Wait);
         }
     }
@@ -279,13 +281,15 @@ impl WgpuBackend {
         }
 
         if !self.overlay_image_batches.is_empty() {
-            let draws = self.image_pipeline.upload_batches(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &self.overlay_image_batches,
-            );
-            if !draws.is_empty() {
-                self.record_overlay_images(&mut encoder, &swap_view, target_size, draws);
+            if let Some(pipe) = self.image_pipeline.as_mut() {
+                let draws = pipe.upload_batches(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &self.overlay_image_batches,
+                );
+                if !draws.is_empty() {
+                    self.record_overlay_images(&mut encoder, &swap_view, target_size, draws);
+                }
             }
         }
 

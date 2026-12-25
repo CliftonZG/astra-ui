@@ -266,10 +266,12 @@ fn render_thread_loop(
                     Some(IdleAction::PollGpu) => {
                         idle_poll_deadline = None;
                         backend.poll_idle_reclaim();
+                        release_malloc_pressure();
                     }
                     Some(IdleAction::ReclaimLayers) => {
                         idle_poll_deadline = None;
                         backend.reclaim_idle_layers();
+                        release_malloc_pressure();
                     }
                     Some(IdleAction::ShrinkLayers) => {
                         backend.shrink_layers_if_due();
@@ -315,6 +317,22 @@ fn with_autorelease_pool<R>(f: impl FnOnce() -> R) -> R {
 fn with_autorelease_pool<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
+
+/// Advises macOS `libmalloc` to return freed/reclaimable small-zone pages (e.g. left over
+/// from startup WGSL/naga shader compilation) back to the kernel while the render thread is idle.
+#[cfg(target_os = "macos")]
+fn release_malloc_pressure() {
+    use std::ffi::c_void;
+    extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut c_void, goal: usize) -> usize;
+    }
+    unsafe {
+        let _ = malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn release_malloc_pressure() {}
 
 fn apply_work_batch(backend: &mut WgpuBackend, batch: WorkBatch) {
     if let Some([r, g, b, a]) = batch.clear_color {

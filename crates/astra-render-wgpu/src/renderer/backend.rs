@@ -27,7 +27,7 @@ pub struct WgpuBackend {
     gpu: Arc<GpuContext>,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
-    blit_pipeline: wgpu::RenderPipeline,
+    blit_pipeline: Option<wgpu::RenderPipeline>,
     atlas_texture: wgpu::Texture,
     atlas_bind_group: wgpu::BindGroup,
     layer_bgl: wgpu::BindGroupLayout,
@@ -39,8 +39,8 @@ pub struct WgpuBackend {
     layers_uv_size: (u32, u32),
     last_glass_used_at: Option<std::time::Instant>,
     backdrop_vbuf_atlas_epoch: u64,
-    glass: GlassPipeline,
-    image_pipeline: ImagePipeline,
+    glass: Option<GlassPipeline>,
+    image_pipeline: Option<ImagePipeline>,
     effect_quality: EffectQuality,
     backdrop_vbuf: ReusableVertexBuffer,
     overlay_pre_vbuf: ReusableVertexBuffer,
@@ -113,8 +113,11 @@ impl WgpuBackend {
 
     /// Uploads or replaces a cached RGBA8 sRGB image texture on the GPU.
     pub fn upload_image(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) {
+        let format = self.config.format;
+        let gpu = &self.gpu;
         self.image_pipeline
-            .upload_rgba(&self.gpu.device, &self.gpu.queue, id, width, height, rgba);
+            .get_or_insert_with(|| ImagePipeline::new(&gpu.device, format))
+            .upload_rgba(&gpu.device, &gpu.queue, id, width, height, rgba);
     }
 
     /// Recycles `old_id`'s GPU texture/bind-group slot for `new_id` when dimensions match
@@ -127,13 +130,18 @@ impl WgpuBackend {
         height: u32,
         rgba: &[u8],
     ) {
+        let format = self.config.format;
+        let gpu = &self.gpu;
         self.image_pipeline
-            .recycle_rgba(&self.gpu, old_id, new_id, width, height, rgba);
+            .get_or_insert_with(|| ImagePipeline::new(&gpu.device, format))
+            .recycle_rgba(gpu, old_id, new_id, width, height, rgba);
     }
 
     /// Removes a cached GPU image texture by `id`.
     pub fn remove_image(&mut self, id: u64) -> bool {
-        self.image_pipeline.remove(id)
+        self.image_pipeline
+            .as_mut()
+            .is_some_and(|pipe| pipe.remove(id))
     }
 
     pub fn set_scale_factor(&mut self, scale_factor: f64) {

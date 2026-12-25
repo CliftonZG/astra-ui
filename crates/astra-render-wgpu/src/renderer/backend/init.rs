@@ -5,10 +5,8 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use super::WgpuBackend;
-use crate::glass::GlassPipeline;
 use crate::gpu_cache::{GpuFrameStats, ReusableVertexBuffer};
 use crate::gpu_context::GpuContext;
-use crate::image_pipeline::ImagePipeline;
 use crate::node_cache::BackdropNodeCache;
 use crate::tessellator::{srgb_to_linear, Vertex};
 use astra_render::EffectQuality;
@@ -95,7 +93,6 @@ impl WgpuBackend {
             min_filter: wgpu::FilterMode::Nearest,
             ..wgpu::SamplerDescriptor::default()
         });
-        let glass = GlassPipeline::new(device, config.format, config.width, config.height);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("astra-ui-sdf-shader"),
@@ -136,52 +133,12 @@ impl WgpuBackend {
             cache: None,
         });
 
-        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("astra-blit-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/blit.wgsl").into()),
-        });
-        let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("astra-blit-pipeline-layout"),
-            bind_group_layouts: &[&layer_bgl],
-            push_constant_ranges: &[],
-        });
-        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("astra-blit-pipeline"),
-            layout: Some(&blit_layout),
-            vertex: wgpu::VertexState {
-                module: &blit_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[Vertex::desc()],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &blit_shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..wgpu::PrimitiveState::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
-
         let blit_verts = fullscreen_blit_vertices(1.0, 1.0);
         let blit_vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("astra-blit-vbuf"),
             contents: bytemuck::cast_slice(&blit_verts),
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        let image_pipeline = ImagePipeline::new(device, config.format);
         let backdrop_vbuf = ReusableVertexBuffer::new(device, "astra-backdrop-vbuf", 4096);
         let overlay_pre_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-pre-vbuf", 128);
         let overlay_vbuf = ReusableVertexBuffer::new(device, "astra-overlay-vbuf", 256);
@@ -191,7 +148,7 @@ impl WgpuBackend {
             gpu,
             config,
             pipeline,
-            blit_pipeline,
+            blit_pipeline: None,
             atlas_texture,
             atlas_bind_group,
             layer_bgl,
@@ -201,8 +158,8 @@ impl WgpuBackend {
             layers_uv_size: (0, 0),
             last_glass_used_at: None,
             backdrop_vbuf_atlas_epoch: text_engine.atlas_epoch(),
-            glass,
-            image_pipeline,
+            glass: None,
+            image_pipeline: None,
             effect_quality: EffectQuality::Ultra,
             backdrop_vbuf,
             overlay_pre_vbuf,
@@ -235,6 +192,51 @@ impl WgpuBackend {
             frames_presented: 0,
         })
     }
+}
+
+pub(super) fn create_blit_pipeline(
+    device: &wgpu::Device,
+    layer_bgl: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("astra-blit-shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/blit.wgsl").into()),
+    });
+    let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("astra-blit-pipeline-layout"),
+        bind_group_layouts: &[layer_bgl],
+        push_constant_ranges: &[],
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("astra-blit-pipeline"),
+        layout: Some(&blit_layout),
+        vertex: wgpu::VertexState {
+            module: &blit_shader,
+            entry_point: Some("vs_main"),
+            buffers: &[Vertex::desc()],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &blit_shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..wgpu::PrimitiveState::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 pub(super) fn fullscreen_blit_vertices(u_max: f32, v_max: f32) -> [Vertex; 6] {

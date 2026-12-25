@@ -65,11 +65,13 @@ const ANDROID_SYSTEM_FONTS: &[&str] = &[
 ];
 
 /// Zero-copy shared font byte buffer avoiding `Arc::from(Vec<u8>)` double-allocation
-/// (which leaves freed 7+ MB regions inside macOS `Malloc Large (empty)`).
+/// (which leaves freed 7+ MB regions inside macOS `Malloc Large (empty)`), and supporting
+/// caller-provided read-only `mmap` backings without any `unsafe` inside `astra-text`.
 #[derive(Clone)]
 pub(crate) enum FontBytes {
     Vec(Arc<Vec<u8>>),
     Slice(Arc<[u8]>),
+    Mapped(Arc<dyn AsRef<[u8]> + Send + Sync>),
 }
 
 impl FontBytes {
@@ -77,6 +79,7 @@ impl FontBytes {
         match self {
             Self::Vec(v) => Arc::from(v.as_slice()),
             Self::Slice(s) => Arc::clone(s),
+            Self::Mapped(m) => Arc::from((**m).as_ref()),
         }
     }
 }
@@ -89,6 +92,7 @@ impl std::ops::Deref for FontBytes {
         match self {
             Self::Vec(v) => v.as_slice(),
             Self::Slice(s) => s,
+            Self::Mapped(m) => (**m).as_ref(),
         }
     }
 }

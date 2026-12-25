@@ -4,12 +4,25 @@
 //! targets entirely via the direct-to-swapchain fast path in `present.rs`.
 
 use super::WgpuBackend;
-use crate::glass::GlassPassTargets;
+use crate::glass::{GlassPassTargets, GlassPipeline};
 use crate::gpu_cache::LayerSurfaceCache;
 use astra_render::Rect;
 use std::time::Duration;
 
 impl WgpuBackend {
+    fn resize_or_init_glass(&mut self, width: u32, height: u32) {
+        if let Some(glass) = self.glass.as_mut() {
+            glass.resize(&self.gpu.device, self.config.format, width, height);
+        } else {
+            self.glass = Some(GlassPipeline::new(
+                &self.gpu.device,
+                self.config.format,
+                width,
+                height,
+            ));
+        }
+    }
+
     /// Lazily creates or resizes `self.layers` for active Liquid Glass frames.
     /// Returns `true` if `self.layers` was freshly allocated or resized (so callers know
     /// `backdrop_tex` must be populated via a full backdrop pass).
@@ -33,8 +46,7 @@ impl WgpuBackend {
                     target_h,
                     self.config.format,
                 ));
-                self.glass
-                    .resize(&self.gpu.device, self.config.format, target_w, target_h);
+                self.resize_or_init_glass(target_w, target_h);
                 self.layers_backdrop_valid = false;
                 true
             }
@@ -57,8 +69,7 @@ impl WgpuBackend {
                         next_h,
                         self.config.format,
                     ));
-                    self.glass
-                        .resize(&self.gpu.device, self.config.format, next_w, next_h);
+                    self.resize_or_init_glass(next_w, next_h);
                     self.layers_backdrop_valid = false;
                     true
                 } else {
@@ -66,6 +77,14 @@ impl WgpuBackend {
                 }
             }
         };
+
+        if self.blit_pipeline.is_none() {
+            self.blit_pipeline = Some(super::init::create_blit_pipeline(
+                &self.gpu.device,
+                &self.layer_bgl,
+                self.config.format,
+            ));
+        }
 
         if reallocated || self.layers_uv_size != (width, height) {
             if let Some(layers) = self.layers.as_ref() {
@@ -135,7 +154,9 @@ impl WgpuBackend {
         }
 
         // 2. Copy retained backdrop -> composed layer & mark cached glass blur pyramid dirty.
-        self.glass.mark_blur_dirty();
+        if let Some(glass) = self.glass.as_mut() {
+            glass.mark_blur_dirty();
+        }
         encoder.copy_texture_to_texture(
             layers.backdrop_tex.as_image_copy(),
             layers.composed_tex.as_image_copy(),
@@ -172,25 +193,27 @@ impl WgpuBackend {
 
         // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
         if !self.overlay_glass_batches.is_empty() {
-            self.glass.rebuild_blur_if_needed(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &mut encoder,
-                &layers.backdrop_view,
-                layer_size.0,
-                layer_size.1,
-            );
-            let full_scissor = [(None, 0, 0, draw_size.0, draw_size.1)];
-            self.glass.draw_glass_pass(
-                &self.gpu,
-                &mut encoder,
-                GlassPassTargets {
-                    backdrop_view: &layers.backdrop_view,
-                    target_view: &layers.composed_view,
-                },
-                &self.overlay_glass_batches,
-                &full_scissor,
-            );
+            if let Some(glass) = self.glass.as_mut() {
+                glass.rebuild_blur_if_needed(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &mut encoder,
+                    &layers.backdrop_view,
+                    layer_size.0,
+                    layer_size.1,
+                );
+                let full_scissor = [(None, 0, 0, draw_size.0, draw_size.1)];
+                glass.draw_glass_pass(
+                    &self.gpu,
+                    &mut encoder,
+                    GlassPassTargets {
+                        backdrop_view: &layers.backdrop_view,
+                        target_view: &layers.composed_view,
+                    },
+                    &self.overlay_glass_batches,
+                    &full_scissor,
+                );
+            }
         }
 
         // 5. Draw overlay UI text/controls and images on top of composed layer.
@@ -217,19 +240,21 @@ impl WgpuBackend {
             );
         }
         if !self.overlay_image_batches.is_empty() {
-            let draws = self.image_pipeline.upload_batches(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &self.overlay_image_batches,
-            );
-            if !draws.is_empty() {
-                if let Some(layers) = self.layers.as_ref() {
-                    self.record_overlay_images(
-                        &mut encoder,
-                        &layers.composed_view,
-                        draw_size,
-                        draws,
-                    );
+            if let Some(pipe) = self.image_pipeline.as_mut() {
+                let draws = pipe.upload_batches(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &self.overlay_image_batches,
+                );
+                if !draws.is_empty() {
+                    if let Some(layers) = self.layers.as_ref() {
+                        self.record_overlay_images(
+                            &mut encoder,
+                            &layers.composed_view,
+                            draw_size,
+                            draws,
+                        );
+                    }
                 }
             }
         }
@@ -329,28 +354,30 @@ impl WgpuBackend {
 
         // 2b. Draw frosted / Liquid Glass overlay quads (0 blur passes when backdrop cache is valid).
         if !self.overlay_glass_batches.is_empty() {
-            self.glass.rebuild_blur_if_needed(
-                &self.gpu.device,
-                &self.gpu.queue,
-                &mut encoder,
-                &layers.backdrop_view,
-                layer_size.0,
-                layer_size.1,
-            );
-            let glass_scissors: Vec<(Option<Rect>, u32, u32, u32, u32)> = physical_rects
-                .iter()
-                .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
-                .collect();
-            self.glass.draw_glass_pass(
-                &self.gpu,
-                &mut encoder,
-                GlassPassTargets {
-                    backdrop_view: &layers.backdrop_view,
-                    target_view: &layers.composed_view,
-                },
-                &self.overlay_glass_batches,
-                &glass_scissors,
-            );
+            if let Some(glass) = self.glass.as_mut() {
+                glass.rebuild_blur_if_needed(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    &mut encoder,
+                    &layers.backdrop_view,
+                    layer_size.0,
+                    layer_size.1,
+                );
+                let glass_scissors: Vec<(Option<Rect>, u32, u32, u32, u32)> = physical_rects
+                    .iter()
+                    .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
+                    .collect();
+                glass.draw_glass_pass(
+                    &self.gpu,
+                    &mut encoder,
+                    GlassPassTargets {
+                        backdrop_view: &layers.backdrop_view,
+                        target_view: &layers.composed_view,
+                    },
+                    &self.overlay_glass_batches,
+                    &glass_scissors,
+                );
+            }
         }
 
         // 3. Redraw only overlay vertices, scissored strictly to (damage_rect ∩ batch_clip).
@@ -401,6 +428,9 @@ impl WgpuBackend {
         target_size: (u32, u32),
         draws: Vec<(usize, u64, u64, u32)>,
     ) {
+        let Some(image_pipeline) = self.image_pipeline.as_ref() else {
+            return;
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("astra-overlay-image-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -425,8 +455,7 @@ impl WgpuBackend {
             } else {
                 pass.set_scissor_rect(0, 0, target_size.0, target_size.1);
             }
-            self.image_pipeline
-                .draw_uploaded_batch(&mut pass, tex_id, byte_offset, vert_count);
+            image_pipeline.draw_uploaded_batch(&mut pass, tex_id, byte_offset, vert_count);
         }
     }
 
@@ -436,7 +465,9 @@ impl WgpuBackend {
         swap_view: &wgpu::TextureView,
         swap_size: (u32, u32),
     ) {
-        let Some(layers) = self.layers.as_ref() else {
+        let (Some(layers), Some(blit_pipeline)) =
+            (self.layers.as_ref(), self.blit_pipeline.as_ref())
+        else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -453,7 +484,7 @@ impl WgpuBackend {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&self.blit_pipeline);
+        pass.set_pipeline(blit_pipeline);
         pass.set_bind_group(0, &layers.composed_bind_group, &[]);
         pass.set_scissor_rect(
             0,

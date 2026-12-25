@@ -208,6 +208,18 @@ impl TextEngine {
         self.register_font_data(style, FontBytes::Slice(bytes), weight)
     }
 
+    /// Like [`Self::register_font_shared`], accepting any caller-owned `Send + Sync` byte
+    /// backing (such as a read-only `mmap` of an immutable OS system font file) so font bytes
+    /// remain clean file-backed pages instead of dirty private heap memory.
+    pub fn register_font_backing(
+        &mut self,
+        style: FontStyle,
+        bytes: Arc<dyn AsRef<[u8]> + Send + Sync>,
+        weight: Option<f32>,
+    ) -> bool {
+        self.register_font_data(style, FontBytes::Mapped(bytes), weight)
+    }
+
     fn register_font_data(
         &mut self,
         style: FontStyle,
