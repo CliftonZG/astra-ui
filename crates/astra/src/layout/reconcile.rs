@@ -9,17 +9,8 @@ use astra_platform::SemanticsRole;
 use astra_style_layout::{
     AlignItems, Edges, FlexDirection, FlexWrap, JustifyContent, LayoutNode, Length, Style,
 };
-use astra_widgets::{CrossAlign, FlowDirection, MainJustify, SemanticsRoleTag, View, ViewNode};
+use astra_widgets::{CrossAlign, FlowDirection, MainJustify, SemanticsRoleTag, ViewNode};
 use std::collections::BTreeMap;
-
-/// Thin adapter allowing an already-lowered [`ViewNode`] to be mounted into [`astra_widgets::WidgetTree`].
-pub(crate) struct PrebuiltView(pub(crate) ViewNode);
-
-impl View for PrebuiltView {
-    fn into_node(self, _next_id: &mut u64) -> ViewNode {
-        self.0
-    }
-}
 
 pub(crate) fn build_style(node: &ViewNode) -> Style {
     let mut style = Style::new();

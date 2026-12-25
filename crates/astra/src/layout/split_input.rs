@@ -89,7 +89,7 @@ impl AstraApp {
             return;
         };
         if let Some(root) = self.rebuild_node_tree(root_id) {
-            self.widgets.mount(crate::reconcile::PrebuiltView(root));
+            self.widgets.mount_validated(root);
         }
     }
 

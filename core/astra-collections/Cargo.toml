@@ -1,0 +1,12 @@
+[package]
+name = "astra-collections"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency, 100%-safe collection primitives shared across Astra core crates."
+license = "MIT OR Apache-2.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"

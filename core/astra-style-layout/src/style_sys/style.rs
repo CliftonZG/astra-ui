@@ -326,7 +326,7 @@ struct StyleEntry {
 /// Retained style tree that recalculates only nodes marked dirty.
 #[derive(Debug, Clone, Default)]
 pub struct StyleTree {
-    entries: crate::layout_sys::dense_map::DenseIdMap<StyleEntry>,
+    entries: astra_collections::DenseIdMap<StyleEntry>,
     dirty_ids: Vec<u64>,
 }
 

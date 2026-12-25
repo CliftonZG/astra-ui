@@ -26,11 +26,11 @@ jobs:
           cargo check --workspace --examples
       - name: Test all core crates (not in root workspace.members)
         run: |
-          cargo test -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded
+          cargo test -p astra-collections -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded
       - name: Clippy (-D warnings)
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded --all-targets -- -D warnings
+          cargo clippy -p astra-collections -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded --all-targets -- -D warnings
       - name: Docs (Linux only)
         if: runner.os == 'Linux'
         run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace

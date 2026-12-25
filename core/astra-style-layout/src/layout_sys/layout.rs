@@ -4,7 +4,7 @@ pub use crate::layout_node::{
     AlignItems, Constraints, DisplayMode, FlexDirection, FlexWrap, JustifyContent, LayoutNode,
     LayoutRect, LayoutStats,
 };
-use super::dense_map::DenseIdMap;
+use astra_collections::DenseIdMap;
 use crate::tokens::{Edges, Length};
 use std::collections::BTreeSet;
 
