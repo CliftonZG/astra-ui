@@ -1,136 +1,15 @@
-//! Dedicated GPU raster/present thread wrapping [`WgpuBackend`] with a single-slot coalesced
-//! frame mailbox so the UI/AppKit/input thread never blocks on `get_current_texture()` or vsync.
+//! Dedicated GPU raster/present thread wrapping [`WgpuBackend`] with an atomic single-slot
+//! coalescing mailbox so the UI/AppKit/input thread never blocks on `get_current_texture()`
+//! or vsync, and the worker never observes a half-resized frame.
 
+use super::mailbox::{Mailbox, NodeUpdate, OverlayFrame, PresentKind, StagedFrame, WorkBatch};
 use super::WgpuBackend;
 use crate::gpu_cache::GpuFrameStats;
 use astra_render::{DisplayList, EffectQuality, Rect, RenderBackend};
 use astra_text::FontStyle;
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-
-#[derive(Clone)]
-struct NodeUpdate {
-    list: DisplayList,
-    width: f32,
-    height: f32,
-    style: FontStyle,
-}
-
-#[derive(Clone)]
-struct OverlayFrame {
-    list: DisplayList,
-    width: f32,
-    height: f32,
-    style: FontStyle,
-}
-
-#[derive(Clone)]
-enum PresentKind {
-    FullBackdrop,
-    OverlayPartial(Vec<Rect>),
-}
-
-#[derive(Clone)]
-struct PendingFrame {
-    overlay: Option<OverlayFrame>,
-    present: PresentKind,
-}
-
-#[derive(Default)]
-struct Mailbox {
-    clear_color: Option<[f64; 4]>,
-    effect_quality: Option<EffectQuality>,
-    scale_factor: Option<f64>,
-    resize: Option<(u32, u32)>,
-    removed_backdrop_nodes: Vec<u64>,
-    updated_backdrop_nodes: BTreeMap<u64, NodeUpdate>,
-    pending_frame: Option<PendingFrame>,
-    paused: bool,
-    shutdown: bool,
-}
-
-impl Mailbox {
-    fn has_work(&self) -> bool {
-        self.shutdown
-            || (!self.paused
-                && (self.clear_color.is_some()
-                    || self.effect_quality.is_some()
-                    || self.scale_factor.is_some()
-                    || self.resize.is_some()
-                    || !self.removed_backdrop_nodes.is_empty()
-                    || !self.updated_backdrop_nodes.is_empty()
-                    || self.pending_frame.is_some()))
-    }
-
-    /// Merges a new present request into the single-slot mailbox without ever downgrading
-    /// an unpresented `FullBackdrop` into `OverlayPartial` or dropping damage rects.
-    fn merge_present(&mut self, overlay: Option<OverlayFrame>, present: PresentKind) {
-        let next_present = match (self.pending_frame.take().map(|p| p.present), present) {
-            (Some(PresentKind::FullBackdrop), _) | (_, PresentKind::FullBackdrop) => {
-                PresentKind::FullBackdrop
-            }
-            (Some(PresentKind::OverlayPartial(mut prev)), PresentKind::OverlayPartial(next)) => {
-                for r in next {
-                    merge_damage_rect(&mut prev, r);
-                }
-                PresentKind::OverlayPartial(prev)
-            }
-            (None, PresentKind::OverlayPartial(next)) => {
-                let mut merged = Vec::with_capacity(next.len());
-                for r in next {
-                    merge_damage_rect(&mut merged, r);
-                }
-                PresentKind::OverlayPartial(merged)
-            }
-        };
-        self.pending_frame = Some(PendingFrame {
-            overlay,
-            present: next_present,
-        });
-    }
-
-    fn take_batch(&mut self) -> WorkBatch {
-        WorkBatch {
-            clear_color: self.clear_color.take(),
-            effect_quality: self.effect_quality.take(),
-            scale_factor: self.scale_factor.take(),
-            resize: self.resize.take(),
-            removed_backdrop_nodes: std::mem::take(&mut self.removed_backdrop_nodes),
-            updated_backdrop_nodes: std::mem::take(&mut self.updated_backdrop_nodes),
-            pending_frame: self.pending_frame.take(),
-        }
-    }
-}
-
-fn merge_damage_rect(rects: &mut Vec<Rect>, mut incoming: Rect) {
-    if incoming.width <= 0.0 || incoming.height <= 0.0 {
-        return;
-    }
-    // Collapse any overlapping rects into their union so `draw_damaged_ranges` never
-    // double-blends semi-transparent overlays (pipeline glow, ripples, shadows) on coalesce.
-    let mut i = 0;
-    while i < rects.len() {
-        if rects[i].intersect(incoming).is_some() {
-            incoming = rects[i].union(incoming);
-            rects.swap_remove(i);
-        } else {
-            i += 1;
-        }
-    }
-    rects.push(incoming);
-}
-
-struct WorkBatch {
-    clear_color: Option<[f64; 4]>,
-    effect_quality: Option<EffectQuality>,
-    scale_factor: Option<f64>,
-    resize: Option<(u32, u32)>,
-    removed_backdrop_nodes: Vec<u64>,
-    updated_backdrop_nodes: BTreeMap<u64, NodeUpdate>,
-    pending_frame: Option<PendingFrame>,
-}
 
 struct SharedTelemetry {
     atlas_glyphs: AtomicUsize,
@@ -140,14 +19,10 @@ struct SharedTelemetry {
 
 /// Non-blocking wrapper around [`WgpuBackend`] that executes GPU tessellation, surface
 /// reconfiguration, and swapchain presentation on a dedicated background thread.
-///
-/// The UI/event thread submits retained node updates and frames into a coalesced single-slot
-/// mailbox (holding the lock only for microseconds and never across GPU calls), keeping
-/// input, window resize, and macOS Fullscreen Space animations completely unblocked.
 pub struct ThreadedWgpuRenderer {
     mailbox: Arc<(Mutex<Mailbox>, Condvar)>,
     telemetry: Arc<SharedTelemetry>,
-    staging_overlay: Option<OverlayFrame>,
+    staging: StagedFrame,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -178,34 +53,27 @@ impl ThreadedWgpuRenderer {
         Self {
             mailbox,
             telemetry,
-            staging_overlay: None,
+            staging: StagedFrame::default(),
             worker: Some(worker),
         }
     }
 
     pub fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.clear_color = Some([r, g, b, a]);
-        }
+        self.staging.clear_color = Some([r, g, b, a]);
     }
 
     pub fn set_effect_quality(&mut self, quality: EffectQuality) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.effect_quality = Some(quality);
-        }
+        self.staging.effect_quality = Some(quality);
     }
 
     pub fn set_scale_factor(&mut self, factor: f64) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.scale_factor = Some(factor);
-        }
+        self.staging.scale_factor = Some(factor);
     }
 
     pub fn on_resize(&mut self, width: u32, height: u32) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.resize = Some((width, height));
-            self.mailbox.1.notify_one();
-        }
+        // Stage resize locally so it is committed atomically alongside the matching
+        // resized backdrop nodes in `present_full_backdrop()` (zero torn resize frames).
+        self.staging.resize = Some((width, height));
     }
 
     /// Pauses or resumes GPU presentation (e.g. mobile `Suspended`/`Resumed` lifecycle).
@@ -238,7 +106,7 @@ impl ThreadedWgpuRenderer {
     }
 
     pub fn begin_overlay(&mut self) {
-        self.staging_overlay = None;
+        self.staging.overlay = None;
     }
 
     pub fn submit_overlay_styled(
@@ -248,7 +116,7 @@ impl ThreadedWgpuRenderer {
         height: f32,
         default_style: FontStyle,
     ) {
-        self.staging_overlay = Some(OverlayFrame {
+        self.staging.overlay = Some(OverlayFrame {
             list: list.clone(),
             width,
             height,
@@ -264,44 +132,40 @@ impl ThreadedWgpuRenderer {
         height: f32,
         default_style: FontStyle,
     ) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.updated_backdrop_nodes.insert(
-                node_id,
-                NodeUpdate {
-                    list: list.clone(),
-                    width,
-                    height,
-                    style: default_style,
-                },
-            );
-        }
+        self.staging.updated_backdrop_nodes.insert(
+            node_id,
+            NodeUpdate {
+                list: list.clone(),
+                width,
+                height,
+                style: default_style,
+            },
+        );
     }
 
     pub fn remove_backdrop_node(&mut self, node_id: u64) {
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.updated_backdrop_nodes.remove(&node_id);
-            mb.removed_backdrop_nodes.push(node_id);
-        }
+        self.staging.updated_backdrop_nodes.remove(&node_id);
+        self.staging.removed_backdrop_nodes.push(node_id);
     }
 
     /// Coalesced no-op on the UI thread; the worker calls `submit_cached_backdrop()` right
     /// before `present_full_backdrop()`.
     pub fn submit_cached_backdrop(&mut self) {}
 
-    pub fn present_full_backdrop(&mut self) {
-        let overlay = self.staging_overlay.take();
+    fn commit_staged(&mut self, present: PresentKind) {
+        let staged = std::mem::take(&mut self.staging);
         if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.merge_present(overlay, PresentKind::FullBackdrop);
+            mb.apply_staged(staged, present);
             self.mailbox.1.notify_one();
         }
     }
 
+    pub fn present_full_backdrop(&mut self) {
+        self.commit_staged(PresentKind::FullBackdrop);
+    }
+
     pub fn present_overlay_partial(&mut self, damage_rects: &[Rect]) {
-        let overlay = self.staging_overlay.take();
-        if let Ok(mut mb) = self.mailbox.0.lock() {
-            mb.merge_present(overlay, PresentKind::OverlayPartial(damage_rects.to_vec()));
-            self.mailbox.1.notify_one();
-        }
+        self.commit_staged(PresentKind::OverlayPartial(damage_rects.to_vec()));
     }
 }
 
@@ -430,79 +294,5 @@ fn apply_work_batch(backend: &mut WgpuBackend, batch: WorkBatch) {
                 backend.present_overlay_partial(&damage);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mailbox_never_downgrades_full_backdrop_to_overlay_partial() {
-        let mut mb = Mailbox::default();
-        mb.merge_present(None, PresentKind::FullBackdrop);
-        mb.merge_present(
-            None,
-            PresentKind::OverlayPartial(vec![Rect::new(0.0, 0.0, 100.0, 4.0)]),
-        );
-        let batch = mb.take_batch();
-        assert!(matches!(
-            batch.pending_frame.map(|f| f.present),
-            Some(PresentKind::FullBackdrop)
-        ));
-    }
-
-    #[test]
-    fn mailbox_unions_consecutive_overlay_partial_damage_rects() {
-        let mut mb = Mailbox::default();
-        let r1 = Rect::new(0.0, 0.0, 100.0, 4.0);
-        let r2 = Rect::new(20.0, 50.0, 80.0, 12.0);
-        mb.merge_present(None, PresentKind::OverlayPartial(vec![r1]));
-        mb.merge_present(None, PresentKind::OverlayPartial(vec![r1, r2]));
-        let batch = mb.take_batch();
-        match batch.pending_frame.map(|f| f.present) {
-            Some(PresentKind::OverlayPartial(rects)) => assert_eq!(rects, vec![r1, r2]),
-            _ => panic!("expected merged OverlayPartial"),
-        }
-    }
-
-    #[test]
-    fn mailbox_collapses_overlapping_overlay_damage_to_prevent_double_blend() {
-        let mut mb = Mailbox::default();
-        let r1 = Rect::new(0.0, 40.0, 1440.0, 2.0);
-        let r2 = Rect::new(100.0, 40.0, 400.0, 2.0);
-        mb.merge_present(None, PresentKind::OverlayPartial(vec![r1]));
-        mb.merge_present(None, PresentKind::OverlayPartial(vec![r2]));
-        let batch = mb.take_batch();
-        match batch.pending_frame.map(|f| f.present) {
-            Some(PresentKind::OverlayPartial(rects)) => assert_eq!(rects, vec![r1]),
-            _ => panic!("expected single collapsed OverlayPartial rect"),
-        }
-    }
-
-    #[test]
-    fn mailbox_coalesces_repeated_node_updates_to_latest() {
-        let mut mb = Mailbox::default();
-        mb.updated_backdrop_nodes.insert(
-            4,
-            NodeUpdate {
-                list: DisplayList::new(),
-                width: 800.0,
-                height: 600.0,
-                style: FontStyle::Sans,
-            },
-        );
-        mb.updated_backdrop_nodes.insert(
-            4,
-            NodeUpdate {
-                list: DisplayList::new(),
-                width: 1440.0,
-                height: 900.0,
-                style: FontStyle::Sans,
-            },
-        );
-        let batch = mb.take_batch();
-        assert_eq!(batch.updated_backdrop_nodes.len(), 1);
-        assert_eq!(batch.updated_backdrop_nodes[&4].width, 1440.0);
     }
 }

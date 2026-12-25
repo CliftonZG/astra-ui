@@ -78,8 +78,9 @@ impl WgpuBackend {
             self.surface.configure(&self.gpu.device, &self.config);
         }
         // Grow-only during active resizing (512px steps halve realloc churn during drag-resize);
-        // shrink after 60s settled below 75% of backing area. Explicitly destroy old textures first
-        // so Metal/Vulkan release GPU pages immediately instead of spiking peak footprint.
+        // shrink after 60s settled below 75% of backing area. Dropping the old `LayerSurfaceCache`
+        // lets `wgpu` release Metal/Vulkan textures safely once in-flight command buffers retire
+        // (calling `.destroy()` early while a prior frame is still in flight corrupts frames).
         let need_grow = width > self.layers.width || height > self.layers.height;
         if need_grow || should_shrink {
             let (next_w, next_h) = if need_grow {
@@ -90,8 +91,6 @@ impl WgpuBackend {
             } else {
                 (target_w, target_h)
             };
-            self.layers.backdrop_tex.destroy();
-            self.layers.composed_tex.destroy();
             self.layers = LayerSurfaceCache::new(
                 &self.gpu.device,
                 &self.layer_bgl,
@@ -282,7 +281,8 @@ impl WgpuBackend {
         }
 
         // 6. Present composed texture to swapchain.
-        self.blit_composed_to_swapchain(&mut encoder, &swap_view);
+        let swap_size = (frame.texture.width(), frame.texture.height());
+        self.blit_composed_to_swapchain(&mut encoder, &swap_view, swap_size);
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
         // Non-blocking reclaim of completed Metal staging buffers / command pools.
@@ -438,7 +438,8 @@ impl WgpuBackend {
         }
 
         // 4. Present cached composed texture to swapchain (single 6-vertex blit).
-        self.blit_composed_to_swapchain(&mut encoder, &swap_view);
+        let swap_size = (frame.texture.width(), frame.texture.height());
+        self.blit_composed_to_swapchain(&mut encoder, &swap_view, swap_size);
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
         // Non-blocking reclaim of completed Metal staging buffers / command pools.
@@ -531,6 +532,7 @@ impl WgpuBackend {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         swap_view: &wgpu::TextureView,
+        swap_size: (u32, u32),
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("astra-swapchain-blit"),
@@ -548,7 +550,12 @@ impl WgpuBackend {
         });
         pass.set_pipeline(&self.blit_pipeline);
         pass.set_bind_group(0, &self.layers.composed_bind_group, &[]);
-        pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+        pass.set_scissor_rect(
+            0,
+            0,
+            self.config.width.min(swap_size.0),
+            self.config.height.min(swap_size.1),
+        );
         pass.set_vertex_buffer(0, self.blit_vbuf.slice(..));
         pass.draw(0..6, 0..1);
     }

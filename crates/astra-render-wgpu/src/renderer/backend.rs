@@ -2,6 +2,7 @@
 //! scissor passes, grow-only GPU vertex buffers, Swash R8 glyph atlas, and SDF shapes.
 
 mod init;
+mod mailbox;
 mod present;
 pub mod threaded;
 
