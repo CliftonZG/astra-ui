@@ -64,9 +64,38 @@ const ANDROID_SYSTEM_FONTS: &[&str] = &[
     "/system/fonts/Roboto-Regular.ttf",
 ];
 
+/// Zero-copy shared font byte buffer avoiding `Arc::from(Vec<u8>)` double-allocation
+/// (which leaves freed 7+ MB regions inside macOS `Malloc Large (empty)`).
+#[derive(Clone)]
+pub(crate) enum FontBytes {
+    Vec(Arc<Vec<u8>>),
+    Slice(Arc<[u8]>),
+}
+
+impl FontBytes {
+    pub(crate) fn to_arc_slice(&self) -> Arc<[u8]> {
+        match self {
+            Self::Vec(v) => Arc::from(v.as_slice()),
+            Self::Slice(s) => Arc::clone(s),
+        }
+    }
+}
+
+impl std::ops::Deref for FontBytes {
+    type Target = [u8];
+
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Vec(v) => v.as_slice(),
+            Self::Slice(s) => s,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct LoadedFont {
-    pub(crate) data: Arc<[u8]>,
+    pub(crate) data: FontBytes,
     pub(crate) index: u32,
     /// The `wght` axis value to render a variable font at; `None` uses its default instance.
     pub(crate) weight: Option<f32>,
@@ -80,26 +109,26 @@ struct LazyFallbacks {
     loaded: Vec<(u8, LoadedFont)>,
 }
 
-fn shared_file_cache() -> &'static Mutex<HashMap<PathBuf, Weak<[u8]>>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Weak<[u8]>>>> = OnceLock::new();
+fn shared_file_cache() -> &'static Mutex<HashMap<PathBuf, Weak<Vec<u8>>>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Weak<Vec<u8>>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Loads a font file into a shared `Arc<[u8]>`, deduplicating across primary slots,
+/// Loads a font file into a zero-copy `Arc<Vec<u8>>`, deduplicating across primary slots,
 /// lazy fallbacks, and app-registered custom fonts while letting replaced fonts free.
-pub(crate) fn load_shared_font_file(path: &Path) -> Option<Arc<[u8]>> {
+pub(crate) fn load_shared_font_file(path: &Path) -> Option<FontBytes> {
     if let Ok(guard) = shared_file_cache().lock() {
         if let Some(existing) = guard.get(path).and_then(Weak::upgrade) {
-            return Some(existing);
+            return Some(FontBytes::Vec(existing));
         }
     }
     let bytes = std::fs::read(path).ok()?;
-    let shared: Arc<[u8]> = Arc::from(bytes);
+    let shared = Arc::new(bytes);
     if let Ok(mut guard) = shared_file_cache().lock() {
         guard.retain(|_, w| w.strong_count() > 0);
         guard.insert(path.to_path_buf(), Arc::downgrade(&shared));
     }
-    Some(shared)
+    Some(FontBytes::Vec(shared))
 }
 
 fn fallback_state() -> &'static Mutex<LazyFallbacks> {
@@ -363,8 +392,8 @@ fn apply_android_file_fallbacks(
     fallbacks: &mut Vec<(u8, LoadedFont)>,
 ) {
     let load_file = |path: &str| {
-        std::fs::read(path).ok().map(|bytes| LoadedFont {
-            data: Arc::from(bytes),
+        load_shared_font_file(Path::new(path)).map(|data| LoadedFont {
+            data,
             index: 0,
             weight: None,
         })
@@ -423,7 +452,7 @@ fn load_query(db: &Database, query: &Query<'_>) -> Option<(ID, LoadedFont)> {
     let face = db.face(id)?;
     let index = face.index;
     let data = match &face.source {
-        Source::Binary(bytes) => Some(Arc::from(bytes.as_ref().as_ref())),
+        Source::Binary(bytes) => Some(FontBytes::Slice(Arc::from(bytes.as_ref().as_ref()))),
         Source::File(path) | Source::SharedFile(path, _) => load_shared_font_file(path),
     }?;
     Some((

@@ -88,7 +88,7 @@ impl GpuContext {
             present_mode: wgpu::PresentMode::AutoVsync,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
-            desired_maximum_frame_latency: 3,
+            desired_maximum_frame_latency: 2,
         };
         surface.configure(&self.device, &config);
         config

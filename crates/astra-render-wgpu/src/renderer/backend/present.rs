@@ -77,18 +77,21 @@ impl WgpuBackend {
             self.surface_dirty = false;
             self.surface.configure(&self.gpu.device, &self.config);
         }
-        // Grow-only during active resizing (rounded to 256px steps); shrink only after 60s
-        // settled below 60% of backing area so RAM stays warm for fast re-maximize.
+        // Grow-only during active resizing (512px steps halve realloc churn during drag-resize);
+        // shrink after 60s settled below 75% of backing area. Explicitly destroy old textures first
+        // so Metal/Vulkan release GPU pages immediately instead of spiking peak footprint.
         let need_grow = width > self.layers.width || height > self.layers.height;
         if need_grow || should_shrink {
             let (next_w, next_h) = if need_grow {
                 (
-                    width.max(self.layers.width).div_ceil(256) * 256,
-                    height.max(self.layers.height).div_ceil(256) * 256,
+                    width.max(self.layers.width).div_ceil(512) * 512,
+                    height.max(self.layers.height).div_ceil(512) * 512,
                 )
             } else {
                 (target_w, target_h)
             };
+            self.layers.backdrop_tex.destroy();
+            self.layers.composed_tex.destroy();
             self.layers = LayerSurfaceCache::new(
                 &self.gpu.device,
                 &self.layer_bgl,

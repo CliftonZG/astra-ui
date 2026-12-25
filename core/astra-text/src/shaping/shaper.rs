@@ -2,7 +2,7 @@
 
 use crate::atlas::{AtlasRegion, GlyphAtlas, GlyphKey};
 use crate::cache::ShapeCache;
-use crate::font_loader::{self, LoadedFont, PRIMARY_FONT_COUNT};
+use crate::font_loader::{self, FontBytes, LoadedFont, PRIMARY_FONT_COUNT};
 use crate::metrics::{fallback_heuristic_line, push_cluster, ShapedCluster};
 use crate::shaping::mono_lut::{is_printable_ascii, AsciiMonoLut};
 use rustybuzz::{Face as HbFace, Feature, UnicodeBuffer, Variation};
@@ -181,7 +181,7 @@ impl TextEngine {
     pub fn primary_font_bytes(&self, style: FontStyle) -> Option<Arc<[u8]>> {
         self.fonts[style.slot() as usize]
             .as_ref()
-            .map(|f| Arc::clone(&f.data))
+            .map(|f| f.data.to_arc_slice())
     }
 
     /// Replaces the font bytes for `style` after validating with `rustybuzz` and `swash`.
@@ -194,7 +194,7 @@ impl TextEngine {
     /// (e.g. one variable file as Sans 500, SansMedium 600 and SansBold 700). `None`, or a font
     /// without that axis, uses the font's default instance.
     pub fn register_font(&mut self, style: FontStyle, bytes: Vec<u8>, weight: Option<f32>) -> bool {
-        self.register_font_shared(style, Arc::from(bytes), weight)
+        self.register_font_data(style, FontBytes::Vec(Arc::new(bytes)), weight)
     }
 
     /// Like [`Self::register_font`], sharing one `Arc<[u8]>` buffer across multiple weight slots
@@ -203,6 +203,15 @@ impl TextEngine {
         &mut self,
         style: FontStyle,
         bytes: Arc<[u8]>,
+        weight: Option<f32>,
+    ) -> bool {
+        self.register_font_data(style, FontBytes::Slice(bytes), weight)
+    }
+
+    fn register_font_data(
+        &mut self,
+        style: FontStyle,
+        bytes: FontBytes,
         weight: Option<f32>,
     ) -> bool {
         if HbFace::from_slice(&bytes, 0).is_none() || FontRef::from_index(&bytes, 0).is_none() {
@@ -227,7 +236,7 @@ impl TextEngine {
         let Some(bytes) = font_loader::load_shared_font_file(path.as_ref()) else {
             return false;
         };
-        self.register_font_shared(style, bytes, weight)
+        self.register_font_data(style, bytes, weight)
     }
 
     /// The `wght` a primary slot renders at; fallback slots use their default instance.
@@ -248,7 +257,7 @@ impl TextEngine {
         self.fallbacks.push((
             slot,
             LoadedFont {
-                data: Arc::from(bytes),
+                data: FontBytes::Vec(Arc::new(bytes)),
                 index: 0,
                 weight: None,
             },
@@ -493,17 +502,17 @@ impl TextEngine {
             .sum()
     }
 
-    pub(crate) fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
+    pub(crate) fn select_primary_font(&self, style: FontStyle) -> Option<(u8, FontBytes, u32)> {
         let preferred = style.slot() as usize;
         let fallback_order = [preferred, 0, 2, 1, 3, 4, 5, 6];
         for idx in fallback_order {
             if let Some(font) = &self.fonts[idx] {
-                return Some((idx as u8, Arc::clone(&font.data), font.index));
+                return Some((idx as u8, font.data.clone(), font.index));
             }
         }
         self.fallbacks
             .first()
-            .map(|(slot, font)| (*slot, Arc::clone(&font.data), font.index))
+            .map(|(slot, font)| (*slot, font.data.clone(), font.index))
     }
 
     fn shape_fallback_cluster(
@@ -527,17 +536,17 @@ impl TextEngine {
             return false;
         };
 
-        let mut candidates: Vec<(u8, Arc<[u8]>, u32)> = Vec::new();
+        let mut candidates: Vec<(u8, FontBytes, u32)> = Vec::new();
         for (slot, font) in &self.fallbacks {
             if *slot != skip_slot {
-                candidates.push((*slot, Arc::clone(&font.data), font.index));
+                candidates.push((*slot, font.data.clone(), font.index));
             }
         }
         for (idx, opt) in self.fonts.iter().enumerate() {
             let slot = idx as u8;
             if slot != skip_slot {
                 if let Some(font) = opt {
-                    candidates.push((slot, Arc::clone(&font.data), font.index));
+                    candidates.push((slot, font.data.clone(), font.index));
                 }
             }
         }
@@ -550,7 +559,7 @@ impl TextEngine {
                     return false;
                 };
                 if slot != skip_slot {
-                    candidates.push((slot, Arc::clone(&font.data), font.index));
+                    candidates.push((slot, font.data.clone(), font.index));
                 }
                 self.fallbacks.push((slot, font));
             }
