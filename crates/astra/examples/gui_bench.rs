@@ -307,6 +307,108 @@ fn bench_lazy_million() {
     );
 }
 
+fn build_dashboard(count: usize, desc: bool, compact: bool, pulse: f32) -> impl View {
+    let header = hstack(12.0)
+        .push(text_field("Search...").field_id("bench_search"))
+        .push(switch("Compact", compact))
+        .push(text("LIVE").opacity(pulse));
+    let mut list = vstack(if compact { 1.0 } else { 2.0 });
+    for k in 0..count {
+        let i = if desc { count - 1 - k } else { k };
+        list = list.push(
+            hstack(8.0)
+                .push(text(format!("Row {i:05} — alpha beta gamma")).ellipsis())
+                .push(spacer())
+                .push(button("Open").on_click_id(format!("open_{i}"))),
+        );
+    }
+    vstack(6.0)
+        .push(header.pad(8.0))
+        .push(
+            scroll_view(1280.0, 740.0, (count as f32) * 36.0)
+                .push(list.pad(8.0))
+                .scroll_id("dash_rows"),
+        )
+}
+
+fn bench_interactions(n: usize) {
+    use astra::text_input::TextInputEvent;
+    let bounds = Constraints {
+        max_width: 1280.0,
+        max_height: 800.0,
+    };
+    let mut scene = TestScene::new(bounds);
+    let initial = scene.render(build_dashboard(n, false, false, 1.0));
+
+    // Focus the header text_field once, then alternate Insert('z') / Backspace + redraw.
+    if let Some(tf) = initial
+        .hit_targets
+        .iter()
+        .find(|t| t.focusable && t.rect.y < 60.0)
+    {
+        let _ = scene.dispatch(UiEvent::PointerDown {
+            x: tf.rect.x + tf.rect.width * 0.5,
+            y: tf.rect.y + tf.rect.height * 0.5,
+        });
+        let _ = scene.dispatch(UiEvent::PointerUp);
+        let _ = scene.host.refresh(bounds);
+    }
+    let mut typing = Vec::with_capacity(30);
+    for step in 0..30 {
+        let ev = if step % 2 == 0 {
+            TextInputEvent::Insert("z".to_owned())
+        } else {
+            TextInputEvent::Backspace
+        };
+        let t = Instant::now();
+        let outcome = scene.dispatch(UiEvent::Text(ev));
+        if outcome.needs_redraw {
+            let _ = scene.host.refresh(bounds);
+        }
+        typing.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // Toggle header Switch (same topology, 1 property changed).
+    let mut toggle = Vec::with_capacity(20);
+    for step in 0..20 {
+        let t = Instant::now();
+        let _ = scene.render(build_dashboard(n, false, step % 2 == 0, 1.0));
+        toggle.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // Sort (reverse all row labels in place, same topology).
+    let mut sort = Vec::with_capacity(12);
+    for step in 0..12 {
+        let t = Instant::now();
+        let _ = scene.render(build_dashboard(n, step % 2 == 0, false, 1.0));
+        sort.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // Motion (single header indicator opacity tick per frame).
+    let mut motion = Vec::with_capacity(30);
+    for step in 0..30 {
+        let pulse = 0.25 + 0.75 * ((step as f32 * 0.2).sin() * 0.5 + 0.5);
+        let t = Instant::now();
+        let _ = scene.render(build_dashboard(n, false, false, pulse));
+        motion.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let motion_miss = miss_pct(&motion, BUDGET_144HZ_MS);
+
+    println!(
+        "| {n:>5} rows ({:>5} sem) | {:>5.3}/{:>5.3} | {:>5.2}/{:>5.2} | {:>5.2}/{:>5.2} | {:>5.2}/{:>5.2} ({:>4.0}%) |",
+        initial.semantics.len(),
+        percentile_ms(&mut typing, 0.50),
+        percentile_ms(&mut typing, 0.95),
+        percentile_ms(&mut toggle, 0.50),
+        percentile_ms(&mut toggle, 0.95),
+        percentile_ms(&mut sort, 0.50),
+        percentile_ms(&mut sort, 0.95),
+        percentile_ms(&mut motion, 0.50),
+        percentile_ms(&mut motion, 0.95),
+        motion_miss,
+    );
+}
+
 fn main() {
     let profile = if cfg!(debug_assertions) {
         "debug"
@@ -314,7 +416,7 @@ fn main() {
         "release"
     };
     println!("Astra UI headless gui-bench ({profile} build, CPU-side only — excludes GPU fence)");
-    println!("All timings in ms (p50/p95); scroll miss% = frames > 6.94ms (144 Hz budget):");
+    println!("All timings in ms (p50/p95); miss% = frames > 6.94ms (144 Hz budget):");
     println!(
         "| Scenario                         | Mount  | Idle        | Hover       | Glide (miss%)       | Fling (miss%)       | Filter      | Resize      |"
     );
@@ -325,4 +427,12 @@ fn main() {
         bench_scenario(n);
     }
     bench_lazy_million();
+
+    println!();
+    println!("Interactions with header search/switch/motion above N eager rows (p50/p95 ms):");
+    println!("| Scenario               | Type        | Toggle      | Sort        | Motion (miss%)      |");
+    println!("|------------------------|-------------|-------------|-------------|---------------------|");
+    for n in [250, 1_000, 2_500] {
+        bench_interactions(n);
+    }
 }
