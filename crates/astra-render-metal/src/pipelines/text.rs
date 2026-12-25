@@ -16,7 +16,7 @@ pub struct MetalTextVertex {
 pub mod native {
     use super::MetalTextVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
         MTLSamplerAddressMode, MTLSamplerMinMagFilter, MTLTextureUsage, MTLVertexFormat,
         RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerState, Texture,
         TextureDescriptor, VertexDescriptor,
@@ -31,12 +31,9 @@ pub mod native {
     }
 
     impl TextPipeline {
-        /// Compiles `shaders/text.metal` directly on `device`.
+        /// Loads `text` from the AOT `.metallib` (or compiles `shaders/text.metal` as fallback).
         pub fn new(device: &Device, pixel_format: MTLPixelFormat) -> Result<Self, String> {
-            let options = CompileOptions::new();
-            let library = device
-                .new_library_with_source(TEXT_MSL, &options)
-                .map_err(|e| format!("MSL text compile failed: {e}"))?;
+            let library = super::super::library::native::load_shader_library(device, TEXT_MSL, "text")?;
             let vs = library
                 .get_function("vs_text", None)
                 .map_err(|e| format!("missing vs_text: {e}"))?;

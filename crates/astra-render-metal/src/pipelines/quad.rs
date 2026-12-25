@@ -25,7 +25,7 @@ pub struct MetalQuadVertex {
 pub mod native {
     use super::MetalQuadVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
         RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
     };
 
@@ -37,12 +37,9 @@ pub mod native {
     }
 
     impl QuadPipeline {
-        /// Compiles `shaders/quad.metal` directly on `device` and builds an alpha-blended pipeline.
+        /// Loads `quad` from the AOT `.metallib` (or compiles `shaders/quad.metal` as fallback).
         pub fn new(device: &Device, pixel_format: MTLPixelFormat) -> Result<Self, String> {
-            let options = CompileOptions::new();
-            let library = device
-                .new_library_with_source(QUAD_MSL, &options)
-                .map_err(|e| format!("MSL compile failed: {e}"))?;
+            let library = super::super::library::native::load_shader_library(device, QUAD_MSL, "quad")?;
             let vs = library
                 .get_function("vs_quad", None)
                 .map_err(|e| format!("missing vs_quad: {e}"))?;

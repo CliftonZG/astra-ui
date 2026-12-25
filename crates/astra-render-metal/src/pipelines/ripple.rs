@@ -17,7 +17,7 @@ pub struct MetalRippleVertex {
 pub mod native {
     use super::MetalRippleVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
         MTLVertexFormat, RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
     };
 
@@ -29,12 +29,9 @@ pub mod native {
     }
 
     impl RipplePipeline {
-        /// Compiles `shaders/ripple.metal` directly on `device`.
+        /// Loads `ripple` from the AOT `.metallib` (or compiles `shaders/ripple.metal` as fallback).
         pub fn new(device: &Device, pixel_format: MTLPixelFormat) -> Result<Self, String> {
-            let options = CompileOptions::new();
-            let library = device
-                .new_library_with_source(RIPPLE_MSL, &options)
-                .map_err(|e| format!("MSL ripple compile failed: {e}"))?;
+            let library = super::super::library::native::load_shader_library(device, RIPPLE_MSL, "ripple")?;
             let vs = library
                 .get_function("vs_ripple", None)
                 .map_err(|e| format!("missing vs_ripple: {e}"))?;

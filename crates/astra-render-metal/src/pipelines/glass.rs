@@ -62,7 +62,7 @@ pub mod native {
     use super::MetalGlassVertex;
     use crate::encoders::draw::native::MetalBufferRing;
     use metal::{
-        CommandBufferRef, CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLLoadAction,
+        CommandBufferRef, Device, MTLBlendFactor, MTLBlendOperation, MTLLoadAction,
         MTLPixelFormat, MTLPrimitiveType, MTLSamplerAddressMode, MTLSamplerMinMagFilter,
         MTLStorageMode, MTLStoreAction, MTLTextureUsage, MTLVertexFormat, RenderCommandEncoderRef,
         RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor,
@@ -88,12 +88,9 @@ pub mod native {
     }
 
     impl GlassPipeline {
-        /// Compiles `kawase.metal` and `glass.metal` directly on `device`.
+        /// Loads `kawase` and `glass` from the AOT `.metallib` (or compiles MSL as fallback).
         pub fn new(device: &Device, format: MTLPixelFormat) -> Result<Self, String> {
-            let opts = CompileOptions::new();
-            let kawase_lib = device
-                .new_library_with_source(KAWASE_MSL, &opts)
-                .map_err(|e| format!("MSL kawase compile failed: {e}"))?;
+            let kawase_lib = super::super::library::native::load_shader_library(device, KAWASE_MSL, "kawase")?;
             let vs_k = kawase_lib
                 .get_function("vs_kawase", None)
                 .map_err(|e| format!("missing vs_kawase: {e}"))?;
@@ -123,9 +120,7 @@ pub mod native {
             let up_state = mk_fs("astra-metal-kawase-up", &fs_up)?;
             let blit_state = mk_fs("astra-metal-layer-blit", &fs_blit)?;
 
-            let glass_lib = device
-                .new_library_with_source(GLASS_MSL, &opts)
-                .map_err(|e| format!("MSL glass compile failed: {e}"))?;
+            let glass_lib = super::super::library::native::load_shader_library(device, GLASS_MSL, "glass")?;
             let vs_g = glass_lib
                 .get_function("vs_glass", None)
                 .map_err(|e| format!("missing vs_glass: {e}"))?;

@@ -16,7 +16,7 @@ pub struct MetalImageVertex {
 pub mod native {
     use super::MetalImageVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat,
         MTLSamplerAddressMode, MTLSamplerMinMagFilter, MTLVertexFormat, RenderPipelineDescriptor,
         RenderPipelineState, SamplerDescriptor, SamplerState, VertexDescriptor,
     };
@@ -30,12 +30,9 @@ pub mod native {
     }
 
     impl ImagePipeline {
-        /// Compiles `shaders/rounded_image.metal` directly on `device`.
+        /// Loads `rounded_image` from the AOT `.metallib` (or compiles MSL as fallback).
         pub fn new(device: &Device, pixel_format: MTLPixelFormat) -> Result<Self, String> {
-            let options = CompileOptions::new();
-            let library = device
-                .new_library_with_source(IMG_MSL, &options)
-                .map_err(|e| format!("MSL rounded_image compile failed: {e}"))?;
+            let library = super::super::library::native::load_shader_library(device, IMG_MSL, "rounded_image")?;
             let vs = library
                 .get_function("vs_image", None)
                 .map_err(|e| format!("missing vs_image: {e}"))?;

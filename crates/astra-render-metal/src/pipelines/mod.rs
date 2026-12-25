@@ -3,6 +3,7 @@
 pub mod glass;
 pub mod gradient;
 pub mod image;
+pub mod library;
 pub mod quad;
 pub mod ripple;
 pub mod text;

@@ -17,7 +17,7 @@ pub struct MetalGradientVertex {
 pub mod native {
     use super::MetalGradientVertex;
     use metal::{
-        CompileOptions, Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
+        Device, MTLBlendFactor, MTLBlendOperation, MTLPixelFormat, MTLVertexFormat,
         RenderPipelineDescriptor, RenderPipelineState, VertexDescriptor,
     };
 
@@ -29,12 +29,9 @@ pub mod native {
     }
 
     impl GradientPipeline {
-        /// Compiles `shaders/gradient.metal` directly on `device`.
+        /// Loads `gradient` from the AOT `.metallib` (or compiles `shaders/gradient.metal` as fallback).
         pub fn new(device: &Device, pixel_format: MTLPixelFormat) -> Result<Self, String> {
-            let options = CompileOptions::new();
-            let library = device
-                .new_library_with_source(GRAD_MSL, &options)
-                .map_err(|e| format!("MSL gradient compile failed: {e}"))?;
+            let library = super::super::library::native::load_shader_library(device, GRAD_MSL, "gradient")?;
             let vs = library
                 .get_function("vs_grad", None)
                 .map_err(|e| format!("missing vs_grad: {e}"))?;
