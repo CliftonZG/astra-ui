@@ -3,7 +3,7 @@
 use crate::damage::{DamageRegion, FramePlan, LayerId};
 use crate::display_list::{DisplayList, DrawCommand, PaintNode, Rect};
 use crate::transform::Transform2D;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Statistics emitted by [`RenderTree::rebuild_dirty_only`] and [`RenderTree::plan_and_rebuild`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -333,7 +333,7 @@ impl RenderTree {
     }
 
     fn compose_filtered(&self, layer_filter: Option<LayerId>, viewport: Rect) -> DisplayList {
-        let mut children_map: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        let mut children_map: HashMap<u64, Vec<u64>> = HashMap::new();
         let mut roots = Vec::new();
         for &id in &self.order {
             let Some(node) = self.nodes.get(&id) else {
@@ -352,7 +352,7 @@ impl RenderTree {
             viewport,
             layer_filter,
             children_map,
-            visited: BTreeSet::new(),
+            visited: HashSet::with_capacity(self.order.len()),
             frame: &mut frame,
         };
         let initial = SubtreeState {
@@ -389,19 +389,21 @@ impl RenderTree {
             append_node(ctx.frame, node, translated_clip, state);
         }
 
-        let Some(children) = ctx.children_map.get(&id).cloned() else {
+        let Some(children) = ctx.children_map.get(&id) else {
             return;
         };
         if children.is_empty() {
             return;
         }
+        let child_len = children.len();
 
         if node.clip_children {
             let clip_idx = ctx.frame.commands.len();
             ctx.frame.push(DrawCommand::PushClip {
                 rect: translated_bounds,
             });
-            for child_id in children {
+            for i in 0..child_len {
+                let child_id = ctx.children_map[&id][i];
                 self.compose_subtree(child_id, state, ctx);
             }
             if ctx.frame.commands.len() > clip_idx + 1 {
@@ -410,7 +412,8 @@ impl RenderTree {
                 ctx.frame.commands.pop();
             }
         } else {
-            for child_id in children {
+            for i in 0..child_len {
+                let child_id = ctx.children_map[&id][i];
                 self.compose_subtree(child_id, state, ctx);
             }
         }
@@ -427,8 +430,8 @@ struct SubtreeState {
 struct ComposeContext<'a> {
     viewport: Rect,
     layer_filter: Option<LayerId>,
-    children_map: BTreeMap<u64, Vec<u64>>,
-    visited: BTreeSet<u64>,
+    children_map: HashMap<u64, Vec<u64>>,
+    visited: HashSet<u64>,
     frame: &'a mut DisplayList,
 }
 

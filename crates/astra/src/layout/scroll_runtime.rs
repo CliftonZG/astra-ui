@@ -475,16 +475,26 @@ impl AstraApp {
             return;
         };
         let mut rects = BTreeMap::new();
-        let mut extents = self.extent_caches.clone();
+        let mut extents = if self.extent_caches.is_empty() {
+            BTreeMap::new()
+        } else {
+            self.extent_caches.clone()
+        };
         collect_rects(
             root,
             &self.layout,
             &self.scroll_states,
             (0., 0.),
             &mut rects,
-            Some(&mut extents),
+            if self.extent_caches.is_empty() {
+                None
+            } else {
+                Some(&mut extents)
+            },
         );
-        self.extent_caches = extents;
+        if !self.extent_caches.is_empty() {
+            self.extent_caches = extents;
+        }
         let mut changed = rects.len() != self.last_rects.len();
         for (&id, &rect) in &rects {
             if self.last_rects.get(&id) != Some(&rect) {
