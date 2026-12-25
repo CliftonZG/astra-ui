@@ -4,7 +4,7 @@ use super::dense_map::DenseIdMap;
 use crate::damage::{DamageRegion, FramePlan, LayerId};
 use crate::display_list::{DisplayList, DrawCommand, PaintNode, Rect};
 use crate::transform::Transform2D;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 /// Statistics emitted by [`RenderTree::rebuild_dirty_only`] and [`RenderTree::plan_and_rebuild`].
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -22,7 +22,7 @@ pub struct RenderTree {
     pub(super) order: Vec<u64>,
     culled_nodes: Vec<u64>,
     pub(super) removed: Vec<(u64, LayerId, Rect)>,
-    pub(super) dirty_paint_ids: BTreeSet<u64>,
+    pub(super) dirty_paint_ids: Vec<u64>,
 }
 
 impl RenderTree {
@@ -47,6 +47,7 @@ impl RenderTree {
         if !self.nodes.contains_key(&id) {
             self.order.push(id);
         }
+        let was_dirty = self.nodes.get(&id).is_some_and(|n| n.dirty_paint);
         let prev_bounds = self.nodes.get(&id).map_or(bounds, |n| n.bounds);
         self.nodes.insert(
             id,
@@ -67,7 +68,9 @@ impl RenderTree {
                 display_list: DisplayList::new(),
             },
         );
-        self.dirty_paint_ids.insert(id);
+        if !was_dirty {
+            self.dirty_paint_ids.push(id);
+        }
     }
 
     /// Declares the backdrop sampling halo radius (blur + refraction) for an overlay node.
@@ -117,9 +120,9 @@ impl RenderTree {
                     Some(c) => node.bounds.intersect(c).is_some(),
                     None => !node.bounds.is_empty(),
                 };
-                if node.prev_visible_bounds.is_some() || cur_in_clip {
+                if (node.prev_visible_bounds.is_some() || cur_in_clip) && !node.dirty_paint {
                     node.dirty_paint = true;
-                    self.dirty_paint_ids.insert(id);
+                    self.dirty_paint_ids.push(id);
                 }
             }
         }
@@ -148,9 +151,9 @@ impl RenderTree {
                 Some(c) => new_bounds.intersect(c).is_some(),
                 None => !new_bounds.is_empty(),
             };
-            if node.prev_visible_bounds.is_some() || cur_in_clip {
+            if (node.prev_visible_bounds.is_some() || cur_in_clip) && !node.dirty_paint {
                 node.dirty_paint = true;
-                self.dirty_paint_ids.insert(id);
+                self.dirty_paint_ids.push(id);
             }
         }
     }
@@ -158,8 +161,10 @@ impl RenderTree {
     /// Marks a single node's cached display list as dirty.
     pub fn mark_paint_dirty(&mut self, id: u64) {
         if let Some(node) = self.nodes.get_mut(&id) {
-            node.dirty_paint = true;
-            self.dirty_paint_ids.insert(id);
+            if !node.dirty_paint {
+                node.dirty_paint = true;
+                self.dirty_paint_ids.push(id);
+            }
         }
     }
 
@@ -176,8 +181,8 @@ impl RenderTree {
             stats.reused = self.nodes.len();
             return stats;
         }
-        let dirty = std::mem::take(&mut self.dirty_paint_ids);
-        for id in dirty {
+        let mut dirty = std::mem::take(&mut self.dirty_paint_ids);
+        for &id in &dirty {
             let Some(node) = self.nodes.get_mut(&id) else {
                 continue;
             };
@@ -192,6 +197,8 @@ impl RenderTree {
                 });
             }
         }
+        dirty.clear();
+        self.dirty_paint_ids = dirty;
         stats.reused = self.nodes.len().saturating_sub(stats.repainted);
         stats
     }

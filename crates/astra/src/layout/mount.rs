@@ -158,7 +158,7 @@ pub(crate) fn clone_for_map(node: &ViewNode) -> ViewNode {
             .iter()
             .map(|c| ViewNode {
                 id: c.id,
-                kind: c.kind.clone(),
+                kind: String::new(),
                 label: None,
                 spacing: 0.0,
                 modifiers: Default::default(),
