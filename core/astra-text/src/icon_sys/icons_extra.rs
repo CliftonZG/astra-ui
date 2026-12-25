@@ -216,6 +216,41 @@ pub(crate) fn icon_alpha_extra(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32
             sw,
             aa,
         ),
+        VectorIcon::Message => {
+            let bubble = sd_rbox(x, y, 0.50, 0.44, 0.34, 0.27, 0.08);
+            let tail = seg_union(x, y, &[(0.30, 0.71, 0.24, 0.86), (0.24, 0.86, 0.44, 0.71)]);
+            stroke_cov(bubble, sw, aa).max(stroke_cov(tail, sw, aa))
+        }
+        VectorIcon::Cpu => {
+            let body = stroke_cov(sd_rbox(x, y, 0.50, 0.50, 0.24, 0.24, 0.05), sw, aa);
+            let core = fill_cov(sd_rbox(x, y, 0.50, 0.50, 0.09, 0.09, 0.02), aa);
+            let pins = seg_union(
+                x,
+                y,
+                &[
+                    (0.40, 0.10, 0.40, 0.26), (0.60, 0.10, 0.60, 0.26),
+                    (0.40, 0.74, 0.40, 0.90), (0.60, 0.74, 0.60, 0.90),
+                    (0.10, 0.40, 0.26, 0.40), (0.10, 0.60, 0.26, 0.60),
+                    (0.74, 0.40, 0.90, 0.40), (0.74, 0.60, 0.90, 0.60),
+                ],
+            );
+            body.max(core).max(stroke_cov(pins, sw * 0.85, aa))
+        }
+        VectorIcon::User => {
+            let head = stroke_cov(sd_circle(x, y, 0.50, 0.34, 0.16), sw, aa);
+            let shoulders = sd_circle(x, y, 0.50, 0.98, 0.34).max(-(0.86 - y));
+            head.max(stroke_cov(shoulders, sw, aa))
+        }
+        VectorIcon::Globe => {
+            let ring = stroke_cov(sd_circle(x, y, 0.50, 0.50, 0.34), sw, aa);
+            let meridian = stroke_cov(
+                (((x - 0.50) / 0.15).powi(2) + ((y - 0.50) / 0.34).powi(2)).sqrt() - 1.0,
+                sw * 2.6,
+                aa * 2.6,
+            );
+            let lines = seg_union(x, y, &[(0.17, 0.50, 0.83, 0.50)]);
+            ring.max(meridian * 0.9).max(stroke_cov(lines, sw, aa))
+        }
         _ => 0.0,
     }
 }

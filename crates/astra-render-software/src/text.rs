@@ -2,7 +2,7 @@
 
 use crate::raster::RgbaCanvas;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
-use astra_text::{FontStyle, TextEngine};
+use astra_text::{FontStyle, TextEngine, VectorIcon};
 
 fn map_style(style: TextWeightStyle) -> FontStyle {
     match style {
@@ -75,6 +75,22 @@ impl RgbaCanvas {
             DrawCommand::AlignedTextRun { rect, text, font_size, style, align, color } => {
                 let run = Run { text, style: map_style(*style), size: *font_size, scale, color: *color };
                 draw_run(cv, engine, &run, &Placement::Aligned(*rect, *align));
+            }
+            DrawCommand::Icon { rect, name, color } => {
+                let Some(icon) = VectorIcon::from_name(name) else { return };
+                let size = rect.width.min(rect.height).max(4.0);
+                let r = engine.rasterize_icon(icon, size, scale);
+                if r.width == 0 || r.height == 0 {
+                    return;
+                }
+                let atlas = engine.atlas();
+                let (aw, ah) = (atlas.width() as f32, atlas.height() as f32);
+                let src = ((r.u0 * aw).round() as usize, (r.v0 * ah).round() as usize, r.width as usize, r.height as usize);
+                let dst = (
+                    ((rect.x + rect.width * 0.5) * scale - r.width as f32 * 0.5).round() as i32,
+                    ((rect.y + rect.height * 0.5) * scale - r.height as f32 * 0.5).round() as i32,
+                );
+                cv.blit_mask(atlas.pixels(), aw as usize, src, dst, *color);
             }
             _ => {}
         });

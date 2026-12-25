@@ -59,6 +59,10 @@ pub enum VectorIcon {
     Maximize = 46,
     Minimize = 47,
     Stop = 48,
+    Message = 49,
+    Cpu = 50,
+    User = 51,
+    Globe = 52,
 }
 
 impl VectorIcon {
@@ -112,6 +116,10 @@ impl VectorIcon {
             "eye-off" | "eye_off" | "eyeoff" => Some(Self::EyeOff),
             "pause" => Some(Self::Pause),
             "stop" => Some(Self::Stop),
+            "message" | "chat" | "message-square" => Some(Self::Message),
+            "cpu" | "chip" => Some(Self::Cpu),
+            "user" | "person" => Some(Self::User),
+            "globe" | "cloud" | "network" => Some(Self::Globe),
             "volume" | "speaker" => Some(Self::Volume),
             "maximize" | "expand" => Some(Self::Maximize),
             "minimize" | "shrink" => Some(Self::Minimize),
