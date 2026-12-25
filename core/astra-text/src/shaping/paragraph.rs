@@ -83,18 +83,28 @@ impl TextEngine {
 
         for raw in text.split('\n') {
             if raw.is_empty() {
-                lines.push(LayoutLine { text: String::new(), width: 0.0 });
+                lines.push(LayoutLine {
+                    text: String::new(),
+                    width: 0.0,
+                });
                 continue;
             }
             match opts.wrap {
                 TextWrap::None => {
                     let w = self.measure_width(raw, style, font_size_px);
                     if max_w.is_finite() && w > max_w && opts.overflow == TextOverflow::Ellipsis {
-                        let (clipped, cw) = self.truncate_with_ellipsis(raw, style, font_size_px, max_w);
-                        lines.push(LayoutLine { text: clipped, width: cw });
+                        let (clipped, cw) =
+                            self.truncate_with_ellipsis(raw, style, font_size_px, max_w);
+                        lines.push(LayoutLine {
+                            text: clipped,
+                            width: cw,
+                        });
                         truncated = true;
                     } else {
-                        lines.push(LayoutLine { text: raw.to_string(), width: w });
+                        lines.push(LayoutLine {
+                            text: raw.to_string(),
+                            width: w,
+                        });
                     }
                 }
                 TextWrap::Character => {
@@ -113,7 +123,8 @@ impl TextEngine {
                 truncated = true;
                 if opts.overflow == TextOverflow::Ellipsis {
                     if let Some(last) = lines.last_mut() {
-                        let (clipped, cw) = self.truncate_with_ellipsis(&last.text, style, font_size_px, max_w);
+                        let (clipped, cw) =
+                            self.truncate_with_ellipsis(&last.text, style, font_size_px, max_w);
                         last.text = clipped;
                         last.width = cw;
                     }
@@ -122,7 +133,10 @@ impl TextEngine {
         }
 
         if lines.is_empty() {
-            lines.push(LayoutLine { text: String::new(), width: 0.0 });
+            lines.push(LayoutLine {
+                text: String::new(),
+                width: 0.0,
+            });
         }
 
         let width = lines.iter().map(|l| l.width).fold(0.0_f32, f32::max);
@@ -146,7 +160,10 @@ impl TextEngine {
     ) {
         if !max_w.is_finite() {
             let w = self.measure_width(raw, style, font_size_px);
-            out.push(LayoutLine { text: raw.to_string(), width: w });
+            out.push(LayoutLine {
+                text: raw.to_string(),
+                width: w,
+            });
             return;
         }
         let mut current = String::new();
@@ -174,7 +191,10 @@ impl TextEngine {
                     current = candidate;
                     current_w = cand_w;
                 } else {
-                    out.push(LayoutLine { text: std::mem::take(&mut current), width: current_w });
+                    out.push(LayoutLine {
+                        text: std::mem::take(&mut current),
+                        width: current_w,
+                    });
                     current_w = 0.0;
                     if word_w <= max_w {
                         current.push_str(word);
@@ -192,7 +212,10 @@ impl TextEngine {
             }
         }
         if !current.is_empty() {
-            out.push(LayoutLine { text: current, width: current_w });
+            out.push(LayoutLine {
+                text: current,
+                width: current_w,
+            });
         }
     }
 
@@ -211,7 +234,10 @@ impl TextEngine {
             next.push(ch);
             let next_w = self.measure_width(&next, style, font_size_px);
             if !current.is_empty() && max_w.is_finite() && next_w > max_w {
-                out.push(LayoutLine { text: std::mem::take(&mut current), width: current_w });
+                out.push(LayoutLine {
+                    text: std::mem::take(&mut current),
+                    width: current_w,
+                });
                 current.push(ch);
                 current_w = self.measure_width(&current, style, font_size_px);
             } else {
@@ -220,7 +246,10 @@ impl TextEngine {
             }
         }
         if !current.is_empty() {
-            out.push(LayoutLine { text: current, width: current_w });
+            out.push(LayoutLine {
+                text: current,
+                width: current_w,
+            });
         }
     }
 

@@ -1,6 +1,6 @@
 //! System font discovery helpers backed by `fontdb`.
 
-use fontdb::{Database, Family, ID, Query, Source, Style, Weight};
+use fontdb::{Database, Family, Query, Source, Style, Weight, ID};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -36,15 +36,24 @@ const FALLBACK_FAMILIES: &[&str] = &[
 fn installed_meslo_resolves_powerline_and_private_use_symbols() {
     let mut db = Database::new();
     db.load_system_fonts();
-    if !db.faces().any(|face| face.families.iter().any(|(name, _)| name == "MesloLGS NF")) {
+    if !db
+        .faces()
+        .any(|face| face.families.iter().any(|(name, _)| name == "MesloLGS NF"))
+    {
         return;
     }
     let fallbacks = load_system_fallbacks_all();
-    for ch in ['\u{e0b0}', '\u{e0b2}', '\u{f017}', '\u{f07c}', '\u{f113}', '\u{f126}', '\u{f179}'] {
-        assert!(fallbacks.iter().any(|(_, font)| {
-            rustybuzz::Face::from_slice(&font.data, font.index)
-                .and_then(|face| face.glyph_index(ch)).is_some()
-        }), "missing fallback for {ch:?}");
+    for ch in [
+        '\u{e0b0}', '\u{e0b2}', '\u{f017}', '\u{f07c}', '\u{f113}', '\u{f126}', '\u{f179}',
+    ] {
+        assert!(
+            fallbacks.iter().any(|(_, font)| {
+                rustybuzz::Face::from_slice(&font.data, font.index)
+                    .and_then(|face| face.glyph_index(ch))
+                    .is_some()
+            }),
+            "missing fallback for {ch:?}"
+        );
     }
 }
 
@@ -133,7 +142,10 @@ fn load_system_fallbacks_all() -> Vec<(u8, LoadedFont)> {
 
 /// Discover primary system fonts once per process. Fallback CJK/symbol/emoji fonts
 /// are loaded lazily via [`load_next_fallback`] only when an unmapped glyph appears.
-pub(crate) fn load_system_fonts() -> ([Option<LoadedFont>; PRIMARY_FONT_COUNT], Vec<(u8, LoadedFont)>) {
+pub(crate) fn load_system_fonts() -> (
+    [Option<LoadedFont>; PRIMARY_FONT_COUNT],
+    Vec<(u8, LoadedFont)>,
+) {
     static CACHE: OnceLock<SystemFonts> = OnceLock::new();
     let cached = CACHE.get_or_init(load_system_fonts_uncached);
     (cached.primary.clone(), cached.fallbacks.clone())
@@ -149,50 +161,152 @@ fn load_system_fonts_uncached() -> SystemFonts {
     let sans = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Pro Text"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::Name("Noto Sans"), Family::SansSerif], Weight::NORMAL, Style::Normal),
-            (&[Family::Name("Arial"), Family::SansSerif], Weight::NORMAL, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Pro Text"),
+                    Family::Name("Helvetica Neue"),
+                    Family::Name("Roboto"),
+                    Family::Name("Noto Sans"),
+                    Family::SansSerif,
+                ],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
+            (
+                &[Family::Name("Arial"), Family::SansSerif],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
     let sans_bold = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Pro Display"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::Name("Noto Sans"), Family::SansSerif], Weight::BOLD, Style::Normal),
-            (&[Family::Name("Arial"), Family::SansSerif], Weight::BOLD, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Pro Display"),
+                    Family::Name("Helvetica Neue"),
+                    Family::Name("Roboto"),
+                    Family::Name("Noto Sans"),
+                    Family::SansSerif,
+                ],
+                Weight::BOLD,
+                Style::Normal,
+            ),
+            (
+                &[Family::Name("Arial"), Family::SansSerif],
+                Weight::BOLD,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
     let mono = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Name("Roboto Mono"), Family::Monospace], Weight::NORMAL, Style::Normal),
-            (&[Family::Name("Courier New"), Family::Monospace], Weight::NORMAL, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Mono"),
+                    Family::Name("Menlo"),
+                    Family::Name("Droid Sans Mono"),
+                    Family::Name("Roboto Mono"),
+                    Family::Monospace,
+                ],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
+            (
+                &[Family::Name("Courier New"), Family::Monospace],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
     let sans_medium = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Pro Text"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::Name("Noto Sans"), Family::SansSerif], Weight::MEDIUM, Style::Normal),
-            (&[Family::Name("SF Pro Display"), Family::Name("Helvetica Neue"), Family::Name("Roboto"), Family::SansSerif], Weight::SEMIBOLD, Style::Normal),
-            (&[Family::Name("Arial"), Family::SansSerif], Weight::NORMAL, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Pro Text"),
+                    Family::Name("Helvetica Neue"),
+                    Family::Name("Roboto"),
+                    Family::Name("Noto Sans"),
+                    Family::SansSerif,
+                ],
+                Weight::MEDIUM,
+                Style::Normal,
+            ),
+            (
+                &[
+                    Family::Name("SF Pro Display"),
+                    Family::Name("Helvetica Neue"),
+                    Family::Name("Roboto"),
+                    Family::SansSerif,
+                ],
+                Weight::SEMIBOLD,
+                Style::Normal,
+            ),
+            (
+                &[Family::Name("Arial"), Family::SansSerif],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
     let mono_bold = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Name("Roboto Mono"), Family::Monospace], Weight::BOLD, Style::Normal),
-            (&[Family::Name("Courier New"), Family::Monospace], Weight::BOLD, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Mono"),
+                    Family::Name("Menlo"),
+                    Family::Name("Droid Sans Mono"),
+                    Family::Name("Roboto Mono"),
+                    Family::Monospace,
+                ],
+                Weight::BOLD,
+                Style::Normal,
+            ),
+            (
+                &[Family::Name("Courier New"), Family::Monospace],
+                Weight::BOLD,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
     let mono_italic = load_first_matching(
         &db,
         &[
-            (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Name("Roboto Mono"), Family::Monospace], Weight::NORMAL, Style::Italic),
-            (&[Family::Name("Courier New"), Family::Monospace], Weight::NORMAL, Style::Italic),
-            (&[Family::Name("SF Mono"), Family::Name("Menlo"), Family::Name("Droid Sans Mono"), Family::Monospace], Weight::NORMAL, Style::Normal),
+            (
+                &[
+                    Family::Name("SF Mono"),
+                    Family::Name("Menlo"),
+                    Family::Name("Droid Sans Mono"),
+                    Family::Name("Roboto Mono"),
+                    Family::Monospace,
+                ],
+                Weight::NORMAL,
+                Style::Italic,
+            ),
+            (
+                &[Family::Name("Courier New"), Family::Monospace],
+                Weight::NORMAL,
+                Style::Italic,
+            ),
+            (
+                &[
+                    Family::Name("SF Mono"),
+                    Family::Name("Menlo"),
+                    Family::Name("Droid Sans Mono"),
+                    Family::Monospace,
+                ],
+                Weight::NORMAL,
+                Style::Normal,
+            ),
         ],
         &mut file_cache,
     );
@@ -215,7 +329,10 @@ fn load_system_fonts_uncached() -> SystemFonts {
     #[cfg(target_os = "android")]
     apply_android_file_fallbacks(&mut fonts, &mut fallbacks);
 
-    SystemFonts { primary: fonts, fallbacks }
+    SystemFonts {
+        primary: fonts,
+        fallbacks,
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -224,9 +341,11 @@ fn apply_android_file_fallbacks(
     fallbacks: &mut Vec<(u8, LoadedFont)>,
 ) {
     let load_file = |path: &str| {
-        std::fs::read(path)
-            .ok()
-            .map(|bytes| LoadedFont { data: Arc::from(bytes), index: 0, weight: None })
+        std::fs::read(path).ok().map(|bytes| LoadedFont {
+            data: Arc::from(bytes),
+            index: 0,
+            weight: None,
+        })
     };
     if fonts[0].is_none() {
         fonts[0] = load_file("/system/fonts/Roboto-Regular.ttf");
@@ -265,7 +384,12 @@ fn load_first_matching(
     file_cache: &mut HashMap<PathBuf, Arc<[u8]>>,
 ) -> Option<(ID, LoadedFont)> {
     for (families, weight, style) in candidates {
-        let query = Query { families, weight: *weight, style: *style, ..Query::default() };
+        let query = Query {
+            families,
+            weight: *weight,
+            style: *style,
+            ..Query::default()
+        };
         if let Some(found) = load_query(db, &query, file_cache) {
             return Some(found);
         }
@@ -293,5 +417,12 @@ fn load_query(
             }
         }
     }?;
-    Some((id, LoadedFont { data, index, weight: None }))
+    Some((
+        id,
+        LoadedFont {
+            data,
+            index,
+            weight: None,
+        },
+    ))
 }

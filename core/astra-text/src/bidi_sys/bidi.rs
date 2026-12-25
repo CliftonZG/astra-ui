@@ -93,7 +93,11 @@ pub fn split_bidi_runs(text: &str, base: TextDirection) -> Vec<BidiRun> {
         }
         let mut s = String::new();
         s.push(ch);
-        runs.push(BidiRun { text: s, direction: dir, level });
+        runs.push(BidiRun {
+            text: s,
+            direction: dir,
+            level,
+        });
     }
     runs
 }

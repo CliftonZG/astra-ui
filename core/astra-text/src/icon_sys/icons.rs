@@ -130,7 +130,12 @@ impl VectorIcon {
 
 impl TextEngine {
     /// Rasterizes `icon` at `size_px` logical pixels and `scale_factor` DPI, caching it in the atlas.
-    pub fn rasterize_icon(&mut self, icon: VectorIcon, size_px: f32, scale_factor: f32) -> AtlasRegion {
+    pub fn rasterize_icon(
+        &mut self,
+        icon: VectorIcon,
+        size_px: f32,
+        scale_factor: f32,
+    ) -> AtlasRegion {
         let dpi = crate::raster_scale(scale_factor);
         let px = (size_px * dpi).round().clamp(4.0, 256.0) as u32;
         let key = GlyphKey {
@@ -204,7 +209,11 @@ pub(crate) fn sd_poly(px: f32, py: f32, pts: &[(f32, f32)]) -> f32 {
             inside = !inside;
         }
     }
-    if inside { -min_d } else { min_d }
+    if inside {
+        -min_d
+    } else {
+        min_d
+    }
 }
 
 pub(crate) fn seg_union(px: f32, py: f32, segs: &[(f32, f32, f32, f32)]) -> f32 {
@@ -217,16 +226,53 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
     let sw = 0.085;
     match icon {
         VectorIcon::Folder => {
-            let d = sd_poly(x, y, &[(0.12, 0.24), (0.40, 0.24), (0.48, 0.34), (0.88, 0.34), (0.88, 0.80), (0.12, 0.80)]);
+            let d = sd_poly(
+                x,
+                y,
+                &[
+                    (0.12, 0.24),
+                    (0.40, 0.24),
+                    (0.48, 0.34),
+                    (0.88, 0.34),
+                    (0.88, 0.80),
+                    (0.12, 0.80),
+                ],
+            );
             stroke_cov(d, sw, aa)
         }
         VectorIcon::FolderOpen => {
-            let body = sd_poly(x, y, &[(0.10, 0.24), (0.38, 0.24), (0.46, 0.34), (0.82, 0.34), (0.82, 0.46), (0.22, 0.46), (0.10, 0.78)]);
-            let flap = sd_poly(x, y, &[(0.22, 0.46), (0.92, 0.46), (0.82, 0.80), (0.10, 0.80)]);
+            let body = sd_poly(
+                x,
+                y,
+                &[
+                    (0.10, 0.24),
+                    (0.38, 0.24),
+                    (0.46, 0.34),
+                    (0.82, 0.34),
+                    (0.82, 0.46),
+                    (0.22, 0.46),
+                    (0.10, 0.78),
+                ],
+            );
+            let flap = sd_poly(
+                x,
+                y,
+                &[(0.22, 0.46), (0.92, 0.46), (0.82, 0.80), (0.10, 0.80)],
+            );
             stroke_cov(body.min(flap), sw * 0.9, aa)
         }
         VectorIcon::File => {
-            let d = sd_poly(x, y, &[(0.22, 0.14), (0.60, 0.14), (0.78, 0.32), (0.78, 0.86), (0.22, 0.86)]);
+            let d = sd_poly(
+                x,
+                y,
+                &[
+                    (0.22, 0.14),
+                    (0.60, 0.14),
+                    (0.78, 0.32),
+                    (0.78, 0.86),
+                    (0.22, 0.86),
+                ],
+            );
             let fold = seg_union(x, y, &[(0.60, 0.14, 0.60, 0.32), (0.60, 0.32, 0.78, 0.32)]);
             stroke_cov(d, sw, aa).max(stroke_cov(fold, sw * 0.85, aa))
         }
@@ -239,7 +285,15 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             let n1 = stroke_cov(sd_circle(x, y, 0.30, 0.24, 0.09), sw, aa);
             let n2 = stroke_cov(sd_circle(x, y, 0.30, 0.76, 0.09), sw, aa);
             let n3 = stroke_cov(sd_circle(x, y, 0.72, 0.34, 0.09), sw, aa);
-            let lines = seg_union(x, y, &[(0.30, 0.33, 0.30, 0.67), (0.72, 0.43, 0.72, 0.56), (0.72, 0.56, 0.30, 0.56)]);
+            let lines = seg_union(
+                x,
+                y,
+                &[
+                    (0.30, 0.33, 0.30, 0.67),
+                    (0.72, 0.43, 0.72, 0.56),
+                    (0.72, 0.56, 0.30, 0.56),
+                ],
+            );
             n1.max(n2).max(n3).max(stroke_cov(lines, sw, aa))
         }
         VectorIcon::Play => {
@@ -249,15 +303,30 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
         VectorIcon::Bug => {
             let body = stroke_cov(sd_rbox(x, y, 0.50, 0.56, 0.19, 0.24, 0.19), sw, aa);
             let head = fill_cov(sd_circle(x, y, 0.50, 0.27, 0.09), aa);
-            let legs = seg_union(x, y, &[
-                (0.31, 0.46, 0.15, 0.38), (0.69, 0.46, 0.85, 0.38),
-                (0.30, 0.58, 0.14, 0.58), (0.70, 0.58, 0.86, 0.58),
-                (0.32, 0.71, 0.16, 0.79), (0.68, 0.71, 0.84, 0.79),
-            ]);
+            let legs = seg_union(
+                x,
+                y,
+                &[
+                    (0.31, 0.46, 0.15, 0.38),
+                    (0.69, 0.46, 0.85, 0.38),
+                    (0.30, 0.58, 0.14, 0.58),
+                    (0.70, 0.58, 0.86, 0.58),
+                    (0.32, 0.71, 0.16, 0.79),
+                    (0.68, 0.71, 0.84, 0.79),
+                ],
+            );
             body.max(head).max(stroke_cov(legs, sw * 0.8, aa))
         }
         VectorIcon::Terminal => {
-            let lines = seg_union(x, y, &[(0.18, 0.28, 0.42, 0.50), (0.42, 0.50, 0.18, 0.72), (0.48, 0.72, 0.82, 0.72)]);
+            let lines = seg_union(
+                x,
+                y,
+                &[
+                    (0.18, 0.28, 0.42, 0.50),
+                    (0.42, 0.50, 0.18, 0.72),
+                    (0.48, 0.72, 0.82, 0.72),
+                ],
+            );
             stroke_cov(lines, sw * 1.1, aa)
         }
         VectorIcon::Problems => {
@@ -267,11 +336,34 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             stroke_cov(tri, sw, aa).max(stem).max(dot)
         }
         VectorIcon::Sparkles => {
-            let main_star = sd_poly(x, y, &[
-                (0.46, 0.14), (0.54, 0.42), (0.82, 0.50), (0.54, 0.58),
-                (0.46, 0.86), (0.38, 0.58), (0.10, 0.50), (0.38, 0.42),
-            ]);
-            let mini = sd_poly(x, y, &[(0.78, 0.14), (0.82, 0.24), (0.92, 0.28), (0.82, 0.32), (0.78, 0.42), (0.74, 0.32), (0.64, 0.28), (0.74, 0.24)]);
+            let main_star = sd_poly(
+                x,
+                y,
+                &[
+                    (0.46, 0.14),
+                    (0.54, 0.42),
+                    (0.82, 0.50),
+                    (0.54, 0.58),
+                    (0.46, 0.86),
+                    (0.38, 0.58),
+                    (0.10, 0.50),
+                    (0.38, 0.42),
+                ],
+            );
+            let mini = sd_poly(
+                x,
+                y,
+                &[
+                    (0.78, 0.14),
+                    (0.82, 0.24),
+                    (0.92, 0.28),
+                    (0.82, 0.32),
+                    (0.78, 0.42),
+                    (0.74, 0.32),
+                    (0.64, 0.28),
+                    (0.74, 0.24),
+                ],
+            );
             fill_cov(main_star, aa).max(fill_cov(mini, aa))
         }
         VectorIcon::Bell => {
@@ -286,15 +378,54 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             for k in 0..8 {
                 let a = k as f32 * std::f32::consts::FRAC_PI_4;
                 let (s, c) = a.sin_cos();
-                teeth = teeth.max(stroke_cov(sd_seg(x, y, 0.50 + c * 0.26, 0.50 + s * 0.26, 0.50 + c * 0.38, 0.50 + s * 0.38), sw * 1.2, aa));
+                teeth = teeth.max(stroke_cov(
+                    sd_seg(
+                        x,
+                        y,
+                        0.50 + c * 0.26,
+                        0.50 + s * 0.26,
+                        0.50 + c * 0.38,
+                        0.50 + s * 0.38,
+                    ),
+                    sw * 1.2,
+                    aa,
+                ));
             }
             ring.max(teeth)
         }
-        VectorIcon::Menu => stroke_cov(seg_union(x, y, &[(0.18, 0.28, 0.82, 0.28), (0.18, 0.50, 0.82, 0.50), (0.18, 0.72, 0.82, 0.72)]), sw * 1.1, aa),
-        VectorIcon::Close => stroke_cov(seg_union(x, y, &[(0.24, 0.24, 0.76, 0.76), (0.76, 0.24, 0.24, 0.76)]), sw * 1.1, aa),
-        VectorIcon::Plus => stroke_cov(seg_union(x, y, &[(0.50, 0.20, 0.50, 0.80), (0.20, 0.50, 0.80, 0.50)]), sw * 1.1, aa),
-        VectorIcon::ChevronRight => stroke_cov(seg_union(x, y, &[(0.36, 0.22, 0.64, 0.50), (0.64, 0.50, 0.36, 0.78)]), sw * 1.15, aa),
-        VectorIcon::ChevronDown => stroke_cov(seg_union(x, y, &[(0.22, 0.36, 0.50, 0.64), (0.50, 0.64, 0.78, 0.36)]), sw * 1.15, aa),
+        VectorIcon::Menu => stroke_cov(
+            seg_union(
+                x,
+                y,
+                &[
+                    (0.18, 0.28, 0.82, 0.28),
+                    (0.18, 0.50, 0.82, 0.50),
+                    (0.18, 0.72, 0.82, 0.72),
+                ],
+            ),
+            sw * 1.1,
+            aa,
+        ),
+        VectorIcon::Close => stroke_cov(
+            seg_union(x, y, &[(0.24, 0.24, 0.76, 0.76), (0.76, 0.24, 0.24, 0.76)]),
+            sw * 1.1,
+            aa,
+        ),
+        VectorIcon::Plus => stroke_cov(
+            seg_union(x, y, &[(0.50, 0.20, 0.50, 0.80), (0.20, 0.50, 0.80, 0.50)]),
+            sw * 1.1,
+            aa,
+        ),
+        VectorIcon::ChevronRight => stroke_cov(
+            seg_union(x, y, &[(0.36, 0.22, 0.64, 0.50), (0.64, 0.50, 0.36, 0.78)]),
+            sw * 1.15,
+            aa,
+        ),
+        VectorIcon::ChevronDown => stroke_cov(
+            seg_union(x, y, &[(0.22, 0.36, 0.50, 0.64), (0.50, 0.64, 0.78, 0.36)]),
+            sw * 1.15,
+            aa,
+        ),
         VectorIcon::Grid => {
             let b1 = sd_rbox(x, y, 0.32, 0.32, 0.14, 0.14, 0.04);
             let b2 = sd_rbox(x, y, 0.68, 0.32, 0.14, 0.14, 0.04);
@@ -303,13 +434,25 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             stroke_cov(b1.min(b2).min(b3).min(b4), sw * 0.9, aa)
         }
         VectorIcon::Layers => {
-            let top = sd_poly(x, y, &[(0.50, 0.18), (0.86, 0.36), (0.50, 0.54), (0.14, 0.36)]);
+            let top = sd_poly(
+                x,
+                y,
+                &[(0.50, 0.18), (0.86, 0.36), (0.50, 0.54), (0.14, 0.36)],
+            );
             let mid = seg_union(x, y, &[(0.14, 0.52, 0.50, 0.70), (0.50, 0.70, 0.86, 0.52)]);
             let bot = seg_union(x, y, &[(0.14, 0.68, 0.50, 0.86), (0.50, 0.86, 0.86, 0.68)]);
             stroke_cov(top.min(mid).min(bot), sw * 0.9, aa)
         }
         VectorIcon::Sliders => {
-            let tracks = seg_union(x, y, &[(0.16, 0.30, 0.84, 0.30), (0.16, 0.50, 0.84, 0.50), (0.16, 0.70, 0.84, 0.70)]);
+            let tracks = seg_union(
+                x,
+                y,
+                &[
+                    (0.16, 0.30, 0.84, 0.30),
+                    (0.16, 0.50, 0.84, 0.50),
+                    (0.16, 0.70, 0.84, 0.70),
+                ],
+            );
             let k1 = fill_cov(sd_circle(x, y, 0.34, 0.30, 0.085), aa);
             let k2 = fill_cov(sd_circle(x, y, 0.68, 0.50, 0.085), aa);
             let k3 = fill_cov(sd_circle(x, y, 0.42, 0.70, 0.085), aa);
@@ -321,7 +464,18 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             for k in 0..8 {
                 let a = k as f32 * std::f32::consts::FRAC_PI_4;
                 let (s, c) = a.sin_cos();
-                rays = rays.max(stroke_cov(sd_seg(x, y, 0.50 + c * 0.27, 0.50 + s * 0.27, 0.50 + c * 0.40, 0.50 + s * 0.40), sw * 0.9, aa));
+                rays = rays.max(stroke_cov(
+                    sd_seg(
+                        x,
+                        y,
+                        0.50 + c * 0.27,
+                        0.50 + s * 0.27,
+                        0.50 + c * 0.40,
+                        0.50 + s * 0.40,
+                    ),
+                    sw * 0.9,
+                    aa,
+                ));
             }
             core.max(rays)
         }
@@ -336,7 +490,11 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             let clip_shackle = if y <= 0.46 { shackle } else { 0.0 };
             body.max(clip_shackle)
         }
-        VectorIcon::Check => stroke_cov(seg_union(x, y, &[(0.18, 0.52, 0.40, 0.74), (0.40, 0.74, 0.84, 0.26)]), sw * 1.25, aa),
+        VectorIcon::Check => stroke_cov(
+            seg_union(x, y, &[(0.18, 0.52, 0.40, 0.74), (0.40, 0.74, 0.84, 0.26)]),
+            sw * 1.25,
+            aa,
+        ),
         other => crate::icons_extra::icon_alpha_extra(other, x, y, aa),
     }
 }

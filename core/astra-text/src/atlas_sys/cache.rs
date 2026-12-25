@@ -43,18 +43,24 @@ impl ShapeCache {
         if self.lines.len() >= MAX_SHAPED_ENTRIES {
             self.lines.clear();
         }
-        self.lines.insert((style, size_tenths, dpi_thousandths, text.to_string()), line);
+        self.lines.insert(
+            (style, size_tenths, dpi_thousandths, text.to_string()),
+            line,
+        );
     }
 
     pub fn get_width(&self, style: FontStyle, size_tenths: u16, text: &str) -> Option<f32> {
-        self.widths.get(&(style, size_tenths, text.to_string())).copied()
+        self.widths
+            .get(&(style, size_tenths, text.to_string()))
+            .copied()
     }
 
     pub fn insert_width(&mut self, style: FontStyle, size_tenths: u16, text: &str, width: f32) {
         if self.widths.len() >= MAX_WIDTH_ENTRIES {
             self.widths.clear();
         }
-        self.widths.insert((style, size_tenths, text.to_string()), width);
+        self.widths
+            .insert((style, size_tenths, text.to_string()), width);
     }
 
     /// Clears all cached shaped lines while leaving width measurements and stats intact.

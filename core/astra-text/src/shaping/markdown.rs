@@ -8,10 +8,19 @@ use crate::styled_text::{SpanStyle, StyledText};
 /// Parsed Markdown block.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MdBlock {
-    Heading { level: u8, text: StyledText },
+    Heading {
+        level: u8,
+        text: StyledText,
+    },
     Paragraph(StyledText),
-    CodeBlock { lang: String, code: String },
-    ListItem { ordered: Option<u32>, text: StyledText },
+    CodeBlock {
+        lang: String,
+        code: String,
+    },
+    ListItem {
+        ordered: Option<u32>,
+        text: StyledText,
+    },
     Rule,
 }
 
@@ -40,7 +49,10 @@ pub fn parse_inline(s: &str) -> StyledText {
         }
         if let Some(r) = rest.strip_prefix('*') {
             if let Some(end) = r.find('*').filter(|&e| e > 0) {
-                let style = SpanStyle { italic: true, ..SpanStyle::default() };
+                let style = SpanStyle {
+                    italic: true,
+                    ..SpanStyle::default()
+                };
                 out = flush(out, &mut plain).push_styled(&r[..end], style);
                 rest = &r[end + 1..];
                 continue;
@@ -98,7 +110,10 @@ pub fn parse_markdown(src: &str) -> Vec<MdBlock> {
                 }
                 code.push_str(l);
             }
-            blocks.push(MdBlock::CodeBlock { lang: lang.trim().to_string(), code });
+            blocks.push(MdBlock::CodeBlock {
+                lang: lang.trim().to_string(),
+                code,
+            });
         } else if trimmed.is_empty() {
             end_para(&mut para, &mut blocks);
         } else if trimmed == "---" || trimmed == "***" {
@@ -115,12 +130,21 @@ pub fn parse_markdown(src: &str) -> Vec<MdBlock> {
             } else {
                 para.push(trimmed);
             }
-        } else if let Some(item) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        } else if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
             end_para(&mut para, &mut blocks);
-            blocks.push(MdBlock::ListItem { ordered: None, text: parse_inline(item) });
+            blocks.push(MdBlock::ListItem {
+                ordered: None,
+                text: parse_inline(item),
+            });
         } else if let Some((n, item)) = ordered_prefix(trimmed) {
             end_para(&mut para, &mut blocks);
-            blocks.push(MdBlock::ListItem { ordered: Some(n), text: parse_inline(item) });
+            blocks.push(MdBlock::ListItem {
+                ordered: Some(n),
+                text: parse_inline(item),
+            });
         } else {
             para.push(trimmed);
         }
@@ -139,14 +163,28 @@ mod tests {
         let b = parse_markdown(md);
         assert_eq!(b.len(), 6);
         assert!(matches!(&b[0], MdBlock::Heading { level: 1, text } if text.text() == "Title"));
-        let MdBlock::Paragraph(p) = &b[1] else { panic!("paragraph") };
+        let MdBlock::Paragraph(p) = &b[1] else {
+            panic!("paragraph")
+        };
         assert_eq!(p.text(), "Some bold and it docs continues");
         assert!(p.style_at(6).is_some_and(|s| s.bold));
         assert!(p.style_at(15).is_some_and(|s| s.italic));
         assert_eq!(p.link_at(18), Some("https://x.io"));
         assert!(matches!(&b[2], MdBlock::ListItem { ordered: None, .. }));
-        assert!(matches!(&b[3], MdBlock::ListItem { ordered: Some(2), .. }));
-        assert_eq!(b[4], MdBlock::CodeBlock { lang: "rust".into(), code: "let a = 1;".into() });
+        assert!(matches!(
+            &b[3],
+            MdBlock::ListItem {
+                ordered: Some(2),
+                ..
+            }
+        ));
+        assert_eq!(
+            b[4],
+            MdBlock::CodeBlock {
+                lang: "rust".into(),
+                code: "let a = 1;".into()
+            }
+        );
         assert_eq!(b[5], MdBlock::Rule);
     }
 }

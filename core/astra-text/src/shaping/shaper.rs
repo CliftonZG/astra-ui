@@ -36,6 +36,37 @@ impl FontStyle {
     }
 }
 
+/// A font's logical baseline (from the top of the line box) and line-box height at `font_size_px`.
+struct FontMetrics {
+    baseline_logical: f32,
+    line_height: f32,
+}
+
+/// Vertical metrics scaled to `font_size_px`, from the font's ascent/descent/line-gap. Falls back
+/// to the old ratios when a font reports no usable ascent (degenerate or bitmap-only face).
+fn font_metrics(face: &HbFace<'_>, font_size_px: f32) -> FontMetrics {
+    let upem = face.units_per_em().max(1) as f32;
+    let scale = font_size_px / upem;
+    let ascent = face.ascender() as f32 * scale;
+    let descent = face.descender() as f32 * scale; // negative in most fonts
+    let line_gap = face.line_gap() as f32 * scale;
+    if ascent <= 0.0 {
+        return FontMetrics {
+            baseline_logical: font_size_px * 0.88,
+            line_height: font_size_px * 1.32,
+        };
+    }
+    // Pad a short line box up to a comfortable minimum so single-line labels keep their rhythm,
+    // then center the ascent-to-descent band within it.
+    let content = ascent - descent;
+    let line_height = (content + line_gap).max(font_size_px * 1.2);
+    let baseline_logical = (line_height - content) * 0.5 + ascent;
+    FontMetrics {
+        baseline_logical,
+        line_height,
+    }
+}
+
 /// Sets the `wght` axis of a variable face (a no-op for static fonts).
 fn apply_weight(face: &mut HbFace<'_>, weight: Option<f32>) {
     if let Some(value) = weight {
@@ -223,7 +254,8 @@ impl TextEngine {
             }
         }
         let shaped = Arc::new(line);
-        self.cache.insert_line(style, size_key, dpi_key, text, Arc::clone(&shaped));
+        self.cache
+            .insert_line(style, size_key, dpi_key, text, Arc::clone(&shaped));
         shaped
     }
 
@@ -245,12 +277,18 @@ impl TextEngine {
         font_size_px: f32,
         dpi: f32,
     ) -> ShapedLine {
-        let line_height = font_size_px * 1.32;
+        // Heuristic metrics only until the font is loaded; then the font's own ascent/descent win.
+        let mut line_height = font_size_px * 1.32;
         if text.is_empty() {
-            return ShapedLine { glyphs: Vec::new(), width: 0.0, line_height };
+            return ShapedLine {
+                glyphs: Vec::new(),
+                width: 0.0,
+                line_height,
+            };
         }
 
-        let Some((primary_slot, primary_data, primary_index)) = self.select_primary_font(style) else {
+        let Some((primary_slot, primary_data, primary_index)) = self.select_primary_font(style)
+        else {
             return ShapedLine {
                 glyphs: Vec::new(),
                 width: text.chars().count() as f32 * font_size_px * 0.55,
@@ -259,7 +297,11 @@ impl TextEngine {
         };
 
         let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
-            return ShapedLine { glyphs: Vec::new(), width: 0.0, line_height };
+            return ShapedLine {
+                glyphs: Vec::new(),
+                width: 0.0,
+                line_height,
+            };
         };
         apply_weight(&mut hb_face, self.slot_weight(primary_slot));
 
@@ -267,7 +309,14 @@ impl TextEngine {
         let px_scale = font_size_px / upem;
         let raster_px = (font_size_px * dpi).max(6.0);
         let size_tenths = quantize_size_tenths(raster_px);
-        let baseline_logical = font_size_px * 0.88;
+        // The baseline and line box come from the font's vertical metrics, not fixed ratios, so a
+        // font whose ascent/descent differ from the system sans (Mona Sans, Oswald) centers on its
+        // real cap height instead of sitting high or low in a button or row.
+        let FontMetrics {
+            baseline_logical,
+            line_height: metric_line,
+        } = font_metrics(&hb_face, font_size_px);
+        line_height = metric_line;
 
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
@@ -293,7 +342,10 @@ impl TextEngine {
                         break;
                     }
                 }
-                while i + 1 < infos.len() && infos[i + 1].cluster == info.cluster && infos[i + 1].glyph_id == 0 {
+                while i + 1 < infos.len()
+                    && infos[i + 1].cluster == info.cluster
+                    && infos[i + 1].glyph_id == 0
+                {
                     i += 1;
                 }
                 let cluster_text = text.get(cluster_start..cluster_end).unwrap_or("");
@@ -318,18 +370,29 @@ impl TextEngine {
             }
 
             let gid = info.glyph_id as u16;
-            if let Some(region) = self.rasterize_glyph(primary_slot, primary_swash, gid, raster_px, size_tenths) {
+            if let Some(region) =
+                self.rasterize_glyph(primary_slot, primary_swash, gid, raster_px, size_tenths)
+            {
                 let gx = cursor_x + pos.x_offset as f32 * px_scale + region.left as f32 / dpi;
-                let gy = baseline_logical - pos.y_offset as f32 * px_scale - region.top as f32 / dpi;
+                let gy =
+                    baseline_logical - pos.y_offset as f32 * px_scale - region.top as f32 / dpi;
                 if region.width > 0 && region.height > 0 {
-                    glyphs.push(PositionedGlyph { region, x: gx, y: gy });
+                    glyphs.push(PositionedGlyph {
+                        region,
+                        x: gx,
+                        y: gy,
+                    });
                 }
             }
             cursor_x += pos.x_advance as f32 * px_scale;
             i += 1;
         }
 
-        ShapedLine { glyphs, width: cursor_x, line_height }
+        ShapedLine {
+            glyphs,
+            width: cursor_x,
+            line_height,
+        }
     }
 
     /// Measures the shaped advance width of `text` in logical pixels WITHOUT rasterizing
@@ -360,7 +423,11 @@ impl TextEngine {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         let shaped = rustybuzz::shape(&hb_face, &[], buffer);
-        shaped.glyph_positions().iter().map(|p| p.x_advance as f32 * px_scale).sum()
+        shaped
+            .glyph_positions()
+            .iter()
+            .map(|p| p.x_advance as f32 * px_scale)
+            .sum()
     }
 
     fn select_primary_font(&self, style: FontStyle) -> Option<(u8, Arc<[u8]>, u32)> {
@@ -413,7 +480,8 @@ impl TextEngine {
         let mut next_idx = 0usize;
         loop {
             while next_idx >= candidates.len() {
-                let Some((slot, font)) = font_loader::load_next_fallback(self.fallbacks.len()) else {
+                let Some((slot, font)) = font_loader::load_next_fallback(self.fallbacks.len())
+                else {
                     return false;
                 };
                 if slot != skip_slot {
@@ -445,11 +513,20 @@ impl TextEngine {
 
             for (info, pos) in infos.iter().zip(positions.iter()) {
                 let gid = info.glyph_id as u16;
-                if let Some(region) = self.rasterize_glyph(slot, fb_swash, gid, raster_px, size_tenths) {
-                    let gx = *cursor_x + pos.x_offset as f32 * fb_px_scale + region.left as f32 / dpi;
-                    let gy = baseline_logical - pos.y_offset as f32 * fb_px_scale - region.top as f32 / dpi;
+                if let Some(region) =
+                    self.rasterize_glyph(slot, fb_swash, gid, raster_px, size_tenths)
+                {
+                    let gx =
+                        *cursor_x + pos.x_offset as f32 * fb_px_scale + region.left as f32 / dpi;
+                    let gy = baseline_logical
+                        - pos.y_offset as f32 * fb_px_scale
+                        - region.top as f32 / dpi;
                     if region.width > 0 && region.height > 0 {
-                        glyphs.push(PositionedGlyph { region, x: gx, y: gy });
+                        glyphs.push(PositionedGlyph {
+                            region,
+                            x: gx,
+                            y: gy,
+                        });
                     }
                 }
                 *cursor_x += pos.x_advance as f32 * fb_px_scale;
@@ -466,7 +543,11 @@ impl TextEngine {
         raster_px: f32,
         size_tenths: u16,
     ) -> Option<AtlasRegion> {
-        let key = GlyphKey { font_slot, glyph_id, size_tenths };
+        let key = GlyphKey {
+            font_slot,
+            glyph_id,
+            size_tenths,
+        };
         if let Some(cached) = self.atlas.get(&key) {
             return Some(cached);
         }
@@ -503,14 +584,24 @@ impl TextEngine {
         Some(region)
     }
 
-    pub(crate) fn insert_glyph_with_recycle(&mut self, key: GlyphKey, gw: u32, gh: u32, left: i32, top: i32, mask: &[u8]) -> AtlasRegion {
+    pub(crate) fn insert_glyph_with_recycle(
+        &mut self,
+        key: GlyphKey,
+        gw: u32,
+        gh: u32,
+        left: i32,
+        top: i32,
+        mask: &[u8],
+    ) -> AtlasRegion {
         if let Some(region) = self.atlas.insert(key, gw, gh, left, top, mask) {
             return region;
         }
         self.atlas.clear();
         self.cache.clear_lines();
         self.atlas_epoch = self.atlas_epoch.saturating_add(1);
-        self.atlas.insert(key, gw, gh, left, top, mask).unwrap_or(EMPTY_REGION)
+        self.atlas
+            .insert(key, gw, gh, left, top, mask)
+            .unwrap_or(EMPTY_REGION)
     }
 }
 
@@ -529,4 +620,13 @@ fn quantize_size_tenths(raster_px: f32) -> u16 {
     ((raster_px * 2.0).round() as u16).saturating_mul(5)
 }
 
-const EMPTY_REGION: AtlasRegion = AtlasRegion { u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0, width: 0, height: 0, left: 0, top: 0 };
+const EMPTY_REGION: AtlasRegion = AtlasRegion {
+    u0: 0.0,
+    v0: 0.0,
+    u1: 0.0,
+    v1: 0.0,
+    width: 0,
+    height: 0,
+    left: 0,
+    top: 0,
+};

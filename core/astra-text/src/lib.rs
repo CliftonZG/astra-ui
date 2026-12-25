@@ -22,9 +22,9 @@ pub(crate) use atlas_sys::cache;
 pub use bidi_sys::{bidi, bidi_caret};
 pub use icon_sys::icons;
 pub(crate) use icon_sys::icons_extra;
+pub use markdown::{parse_inline, parse_markdown, MdBlock};
 pub(crate) use shaping::font_loader;
 pub use shaping::{markdown, paragraph, shaper, styled_text};
-pub use markdown::{parse_inline, parse_markdown, MdBlock};
 pub use styled_text::{SpanStyle, StyledSpan, StyledText};
 
 pub use atlas::{AtlasRegion, GlyphAtlas, GlyphKey, ATLAS_SIZE};
@@ -95,7 +95,12 @@ mod tests {
         );
         assert!(layout.lines.len() >= 2);
         for line in &layout.lines {
-            assert!(line.width <= 140.5, "line exceeded max_width: {} ({})", line.text, line.width);
+            assert!(
+                line.width <= 140.5,
+                "line exceeded max_width: {} ({})",
+                line.text,
+                line.width
+            );
         }
     }
 
@@ -135,7 +140,12 @@ mod tests {
         );
         assert!(layout.lines.len() >= 2);
         for line in &layout.lines {
-            assert!(line.width <= 80.5, "broken token exceeded max_width: {} ({})", line.text, line.width);
+            assert!(
+                line.width <= 80.5,
+                "broken token exceeded max_width: {} ({})",
+                line.text,
+                line.width
+            );
         }
     }
 
@@ -179,7 +189,10 @@ mod tests {
             if shaped.glyphs.is_empty() {
                 continue; // No installed font covers this codepoint on this host.
             }
-            assert!(shaped.width > 0.0, "resolved glyphs but zero width for {sym}");
+            assert!(
+                shaped.width > 0.0,
+                "resolved glyphs but zero width for {sym}"
+            );
             covered += 1;
         }
         // On a host with no symbol/CJK coverage at all, `covered` is 0 and the
@@ -327,10 +340,37 @@ mod tests {
         assert!(engine.register_font(FontStyle::SansBold, bytes, Some(900.0)));
         let light = engine.measure_width("Hermes desktop", FontStyle::Sans, 20.0);
         let heavy = engine.measure_width("Hermes desktop", FontStyle::SansBold, 20.0);
-        assert!(heavy > light + 1.0, "900 ({heavy}) should be wider than 300 ({light})");
+        assert!(
+            heavy > light + 1.0,
+            "900 ({heavy}) should be wider than 300 ({light})"
+        );
         // Display falls back to Sans until a face is registered for it.
         let display = engine.measure_width("Hermes desktop", FontStyle::Display, 20.0);
         assert!((display - light).abs() < 0.01);
+    }
+
+    #[test]
+    fn line_height_follows_the_fonts_own_metrics() {
+        // A registered font's ascent/descent set the line box, not the fixed 1.32 ratio, so text
+        // centers on its real cap height. Skipped where the test font is absent.
+        let Some(bytes) = std::fs::read("/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf").ok()
+        else {
+            return;
+        };
+        let mut engine = TextEngine::new();
+        engine.register_font(FontStyle::Sans, bytes, Some(400.0));
+        let shaped = engine.shape_line("Hg", FontStyle::Sans, 20.0, 1.0);
+        // Noto Sans is a tall font (ascent+descent > 1.2em), so its line box exceeds the old ratio.
+        assert!(
+            shaped.line_height > 20.0 * 1.2,
+            "line height {} should reflect metrics",
+            shaped.line_height
+        );
+        // Glyphs sit inside the line box (no clipping above the top).
+        assert!(
+            shaped.glyphs.iter().all(|g| g.y >= -1.0),
+            "glyphs should not spill above the line box"
+        );
     }
 
     #[test]
