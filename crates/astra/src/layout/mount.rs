@@ -47,6 +47,7 @@ impl AstraApp {
         self.last_resource_key = self.resource_env.cache_key();
         self.nodes.clear();
         self.last_rects.clear();
+        self.has_scroll_views = false;
         if let Some(root) = self.widgets.root().cloned() {
             self.lower_view_node(&root, None);
         }
@@ -118,6 +119,12 @@ impl AstraApp {
                 assert!(previous.is_none(), "duplicate field_id: {name}");
             }
             self.text_states.entry(node.id.0).or_default();
+        }
+        if matches!(
+            node.kind.as_str(),
+            "ScrollView" | "LazyColumn" | "LazyRow" | "List"
+        ) {
+            self.has_scroll_views = true;
         }
         if let Some(name) = &node.modifiers.scroll_id {
             if let Some(&(x, y)) = self.retained_scrolls.get(name) {

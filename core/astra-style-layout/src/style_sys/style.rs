@@ -328,6 +328,7 @@ struct StyleEntry {
 #[derive(Debug, Clone, Default)]
 pub struct StyleTree {
     entries: BTreeMap<u64, StyleEntry>,
+    dirty_ids: std::collections::BTreeSet<u64>,
 }
 
 impl StyleTree {
@@ -338,10 +339,12 @@ impl StyleTree {
 
     /// Release computed style and selector state for an unmounted node.
     pub fn remove(&mut self, id: u64) -> bool {
+        self.dirty_ids.remove(&id);
         self.entries.remove(&id).is_some()
     }
 
     pub fn upsert(&mut self, id: u64, classes: Vec<String>, state: SelectorState, inline: Style) {
+        self.dirty_ids.insert(id);
         self.entries.insert(
             id,
             StyleEntry {
@@ -357,12 +360,14 @@ impl StyleTree {
     pub fn mark_dirty(&mut self, id: u64) {
         if let Some(entry) = self.entries.get_mut(&id) {
             entry.dirty = true;
+            self.dirty_ids.insert(id);
         }
     }
 
     pub fn mark_all_dirty(&mut self) {
-        for entry in self.entries.values_mut() {
+        for (&id, entry) in &mut self.entries {
             entry.dirty = true;
+            self.dirty_ids.insert(id);
         }
     }
 
@@ -371,29 +376,40 @@ impl StyleTree {
             if entry.state != state {
                 entry.state = state;
                 entry.dirty = true;
+                self.dirty_ids.insert(id);
             }
         }
     }
 
-    /// Recomputes only dirty entries, returning cache reuse statistics.
+    /// Recomputes only dirty entries in O(dirty), returning cache reuse statistics.
     pub fn recalculate_dirty(&mut self, theme: &ThemeTokens, sheet: &StyleSheet) -> StyleStats {
-        let mut stats = StyleStats::default();
-        for entry in self.entries.values_mut() {
-            if entry.dirty || entry.computed.is_none() {
-                entry.computed = Some(ComputedStyle::resolve(
-                    theme,
-                    sheet,
-                    &entry.classes,
-                    entry.state,
-                    &entry.inline,
-                ));
-                entry.dirty = false;
-                stats.recalculated += 1;
-            } else {
-                stats.cached += 1;
+        if self.dirty_ids.is_empty() {
+            return StyleStats {
+                recalculated: 0,
+                cached: self.entries.len(),
+            };
+        }
+        let dirty = std::mem::take(&mut self.dirty_ids);
+        let mut recalculated = 0usize;
+        for id in dirty {
+            if let Some(entry) = self.entries.get_mut(&id) {
+                if entry.dirty || entry.computed.is_none() {
+                    entry.computed = Some(ComputedStyle::resolve(
+                        theme,
+                        sheet,
+                        &entry.classes,
+                        entry.state,
+                        &entry.inline,
+                    ));
+                    entry.dirty = false;
+                    recalculated += 1;
+                }
             }
         }
-        stats
+        StyleStats {
+            recalculated,
+            cached: self.entries.len().saturating_sub(recalculated),
+        }
     }
 
     #[must_use]

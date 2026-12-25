@@ -21,6 +21,7 @@ pub struct RenderTree {
     pub(super) order: Vec<u64>,
     culled_nodes: Vec<u64>,
     pub(super) removed: Vec<(u64, LayerId, Rect)>,
+    pub(super) dirty_paint_ids: BTreeSet<u64>,
 }
 
 impl RenderTree {
@@ -65,6 +66,7 @@ impl RenderTree {
                 display_list: DisplayList::new(),
             },
         );
+        self.dirty_paint_ids.insert(id);
     }
 
     /// Declares the backdrop sampling halo radius (blur + refraction) for an overlay node.
@@ -116,6 +118,7 @@ impl RenderTree {
                 };
                 if node.prev_visible_bounds.is_some() || cur_in_clip {
                     node.dirty_paint = true;
+                    self.dirty_paint_ids.insert(id);
                 }
             }
         }
@@ -146,6 +149,7 @@ impl RenderTree {
             };
             if node.prev_visible_bounds.is_some() || cur_in_clip {
                 node.dirty_paint = true;
+                self.dirty_paint_ids.insert(id);
             }
         }
     }
@@ -154,10 +158,11 @@ impl RenderTree {
     pub fn mark_paint_dirty(&mut self, id: u64) {
         if let Some(node) = self.nodes.get_mut(&id) {
             node.dirty_paint = true;
+            self.dirty_paint_ids.insert(id);
         }
     }
 
-    /// Rebuilds display lists only for dirty nodes using `painter`.
+    /// Rebuilds display lists only for dirty nodes in O(dirty) using `painter`.
     pub fn rebuild_dirty_only(
         &mut self,
         mut painter: impl FnMut(u64, Rect) -> DisplayList,
@@ -166,7 +171,12 @@ impl RenderTree {
         for (_, _, bounds) in self.removed.drain(..) {
             stats.damage_rect = Some(stats.damage_rect.map_or(bounds, |old| old.union(bounds)));
         }
-        for &id in &self.order {
+        if self.dirty_paint_ids.is_empty() {
+            stats.reused = self.nodes.len();
+            return stats;
+        }
+        let dirty = std::mem::take(&mut self.dirty_paint_ids);
+        for id in dirty {
             let Some(node) = self.nodes.get_mut(&id) else {
                 continue;
             };
@@ -179,10 +189,9 @@ impl RenderTree {
                     Some(prev) => prev.union(node.bounds),
                     None => node.bounds,
                 });
-            } else {
-                stats.reused += 1;
             }
         }
+        stats.reused = self.nodes.len().saturating_sub(stats.repainted);
         stats
     }
 

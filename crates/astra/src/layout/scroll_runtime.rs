@@ -423,6 +423,9 @@ impl AstraApp {
     /// the scrollbar cover every child even when the declared `content_h` is an estimate.
     /// Lazy lists keep their own extent bookkeeping and are skipped.
     pub(crate) fn measure_scroll_content(&mut self) {
+        if !self.has_scroll_views {
+            return;
+        }
         let measured: Vec<(u64, (f32, f32))> = self
             .nodes
             .values()
@@ -452,18 +455,20 @@ impl AstraApp {
     }
 
     pub(crate) fn sync_scroll_geometry(&mut self) {
-        for node in self
-            .nodes
-            .values()
-            .filter(|node| is_scroll_kind(&node.kind))
-        {
-            if let Some(spec) = node.label.as_deref().and_then(ScrollSpec::decode) {
-                self.scroll_states.entry(node.id.0).or_default().scroll_by(
-                    0.,
-                    0.,
-                    spec.viewport_size(),
-                    spec.content_size(),
-                );
+        if self.has_scroll_views {
+            for node in self
+                .nodes
+                .values()
+                .filter(|node| is_scroll_kind(&node.kind))
+            {
+                if let Some(spec) = node.label.as_deref().and_then(ScrollSpec::decode) {
+                    self.scroll_states.entry(node.id.0).or_default().scroll_by(
+                        0.,
+                        0.,
+                        spec.viewport_size(),
+                        spec.content_size(),
+                    );
+                }
             }
         }
         let Some(root) = self.widgets.root() else {
