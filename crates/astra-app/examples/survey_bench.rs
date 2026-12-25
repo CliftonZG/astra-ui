@@ -62,7 +62,7 @@ fn main() {
                     .font_size(18.0)
                     .bold(),
             )
-            .push(text_field("Type text (IME supported)").size(360.0, 36.0))
+            .push(text_field_bound("Type text (IME supported)", "survey_input", content).size(360.0, 36.0))
             .push(Text::new(format!("Echo ({} chars): {value}", value.chars().count())).font_size(14.0))
             .push(matrix_view(&value))
             .push(

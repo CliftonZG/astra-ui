@@ -233,6 +233,47 @@ pub fn text_field(placeholder: impl Into<String>) -> astra_widgets::TextField {
     }
 }
 
+/// Creates a single-line [`astra_widgets::TextField`] bound two-way to a reactive `Signal<String>`.
+///
+/// Tracks the previous `(signal_value, field_value)` pair per `field_id` so:
+/// - Typing in the field updates `value` cleanly.
+/// - External `value.set(...)` calls (e.g., Preset / Reset buttons) update the field buffer.
+/// - Idle redraws perform zero redundant writes.
+#[must_use]
+pub fn text_field_bound(
+    placeholder: impl Into<String>,
+    field_id: &str,
+    value: astra_reactive::CxSignal<String>,
+) -> astra_widgets::ModifiedView<astra_widgets::TextField> {
+    use astra_widgets::ViewExt;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static SHADOW: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+    let sig_val = value.get();
+    let field_val = astra_widgets::current_field_value(field_id);
+    SHADOW.with(|cell| {
+        let mut map = cell.borrow_mut();
+        match (map.get(field_id).cloned(), field_val) {
+            (None, _) => {
+                astra_widgets::request_set_field_value(field_id, sig_val.clone());
+                map.insert(field_id.to_owned(), sig_val);
+            }
+            (Some(prev), Some(live)) if live != prev => {
+                value.set(live.clone());
+                map.insert(field_id.to_owned(), live);
+            }
+            (Some(prev), _) if sig_val != prev => {
+                astra_widgets::request_set_field_value(field_id, sig_val.clone());
+                map.insert(field_id.to_owned(), sig_val);
+            }
+            _ => {}
+        }
+    });
+    text_field(placeholder).field_id(field_id)
+}
+
 /// Creates a clickable button view.
 #[must_use]
 pub fn button(label: impl Into<String>) -> Button {
