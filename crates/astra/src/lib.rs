@@ -123,6 +123,17 @@ impl AstraApp {
     /// Creates a new Astra application coordinator with the given theme and stylesheet.
     #[must_use]
     pub fn new(theme: ThemeTokens, stylesheet: StyleSheet) -> Self {
+        Self::with_text_engine(theme, stylesheet, TextEngine::new())
+    }
+
+    /// Creates a new Astra application coordinator with an explicit [`TextEngine`]
+    /// (e.g. [`TextEngine::empty()`] populated via `register_font_file` to skip scanning all OS fonts).
+    #[must_use]
+    pub fn with_text_engine(
+        theme: ThemeTokens,
+        stylesheet: StyleSheet,
+        text_engine: TextEngine,
+    ) -> Self {
         let runtime = ReactiveRuntime::new();
         let root_scope = runtime.create_scope(None);
         let resource_env = ResourceEnv::default();
@@ -146,7 +157,7 @@ impl AstraApp {
             devtools: DevToolsInspector::new(),
             backend: HeadlessBackend::default(),
             hit_targets: HitTestTree::new(),
-            text_engine: TextEngine::new(),
+            text_engine,
             text_states: BTreeMap::new(),
             named_fields: BTreeMap::new(),
             scroll_states: BTreeMap::new(),

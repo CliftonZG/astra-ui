@@ -131,6 +131,22 @@ impl TextEngine {
         }
     }
 
+    /// Creates a [`TextEngine`] with no eagerly loaded primary fonts (skips scanning all
+    /// system fonts via `fontdb`). Use when the app explicitly registers its own font files
+    /// via [`Self::register_font_file`]; lazy fallbacks still resolve on demand.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            fonts: std::array::from_fn(|_| None),
+            fallbacks: Vec::new(),
+            mono_luts: std::array::from_fn(|_| None),
+            scale_ctx: ScaleContext::new(),
+            atlas: GlyphAtlas::default(),
+            atlas_epoch: 0,
+            cache: ShapeCache::default(),
+        }
+    }
+
     /// Borrows the internal [`GlyphAtlas`] for GPU upload checks.
     #[must_use]
     pub fn atlas(&self) -> &GlyphAtlas {

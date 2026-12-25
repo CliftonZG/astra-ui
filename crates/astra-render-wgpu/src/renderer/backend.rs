@@ -60,12 +60,21 @@ pub struct WgpuBackend {
 impl WgpuBackend {
     /// Initializes a `wgpu` surface, device, retained offscreen layers, and SDF pipeline.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
+        Self::new_with_text_engine(window, TextEngine::new())
+    }
+
+    /// Like [`Self::new`], supplying an explicit [`TextEngine`] (e.g. [`TextEngine::empty()`]
+    /// pre-populated with app fonts to avoid eager system-wide font scanning).
+    pub fn new_with_text_engine(
+        window: Arc<Window>,
+        text_engine: TextEngine,
+    ) -> Result<Self, String> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
             .create_surface(Arc::clone(&window))
             .map_err(|e| format!("create_surface failed: {e}"))?;
         let gpu = GpuContext::new_for_surface(instance, &surface)?;
-        Self::new_with_surface(window, surface, gpu)
+        Self::new_with_surface(window, surface, gpu, text_engine)
     }
 
     /// Initializes a `WgpuBackend` reusing an existing shared [`GpuContext`].
@@ -74,7 +83,7 @@ impl WgpuBackend {
             .instance
             .create_surface(Arc::clone(&window))
             .map_err(|e| format!("create_surface failed: {e}"))?;
-        Self::new_with_surface(window, surface, gpu)
+        Self::new_with_surface(window, surface, gpu, TextEngine::new())
     }
 
     /// Returns a cloned handle to the shared [`GpuContext`].

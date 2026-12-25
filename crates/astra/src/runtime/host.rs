@@ -33,8 +33,17 @@ pub struct DeclarativeHost {
 impl DeclarativeHost {
     #[must_use]
     pub fn new(theme: ThemeTokens, stylesheet: StyleSheet) -> Self {
+        Self::with_text_engine(theme, stylesheet, astra_text::TextEngine::new())
+    }
+
+    #[must_use]
+    pub fn with_text_engine(
+        theme: ThemeTokens,
+        stylesheet: StyleSheet,
+        text_engine: astra_text::TextEngine,
+    ) -> Self {
         Self {
-            app: AstraApp::new(theme.clone(), stylesheet),
+            app: AstraApp::with_text_engine(theme.clone(), stylesheet, text_engine),
             theme,
             #[cfg(feature = "hot-reload")]
             live: Default::default(),

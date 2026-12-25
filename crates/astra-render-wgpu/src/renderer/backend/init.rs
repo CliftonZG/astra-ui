@@ -19,6 +19,7 @@ impl WgpuBackend {
         window: Arc<Window>,
         surface: wgpu::Surface<'static>,
         gpu: Arc<GpuContext>,
+        text_engine: TextEngine,
     ) -> Result<Self, String> {
         let size = window.inner_size();
         let scale_factor = astra_render::PixelScale::new(window.scale_factor() as f32, 1.).factor();
@@ -211,7 +212,7 @@ impl WgpuBackend {
             overlay_pre_vbuf,
             overlay_vbuf,
             blit_vbuf,
-            text_engine: TextEngine::new(),
+            text_engine,
             scale_factor,
             surface_dirty: false,
             last_resize_at: std::time::Instant::now(),
