@@ -19,6 +19,48 @@ fn percentile_ms(samples: &mut [f64], p: f64) -> f64 {
     samples[idx.min(samples.len() - 1)]
 }
 
+const BUDGET_144HZ_MS: f64 = 1000.0 / 144.0;
+
+fn miss_pct(samples: &[f64], budget_ms: f64) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let missed = samples.iter().filter(|&&ms| ms > budget_ms).count();
+    (missed as f64 / samples.len() as f64) * 100.0
+}
+
+fn measure_scroll(
+    scene: &mut TestScene,
+    bounds: Constraints,
+    steps: usize,
+    dy: f32,
+) -> Vec<f64> {
+    use astra::widgets::ScrollPhase;
+    let mut out = Vec::with_capacity(steps);
+    for i in 0..steps {
+        let phase = if i == 0 {
+            ScrollPhase::Started
+        } else if i + 1 == steps {
+            ScrollPhase::Ended
+        } else {
+            ScrollPhase::Moved
+        };
+        let t = Instant::now();
+        let outcome = scene.dispatch(UiEvent::Scroll {
+            x: 320.0,
+            y: 320.0,
+            dx: 0.0,
+            dy,
+            phase,
+        });
+        if outcome.needs_redraw {
+            let _ = scene.host.refresh(bounds);
+        }
+        out.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    out
+}
+
 fn build_rows(count: usize, query: &str) -> impl View {
     let mut list = vstack(2.0);
     for i in 0..count {
@@ -33,7 +75,10 @@ fn build_rows(count: usize, query: &str) -> impl View {
                 .push(button("Open").on_click_id(format!("open_{i}"))),
         );
     }
-    list.pad(8.0)
+    let content_h = (count as f32) * 36.0;
+    scroll_view(1280.0, 800.0, content_h)
+        .push(list.pad(8.0))
+        .scroll_id("bench_rows")
 }
 
 fn bench_scenario(n: usize) {
@@ -55,14 +100,23 @@ fn bench_scenario(n: usize) {
         idle.push(t.elapsed().as_secs_f64() * 1000.0);
     }
 
-    // Hover / pointer move sweep across viewport.
+    // Hover / pointer move sweep across viewport (including redraw when hover changes).
     let mut hover = Vec::with_capacity(40);
     for step in 0..40 {
         let y = 16.0 + ((step * 17) % 720) as f32;
         let t = Instant::now();
-        let _ = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        let outcome = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        if outcome.needs_redraw {
+            let _ = scene.host.refresh(bounds);
+        }
         hover.push(t.elapsed().as_secs_f64() * 1000.0);
     }
+
+    // Scroll glide (small steady deltas) and fling (large rapid deltas).
+    let mut glide = measure_scroll(&mut scene, bounds, 40, 12.0);
+    let mut fling = measure_scroll(&mut scene, bounds, 24, 180.0);
+    let glide_miss = miss_pct(&glide, BUDGET_144HZ_MS);
+    let fling_miss = miss_pct(&fling, BUDGET_144HZ_MS);
 
     // Search filter toggle (full list <-> filtered subset).
     let mut filter = Vec::with_capacity(12);
@@ -92,13 +146,19 @@ fn bench_scenario(n: usize) {
     }
 
     println!(
-        "| {n:>5} rows ({:>4} sem, {:>4} cmds) | {mount_ms:>7.2} | {:>6.3} / {:>6.3} | {:>6.3} / {:>6.3} | {:>6.2} / {:>6.2} | {:>6.2} / {:>6.2} |",
+        "| {n:>5} rows ({:>5} sem, {:>3} cmds) | {mount_ms:>6.2} | {:>5.3}/{:>5.3} | {:>5.3}/{:>5.3} | {:>5.2}/{:>5.2} ({:>4.0}%) | {:>5.2}/{:>5.2} ({:>4.0}%) | {:>5.2}/{:>5.2} | {:>5.2}/{:>5.2} |",
         initial.semantics.len(),
         initial.display_list.commands.len(),
         percentile_ms(&mut idle, 0.50),
         percentile_ms(&mut idle, 0.95),
         percentile_ms(&mut hover, 0.50),
         percentile_ms(&mut hover, 0.95),
+        percentile_ms(&mut glide, 0.50),
+        percentile_ms(&mut glide, 0.95),
+        glide_miss,
+        percentile_ms(&mut fling, 0.50),
+        percentile_ms(&mut fling, 0.95),
+        fling_miss,
         percentile_ms(&mut filter, 0.50),
         percentile_ms(&mut filter, 0.95),
         percentile_ms(&mut resize, 0.50),
@@ -150,9 +210,45 @@ fn bench_lazy_million() {
     for step in 0..40 {
         let y = 16.0 + ((step * 17) % 720) as f32;
         let t = Instant::now();
-        let _ = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        let outcome = scene.dispatch(UiEvent::PointerMove { x: 200.0, y });
+        if outcome.needs_redraw {
+            let _ = scene.host.refresh(bounds);
+        }
         hover.push(t.elapsed().as_secs_f64() * 1000.0);
     }
+
+    // For LazyColumn, re-sync controller and rebuild visible window on each scroll step.
+    let mut run_lazy_scroll = |steps: usize, dy: f32| {
+        use astra::widgets::ScrollPhase;
+        let mut out = Vec::with_capacity(steps);
+        for i in 0..steps {
+            let phase = if i == 0 {
+                ScrollPhase::Started
+            } else if i + 1 == steps {
+                ScrollPhase::Ended
+            } else {
+                ScrollPhase::Moved
+            };
+            let t = Instant::now();
+            let outcome = scene.dispatch(UiEvent::Scroll {
+                x: 320.0,
+                y: 320.0,
+                dx: 0.0,
+                dy,
+                phase,
+            });
+            if outcome.needs_redraw {
+                scene.host.sync_lazy_controller(&mut ctrl);
+                let _ = scene.render(build(&mut ctrl, 1280.0, 800.0, ""));
+            }
+            out.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        out
+    };
+    let mut glide = run_lazy_scroll(40, 12.0);
+    let mut fling = run_lazy_scroll(24, 180.0);
+    let glide_miss = miss_pct(&glide, BUDGET_144HZ_MS);
+    let fling_miss = miss_pct(&fling, BUDGET_144HZ_MS);
 
     let mut filter = Vec::with_capacity(12);
     for step in 0..12 {
@@ -177,13 +273,19 @@ fn bench_lazy_million() {
     }
 
     println!(
-        "| 1M lazy ({:>4} sem, {:>4} cmds)   | {mount_ms:>7.2} | {:>6.3} / {:>6.3} | {:>6.3} / {:>6.3} | {:>6.2} / {:>6.2} | {:>6.2} / {:>6.2} |",
+        "| 1M lazy ({:>5} sem, {:>3} cmds)    | {mount_ms:>6.2} | {:>5.3}/{:>5.3} | {:>5.3}/{:>5.3} | {:>5.2}/{:>5.2} ({:>4.0}%) | {:>5.2}/{:>5.2} ({:>4.0}%) | {:>5.2}/{:>5.2} | {:>5.2}/{:>5.2} |",
         initial.semantics.len(),
         initial.display_list.commands.len(),
         percentile_ms(&mut idle, 0.50),
         percentile_ms(&mut idle, 0.95),
         percentile_ms(&mut hover, 0.50),
         percentile_ms(&mut hover, 0.95),
+        percentile_ms(&mut glide, 0.50),
+        percentile_ms(&mut glide, 0.95),
+        glide_miss,
+        percentile_ms(&mut fling, 0.50),
+        percentile_ms(&mut fling, 0.95),
+        fling_miss,
         percentile_ms(&mut filter, 0.50),
         percentile_ms(&mut filter, 0.95),
         percentile_ms(&mut resize, 0.50),
@@ -197,13 +299,13 @@ fn main() {
     } else {
         "release"
     };
-    println!("Astra UI headless gui-bench ({profile} build)");
-    println!("All timings in ms (p50 / p95):");
+    println!("Astra UI headless gui-bench ({profile} build, CPU-side only — excludes GPU fence)");
+    println!("All timings in ms (p50/p95); scroll miss% = frames > 6.94ms (144 Hz budget):");
     println!(
-        "| Scenario                        | Mount   | Idle (p50/p95)  | Hover (p50/p95) | Filter (p50/p95) | Resize (p50/p95) |"
+        "| Scenario                         | Mount  | Idle        | Hover       | Glide (miss%)       | Fling (miss%)       | Filter      | Resize      |"
     );
     println!(
-        "|---------------------------------|---------|-----------------|-----------------|------------------|------------------|"
+        "|----------------------------------|--------|-------------|-------------|---------------------|---------------------|-------------|-------------|"
     );
     for n in [250, 1_000, 2_500] {
         bench_scenario(n);
