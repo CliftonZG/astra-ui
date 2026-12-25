@@ -1,5 +1,9 @@
 //! Lazy offscreen `MetalLayerCache` + Dual Kawase Liquid Glass compositing passes
 //! for [`super::MetalRetainedBackend`].
+//!
+//! Only retains `backdrop_tex` (no redundant `composed_tex`): the final swapchain pass blits
+//! `backdrop_tex` and composites overlay + Liquid Glass straight into the swapchain drawable
+//! in a single render pass, halving fullscreen offscreen VRAM and encoder count.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) mod native {
@@ -7,19 +11,18 @@ pub(crate) mod native {
     use crate::pipelines::glass::native::GlassPipeline;
     use astra_render::Rect;
     use metal::{
-        MTLLoadAction, MTLOrigin, MTLPixelFormat, MTLSize, MTLStorageMode, MTLStoreAction,
-        MTLTextureUsage, RenderPassDescriptor, Texture, TextureDescriptor,
+        MTLLoadAction, MTLPixelFormat, MTLStorageMode, MTLStoreAction, MTLTextureUsage,
+        RenderPassDescriptor, Texture, TextureDescriptor,
     };
     use std::time::{Duration, Instant};
 
-    /// Cooldown before releasing idle offscreen layers + Kawase pyramid after glass closes.
+    /// Cooldown before releasing idle offscreen `backdrop_tex` + Kawase pyramid after glass closes.
     pub(crate) const LAYER_RECLAIM_IDLE: Duration = Duration::from_secs(15);
-    /// Cooldown before shrinking oversized offscreen layers while glass remains open.
+    /// Cooldown before shrinking oversized `backdrop_tex` while glass remains open.
     pub(crate) const LAYER_SHRINK_IDLE: Duration = Duration::from_secs(60);
 
     pub(crate) struct MetalLayerCache {
         pub backdrop_tex: Texture,
-        pub composed_tex: Texture,
         pub width: u32,
         pub height: u32,
     }
@@ -31,18 +34,14 @@ pub(crate) mod native {
             height: u32,
             format: MTLPixelFormat,
         ) -> Self {
-            let mk = |w: u32, h: u32| {
-                let desc = TextureDescriptor::new();
-                desc.set_pixel_format(format);
-                desc.set_width(u64::from(w.max(1)));
-                desc.set_height(u64::from(h.max(1)));
-                desc.set_storage_mode(MTLStorageMode::Private);
-                desc.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-                device.new_texture(&desc)
-            };
+            let desc = TextureDescriptor::new();
+            desc.set_pixel_format(format);
+            desc.set_width(u64::from(width.max(1)));
+            desc.set_height(u64::from(height.max(1)));
+            desc.set_storage_mode(MTLStorageMode::Private);
+            desc.set_usage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
             Self {
-                backdrop_tex: mk(width, height),
-                composed_tex: mk(width, height),
+                backdrop_tex: device.new_texture(&desc),
                 width: width.max(1),
                 height: height.max(1),
             }
@@ -63,6 +62,7 @@ pub(crate) mod native {
 
         pub(crate) fn reclaim_idle_layers(&mut self) {
             if self.time_until_layer_reclaim() == Some(Duration::ZERO) {
+                self.vertex_ring.release_completed(true);
                 self.layers = None;
                 self.layers_backdrop_valid = false;
                 self.last_glass_used_at = None;
@@ -70,6 +70,10 @@ pub(crate) mod native {
                     glass.drop_pyramid();
                 }
             }
+        }
+
+        pub(crate) fn release_completed_gpu_work(&mut self) {
+            self.vertex_ring.release_completed(false);
         }
 
         pub(crate) fn time_until_layer_shrink(&self) -> Option<Duration> {
@@ -183,6 +187,12 @@ pub(crate) mod native {
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
+                let swap_tex = drawable.texture();
+                let swap_w = draw_w.min(swap_tex.width() as u32);
+                let swap_h = draw_h.min(swap_tex.height() as u32);
+                if swap_w == 0 || swap_h == 0 {
+                    return None;
+                }
                 let cmd = self.backend.command_queue().new_command_buffer();
                 let device = self.backend.device();
 
@@ -217,40 +227,20 @@ pub(crate) mod native {
                     enc.end_encoding();
                 }
 
-                // 2. Copy `backdrop_tex` -> `composed_tex` via hardware blit encoder.
-                {
-                    let blit = cmd.new_blit_command_encoder();
-                    blit.copy_from_texture(
-                        &layers.backdrop_tex,
-                        0,
-                        0,
-                        MTLOrigin { x: 0, y: 0, z: 0 },
-                        MTLSize {
-                            width: u64::from(draw_w),
-                            height: u64::from(draw_h),
-                            depth: 1,
-                        },
-                        &layers.composed_tex,
-                        0,
-                        0,
-                        MTLOrigin { x: 0, y: 0, z: 0 },
-                    );
-                    blit.end_encoding();
-                }
-
-                // 3. Rebuild Dual Kawase blur pyramid from updated `backdrop_tex`.
+                // 2. Rebuild Dual Kawase blur pyramid from updated `backdrop_tex`.
                 glass.mark_blur_dirty();
                 glass.rebuild_blur_if_needed(device, cmd, &layers.backdrop_tex, layer_w, layer_h);
 
-                // 4. Composite overlay (pre-glass, Liquid Glass, post-glass) onto `composed_tex`.
+                // 3. Single swapchain pass: blit `backdrop_tex` + composite overlay & Liquid Glass.
                 {
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
-                    att.set_texture(Some(&layers.composed_tex));
-                    att.set_load_action(MTLLoadAction::Load);
+                    att.set_texture(Some(swap_tex));
+                    att.set_load_action(MTLLoadAction::DontCare);
                     att.set_store_action(MTLStoreAction::Store);
                     let enc = cmd.new_render_command_encoder(pass);
-                    Self::set_viewport(enc, draw_w, draw_h);
+                    Self::set_viewport(enc, swap_w, swap_h);
+                    glass.encode_blit(enc, &layers.backdrop_tex, uv_scale);
                     for batch in &self.overlay_plan.batches {
                         Self::encode_single_batch(
                             device,
@@ -264,23 +254,11 @@ pub(crate) mod native {
                             &self.textures,
                             &mut self.vertex_ring,
                             batch,
-                            (draw_w, draw_h),
+                            (swap_w, swap_h),
                             Some((glass, &layers.backdrop_tex, uv_scale)),
                             None,
                         );
                     }
-                    enc.end_encoding();
-                }
-
-                // 5. Blit `composed_tex` to swapchain drawable.
-                {
-                    let pass = RenderPassDescriptor::new();
-                    let att = pass.color_attachments().object_at(0).expect("att 0");
-                    att.set_texture(Some(drawable.texture()));
-                    att.set_load_action(MTLLoadAction::DontCare);
-                    att.set_store_action(MTLStoreAction::Store);
-                    let enc = cmd.new_render_command_encoder(pass);
-                    glass.encode_blit(enc, &layers.composed_tex, uv_scale);
                     enc.end_encoding();
                 }
 
@@ -318,11 +296,12 @@ pub(crate) mod native {
                 Some(l) => (self.drawable_size.0.min(l.width), self.drawable_size.1.min(l.height)),
                 None => return,
             };
-            let physical_rects: Vec<(u32, u32, u32, u32)> = damage_rects
+            let damage_px: u64 = damage_rects
                 .iter()
                 .filter_map(|r| self.clamp_rect(*r, (draw_w, draw_h)))
-                .collect();
-            if physical_rects.is_empty() {
+                .map(|(_, _, sw, sh)| u64::from(sw) * u64::from(sh))
+                .sum();
+            if damage_px == 0 {
                 return;
             }
             let (Some(layers), Some(glass)) = (self.layers.as_ref(), self.glass.as_mut()) else {
@@ -335,86 +314,49 @@ pub(crate) mod native {
                 (draw_h as f32 / layer_h.max(1) as f32).clamp(0.0, 1.0),
             ];
             self.vertex_ring.begin_frame();
-            let mut damage_px: u64 = 0;
 
             let committed = objc::rc::autoreleasepool(|| {
                 let drawable = self.surface.layer().next_drawable()?;
+                let swap_tex = drawable.texture();
+                let swap_w = draw_w.min(swap_tex.width() as u32);
+                let swap_h = draw_h.min(swap_tex.height() as u32);
+                if swap_w == 0 || swap_h == 0 {
+                    return None;
+                }
                 let cmd = self.backend.command_queue().new_command_buffer();
                 let device = self.backend.device();
 
-                // 1. Sub-rect restore from `backdrop_tex` -> `composed_tex`.
-                {
-                    let blit = cmd.new_blit_command_encoder();
-                    for &(sx, sy, sw, sh) in &physical_rects {
-                        damage_px += u64::from(sw) * u64::from(sh);
-                        let origin = MTLOrigin {
-                            x: u64::from(sx),
-                            y: u64::from(sy),
-                            z: 0,
-                        };
-                        blit.copy_from_texture(
-                            &layers.backdrop_tex,
-                            0,
-                            0,
-                            origin,
-                            MTLSize {
-                                width: u64::from(sw),
-                                height: u64::from(sh),
-                                depth: 1,
-                            },
-                            &layers.composed_tex,
-                            0,
-                            0,
-                            origin,
-                        );
-                    }
-                    blit.end_encoding();
-                }
-
-                // 2. 0 Kawase blur rebuilds when backdrop cache is valid.
+                // 0 backdrop renders, 0 blur rebuilds when backdrop cache is valid.
                 glass.rebuild_blur_if_needed(device, cmd, &layers.backdrop_tex, layer_w, layer_h);
 
-                // 3. Re-composite overlay strictly over damaged regions.
+                // Single swapchain pass: blit cached `backdrop_tex` + composite overlay & Liquid Glass.
                 {
                     let pass = RenderPassDescriptor::new();
                     let att = pass.color_attachments().object_at(0).expect("att 0");
-                    att.set_texture(Some(&layers.composed_tex));
-                    att.set_load_action(MTLLoadAction::Load);
-                    att.set_store_action(MTLStoreAction::Store);
-                    let enc = cmd.new_render_command_encoder(pass);
-                    Self::set_viewport(enc, draw_w, draw_h);
-                    for &dmg in &physical_rects {
-                        for batch in &self.overlay_plan.batches {
-                            Self::encode_single_batch(
-                                device,
-                                enc,
-                                &self.quads,
-                                &self.gradients,
-                                self.images.as_ref(),
-                                &self.text_pipe,
-                                &self.ripples,
-                                &self.atlas_tex,
-                                &self.textures,
-                                &mut self.vertex_ring,
-                                batch,
-                                (draw_w, draw_h),
-                                Some((glass, &layers.backdrop_tex, uv_scale)),
-                                Some(dmg),
-                            );
-                        }
-                    }
-                    enc.end_encoding();
-                }
-
-                // 4. Blit `composed_tex` to swapchain drawable.
-                {
-                    let pass = RenderPassDescriptor::new();
-                    let att = pass.color_attachments().object_at(0).expect("att 0");
-                    att.set_texture(Some(drawable.texture()));
+                    att.set_texture(Some(swap_tex));
                     att.set_load_action(MTLLoadAction::DontCare);
                     att.set_store_action(MTLStoreAction::Store);
                     let enc = cmd.new_render_command_encoder(pass);
-                    glass.encode_blit(enc, &layers.composed_tex, uv_scale);
+                    Self::set_viewport(enc, swap_w, swap_h);
+                    glass.encode_blit(enc, &layers.backdrop_tex, uv_scale);
+                    for batch in &self.overlay_plan.batches {
+                        Self::encode_single_batch(
+                            device,
+                            enc,
+                            &self.quads,
+                            &self.gradients,
+                            self.images.as_ref(),
+                            &self.text_pipe,
+                            &self.ripples,
+                            &self.atlas_tex,
+                            &self.textures,
+                            &mut self.vertex_ring,
+                            batch,
+                            (swap_w, swap_h),
+                            Some((glass, &layers.backdrop_tex, uv_scale)),
+                            None,
+                        );
+                    }
                     enc.end_encoding();
                 }
 

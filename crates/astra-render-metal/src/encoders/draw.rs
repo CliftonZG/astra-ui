@@ -188,6 +188,31 @@ pub mod native {
             self.in_flight[self.frame] = Some(cmd.to_owned());
         }
 
+        /// Drops references to any tracked `MTLCommandBuffer`s that have already completed
+        /// (or waits for all of them if `wait == true`) so Apple's Metal driver immediately
+        /// releases their internal 8 MB tile/parameter heaps instead of pinning them while idle.
+        pub fn release_completed(&mut self, wait: bool) {
+            for slot in &mut self.in_flight {
+                let Some(cmd) = slot.as_ref() else {
+                    continue;
+                };
+                if wait {
+                    if !matches!(
+                        cmd.status(),
+                        MTLCommandBufferStatus::Completed | MTLCommandBufferStatus::Error
+                    ) {
+                        cmd.wait_until_completed();
+                    }
+                    *slot = None;
+                } else if matches!(
+                    cmd.status(),
+                    MTLCommandBufferStatus::Completed | MTLCommandBufferStatus::Error
+                ) {
+                    *slot = None;
+                }
+            }
+        }
+
         /// Copies `data` into the active ring slot and returns `(buffer, byte_offset)`.
         pub fn upload<T>(&mut self, device: &Device, data: &[T]) -> (&Buffer, u64) {
             let byte_len = std::mem::size_of_val(data);

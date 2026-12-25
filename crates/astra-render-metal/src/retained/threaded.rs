@@ -240,6 +240,7 @@ pub mod native {
                     match idle_action {
                         Some(IdleAction::MallocRelief) => {
                             relief_deadline = None;
+                            backend.release_completed_gpu_work();
                             release_malloc_pressure();
                         }
                         Some(IdleAction::ReclaimLayers) => {
