@@ -58,6 +58,7 @@ impl AstraApp {
             patched: 0,
             remounted: true,
         };
+        self.compose_dirty = true;
         self.render_frame(root_id.0, constraints)
     }
 
@@ -90,7 +91,7 @@ impl AstraApp {
         layout_node.parent = parent_id;
         self.layout.insert(layout_node);
         if let Some(pid) = parent_id {
-            self.layout.attach_child(pid, node.id.0);
+            self.layout.attach_child_unique(pid, node.id.0);
         }
 
         self.semantics.upsert(SemanticsNode {

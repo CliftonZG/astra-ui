@@ -114,6 +114,9 @@ pub struct AstraApp {
     pub(crate) nodes: BTreeMap<u64, ViewNode>,
     pub(crate) last_rects: BTreeMap<u64, Rect>,
     last_display_list: DisplayList,
+    last_viewport: Option<Rect>,
+    last_semantics_focus: Option<u64>,
+    compose_dirty: bool,
     pub(crate) last_reconcile: ReconcileStats,
     last_damage_rect: Option<Rect>,
     frame_index: u64,
@@ -181,6 +184,9 @@ impl AstraApp {
             nodes: BTreeMap::new(),
             last_rects: BTreeMap::new(),
             last_display_list: DisplayList::new(),
+            last_viewport: None,
+            last_semantics_focus: None,
+            compose_dirty: true,
             last_reconcile: ReconcileStats::default(),
             last_damage_rect: None,
             frame_index: 0,
@@ -319,19 +325,27 @@ impl AstraApp {
         }
         self.sync_scroll_geometry();
 
-        // Keep accessibility bounds and focus flag synchronized with the latest layout pass.
+        // Keep accessibility focus synchronized in O(1) when focus changes, and bounds
+        // synchronized only when layout or remount updated geometry.
         let focused_id = self.hit_targets.focused_id();
-        self.semantics.set_focused(focused_id);
-        for (&id, rect) in &self.last_rects {
-            self.semantics.set_bounds(
-                id,
-                [
-                    rect.x.round() as i32,
-                    rect.y.round() as i32,
-                    rect.width.round().max(0.0) as i32,
-                    rect.height.round().max(0.0) as i32,
-                ],
-            );
+        let was_dirty_compose = self.compose_dirty;
+        self.compose_dirty = false;
+        if focused_id != self.last_semantics_focus || was_dirty_compose {
+            self.last_semantics_focus = focused_id;
+            self.semantics.set_focused(focused_id);
+        }
+        if layout_stats.recomputed > 0 || was_dirty_compose {
+            for (&id, rect) in &self.last_rects {
+                self.semantics.set_bounds(
+                    id,
+                    [
+                        rect.x.round() as i32,
+                        rect.y.round() as i32,
+                        rect.width.round().max(0.0) as i32,
+                        rect.height.round().max(0.0) as i32,
+                    ],
+                );
+            }
         }
 
         let hovered = self.hit_targets.hovered_id();
@@ -381,26 +395,42 @@ impl AstraApp {
         });
 
         let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
-        let mut composed = self.render.compose(viewport);
-        if !self.overlays.is_empty() {
-            crate::paint::overlay_render::compose_overlays(
-                &self.overlays,
-                viewport,
-                &self.theme,
-                &self.resource_env,
-                &mut self.text_engine,
-                self.overlay_focused_idx,
-                &mut self.overlay_hit_targets,
-                &mut composed,
-            );
-        } else {
+        let can_reuse_composed = !was_dirty_compose
+            && layout_stats.recomputed == 0
+            && paint_stats.repainted == 0
+            && self.overlays.is_empty()
+            && self.last_viewport == Some(viewport)
+            && !self.last_display_list.commands.is_empty();
+
+        if can_reuse_composed {
             self.overlay_hit_targets.clear();
             self.overlay_focused_idx = None;
+            self.backend.begin_frame();
+            self.backend.submit_display_list(&self.last_display_list);
+            self.backend.present();
+        } else {
+            let mut composed = self.render.compose(viewport);
+            if !self.overlays.is_empty() {
+                crate::paint::overlay_render::compose_overlays(
+                    &self.overlays,
+                    viewport,
+                    &self.theme,
+                    &self.resource_env,
+                    &mut self.text_engine,
+                    self.overlay_focused_idx,
+                    &mut self.overlay_hit_targets,
+                    &mut composed,
+                );
+            } else {
+                self.overlay_hit_targets.clear();
+                self.overlay_focused_idx = None;
+            }
+            self.backend.begin_frame();
+            self.backend.submit_display_list(&composed);
+            self.backend.present();
+            self.last_display_list = composed;
+            self.last_viewport = Some(viewport);
         }
-        self.backend.begin_frame();
-        self.backend.submit_display_list(&composed);
-        self.backend.present();
-        self.last_display_list = composed;
         self.last_damage_rect = paint_stats.damage_rect;
 
         self.devtools.record_frame(

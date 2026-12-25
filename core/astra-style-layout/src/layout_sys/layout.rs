@@ -49,6 +49,27 @@ impl LayoutTree {
         self.bubble_dirty(parent_id);
     }
 
+    /// O(1) child attachment for freshly lowered trees where `child_id` is guaranteed unique
+    /// and not yet present in `parent_id`'s children list (avoids O(N²) `Vec::contains` scans).
+    pub fn attach_child_unique(&mut self, parent_id: u64, child_id: u64) {
+        let parent_already_dirty = if let Some(parent) = self.nodes.get_mut(&parent_id) {
+            debug_assert!(!parent.children.contains(&child_id));
+            let was_dirty = parent.dirty;
+            parent.children.push(child_id);
+            parent.dirty = true;
+            was_dirty
+        } else {
+            false
+        };
+        if let Some(child) = self.nodes.get_mut(&child_id) {
+            child.parent = Some(parent_id);
+            child.dirty = true;
+        }
+        if !parent_already_dirty {
+            self.bubble_dirty(parent_id);
+        }
+    }
+
     /// Marks `node_id` and its ancestors dirty without disturbing sibling subtrees.
     pub fn mark_dirty(&mut self, node_id: u64) {
         self.bubble_dirty(node_id);

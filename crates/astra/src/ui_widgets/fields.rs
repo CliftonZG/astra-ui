@@ -66,6 +66,7 @@ impl AstraApp {
 
     fn change_focus(&mut self, target: Option<u64>) {
         if let Some((previous, next)) = self.hit_targets.set_focus(target) {
+            self.semantics.set_focused(next);
             self.mark_focus_change_dirty(previous, next);
         }
     }

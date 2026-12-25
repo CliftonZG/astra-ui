@@ -487,6 +487,7 @@ impl AstraApp {
     }
 
     pub(crate) fn mark_focus_change_dirty(&mut self, prev: Option<u64>, next: Option<u64>) {
+        self.semantics.set_focused(next);
         if let Some(id) = prev {
             self.render.mark_paint_dirty(id);
         }
