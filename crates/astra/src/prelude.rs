@@ -7,7 +7,7 @@ pub use crate::events::{EventOutcome, PointerButton, UiEvent};
 pub use crate::lazy::{lazy_column, lazy_row, LazyColumn, LazyRow};
 pub use crate::rich_text::{rich_text, rich_text_from_styled, shared_text, RichText};
 pub use crate::rich_widgets::{
-    grid, image_view, rgba_image, text_editor, Grid, ImageView, TextEditor,
+    grid, image_view, rgba_image, rgba_image_id, text_editor, Grid, ImageView, TextEditor,
 };
 pub use crate::text_area::{text_area, TextArea};
 pub use crate::scroll::{scroll_view, ScrollView};
@@ -16,7 +16,9 @@ pub use crate::ui::{
     spacer, switch, text, text_field, vertical_divider, vstack, zstack, Container, Divider, Dot,
     Icon, Spacer,
 };
-pub use crate::ui_widgets::bindings::{checkbox_bind, slider_bind, switch_bind, text_field_bind};
+pub use crate::ui_widgets::bindings::{
+    checkbox_bind, slider_bind, switch_bind, text_field_bind, text_field_bind_id,
+};
 pub use crate::{col, component, row, txt, AstraApp};
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
 pub use astra_render::TextAlign;

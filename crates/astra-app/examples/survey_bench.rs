@@ -12,7 +12,6 @@ use astra_app::{run_app, AppConfig};
 const GRID: usize = 15;
 const SCALE: usize = 12;
 const TEX_SIZE: usize = GRID * SCALE;
-const MATRIX_TEX_ID: u64 = 900_001;
 
 fn matrix_bit(input: &str, row: usize, col: usize) -> bool {
     let in_tl = row < 3 && col < 3;
@@ -67,12 +66,12 @@ fn main() {
                     .font_size(18.0)
                     .bold(),
             )
-            .push(text_field_bind("Type text (IME supported)", "survey_input", content).size(360.0, 36.0))
+            .push(text_field_bind("Type text (IME supported)", content).size(360.0, 36.0))
             .push(
                 Text::new(format!("Echo ({} chars): {value}", value.chars().count()))
                     .font_size(14.0),
             )
-            .push(rgba_image(MATRIX_TEX_ID, TEX_SIZE as u32, TEX_SIZE as u32, bitmap))
+            .push(rgba_image(TEX_SIZE as u32, TEX_SIZE as u32, bitmap))
             .push(
                 HStack::new(8.0)
                     .push(

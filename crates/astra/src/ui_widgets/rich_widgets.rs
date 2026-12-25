@@ -126,11 +126,26 @@ pub fn image_view(texture_id: u64, width: f32, height: f32) -> ImageView {
 }
 
 /// Queues a dynamic RGBA8 bitmap (e.g. a QR code, chart, or `image::DynamicImage::into_rgba8()`)
-/// for upload into the active renderer backend and returns a declarative [`ImageView`].
+/// for upload into the active renderer backend using a stable ID derived from the callsite.
 ///
-/// Updates sharing the same `texture_id` coalesce cleanly before the next frame.
+/// Use [`rgba_image_id`] when rendering multiple dynamic images inside a loop.
+#[track_caller]
 #[must_use]
-pub fn rgba_image(texture_id: u64, width: u32, height: u32, rgba: Vec<u8>) -> ImageView {
+pub fn rgba_image(width: u32, height: u32, rgba: Vec<u8>) -> ImageView {
+    use std::hash::{Hash, Hasher};
+    let loc = std::panic::Location::caller();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    loc.file().hash(&mut h);
+    loc.line().hash(&mut h);
+    loc.column().hash(&mut h);
+    let id = 1_000_000_000_u64.wrapping_add(h.finish() % 1_000_000_000);
+    rgba_image_id(id, width, height, rgba)
+}
+
+/// Queues a dynamic RGBA8 bitmap with an explicit `texture_id` and returns a declarative
+/// [`ImageView`]. Updates sharing the same `texture_id` coalesce cleanly before the next frame.
+#[must_use]
+pub fn rgba_image_id(texture_id: u64, width: u32, height: u32, rgba: Vec<u8>) -> ImageView {
     let _ = astra_render::submit_rgba_image(texture_id, width, height, rgba);
     ImageView::new(texture_id, width as f32, height as f32)
 }

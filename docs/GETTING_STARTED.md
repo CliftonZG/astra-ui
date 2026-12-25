@@ -78,7 +78,7 @@ let volume = signal(0.5_f32);
 let query = signal(String::new());
 
 let settings = col![12.0;
-    text_field_bind("Search...", "search", query),
+    text_field_bind("Search...", query),
     switch_bind("Notifications", notifications),
     slider_bind(volume, 0.0, 1.0),
 ];
@@ -163,8 +163,8 @@ fn main() {
 ```
 
 For dynamic bitmaps (charts, QR codes, or `image::DynamicImage::into_rgba8()`), pass
-pixels directly to `rgba_image(id, width, height, rgba)` — the active backend uploads
-and coalesces updates automatically.
+pixels directly to `rgba_image(width, height, rgba)` — the active backend uploads
+and coalesces updates automatically (use `rgba_image_id` inside dynamic loops).
 
 Run any of the live examples to see the real pipeline:
 

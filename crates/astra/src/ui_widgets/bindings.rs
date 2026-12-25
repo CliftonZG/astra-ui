@@ -45,14 +45,30 @@ pub fn slider_bind(
     crate::ui::slider(state.get(), min, max).on_slider_change(move |v| state.set(v))
 }
 
-/// Two-way bound single-line [`astra_widgets::TextField`] driven directly by a `Copy` `CxSignal<String>`.
+/// Two-way bound single-line [`astra_widgets::TextField`] driven directly by a `Copy`
+/// `CxSignal<String>`, keyed automatically by its source callsite.
+///
+/// Use [`text_field_bind_id`] when calling inside a dynamic loop or when you need a specific
+/// `field_id` for `app.field_value(...)`.
+#[track_caller]
+#[must_use]
+pub fn text_field_bind(
+    placeholder: impl Into<String>,
+    value: CxSignal<String>,
+) -> ModifiedView<astra_widgets::TextField> {
+    let loc = std::panic::Location::caller();
+    let auto_id = format!("__bind_{}:{}:{}", loc.file(), loc.line(), loc.column());
+    text_field_bind_id(placeholder, &auto_id, value)
+}
+
+/// Two-way bound single-line [`astra_widgets::TextField`] with an explicit `field_id`.
 ///
 /// Tracks the previous value per `field_id` so:
 /// - Typing in the field updates `value` cleanly.
 /// - External `value.set(...)` calls (e.g., Preset / Reset buttons) update the field buffer.
 /// - Idle redraws perform zero redundant writes.
 #[must_use]
-pub fn text_field_bind(
+pub fn text_field_bind_id(
     placeholder: impl Into<String>,
     field_id: &str,
     value: CxSignal<String>,
