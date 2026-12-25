@@ -2,7 +2,7 @@
 use crate::measure::measure_view_node_with_env;
 use crate::reconcile::{
     build_layout, build_style, collect_nodes, diff_same_topology, parse_dir_override,
-    semantics_label_for_node, semantics_role_for_node, NodePatch, PrebuiltView, ReconcileStats,
+    semantics_label_for_node, semantics_role_for_node, NodePatch, ReconcileStats,
 };
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
@@ -60,7 +60,7 @@ impl AstraApp {
         if !patches.is_empty() {
             self.hit_targets
                 .rebuild_from_rects(&incoming, &self.last_rects);
-            self.widgets.mount(PrebuiltView(incoming));
+            self.widgets.mount_validated(incoming);
         }
         self.render_frame(root_id, constraints)
     }

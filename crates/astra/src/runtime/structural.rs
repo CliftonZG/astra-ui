@@ -1,5 +1,5 @@
 //! Keyed structural edits preserve surviving nodes and dispose removed lifetimes.
-use crate::reconcile::{collect_nodes, node_patch, PrebuiltView, ReconcileStats};
+use crate::reconcile::{collect_nodes, node_patch, ReconcileStats};
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
 use astra_style_layout::Constraints;
@@ -35,7 +35,7 @@ impl AstraApp {
         self.hit_targets
             .rebuild_from_rects(&incoming, &self.last_rects);
         let root = incoming.id.0;
-        self.widgets.mount(PrebuiltView(incoming));
+        self.widgets.mount_validated(incoming);
         self.last_reconcile = stats;
         self.render_frame(root, constraints)
     }

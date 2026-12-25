@@ -4,7 +4,7 @@
 use crate::measure::measure_view_node_with_env;
 use crate::reconcile::{
     build_layout, build_style, parse_dir_override, semantics_label_for_node,
-    semantics_role_for_node, PrebuiltView, ReconcileStats,
+    semantics_role_for_node, ReconcileStats,
 };
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
@@ -57,7 +57,7 @@ impl AstraApp {
         self.last_rects.clear();
         self.has_scroll_views = false;
         self.lower_view_node(&incoming, None);
-        self.widgets.mount(PrebuiltView(incoming));
+        self.widgets.mount_validated(incoming);
         self.restore_named_fields(fields);
         self.restore_named_scrolls(scrolls);
         self.apply_lazy_pending_offsets(pending_lazy);

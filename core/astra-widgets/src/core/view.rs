@@ -5,7 +5,6 @@ use crate::modifier_types::{
 };
 use crate::shared_string::SharedString;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Unique identifier for a view instance inside a [`WidgetTree`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -195,7 +194,7 @@ fn renumber(node: &mut ViewNode, next_id: &mut u64) {
 #[derive(Debug, Default)]
 pub struct WidgetTree {
     root: Option<ViewNode>,
-    index: BTreeMap<ViewId, String>,
+    node_count: usize,
     next_id: u64,
 }
 
@@ -210,14 +209,16 @@ impl WidgetTree {
         let mut next = 1;
         let node = view.into_node(&mut next);
         node.validate_keys();
+        self.mount_validated(node)
+    }
+
+    /// Installs an already-numbered, key-validated [`ViewNode`] tree without re-indexing into a
+    /// `BTreeMap` or re-running `validate_keys()`.
+    pub fn mount_validated(&mut self, node: ViewNode) -> ViewId {
         let root_id = node.id;
-        self.index.clear();
-        index_node(&node, &mut self.index);
-        let next = self
-            .index
-            .keys()
-            .next_back()
-            .map_or(1, |id| id.0.checked_add(1).expect("exhausted view IDs"));
+        let (count, max_id) = count_and_max_id(&node);
+        self.node_count = count;
+        let next = max_id.checked_add(1).expect("exhausted view IDs");
         self.next_id = self.next_id.max(next);
         self.root = Some(node);
         root_id
@@ -238,15 +239,19 @@ impl WidgetTree {
 
     #[must_use]
     pub fn node_count(&self) -> usize {
-        self.index.len()
+        self.node_count
     }
 }
 
-fn index_node(node: &ViewNode, index: &mut BTreeMap<ViewId, String>) {
-    index.insert(node.id, node.kind.clone());
+fn count_and_max_id(node: &ViewNode) -> (usize, u64) {
+    let mut count = 1usize;
+    let mut max_id = node.id.0;
     for child in &node.children {
-        index_node(child, index);
+        let (c, m) = count_and_max_id(child);
+        count += c;
+        max_id = max_id.max(m);
     }
+    (count, max_id)
 }
 
 #[cfg(test)]
