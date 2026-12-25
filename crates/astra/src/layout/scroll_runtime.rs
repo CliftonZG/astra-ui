@@ -485,9 +485,10 @@ impl AstraApp {
             Some(&mut extents),
         );
         self.extent_caches = extents;
-        let changed = rects != self.last_rects;
+        let mut changed = rects.len() != self.last_rects.len();
         for (&id, &rect) in &rects {
             if self.last_rects.get(&id) != Some(&rect) {
+                changed = true;
                 self.render.update_bounds(id, rect);
             }
         }

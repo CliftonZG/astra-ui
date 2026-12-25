@@ -319,19 +319,25 @@ impl AstraApp {
         let style_stats = self.styles.recalculate_dirty(&self.theme, &self.stylesheet);
         let layout_stats = self.layout.compute_layout(root_id, constraints);
 
+        let was_dirty_compose = self.compose_dirty;
+        self.compose_dirty = false;
+        let pending_scrolls = astra_widgets::take_pending_scrolls();
+        let has_pending_scrolls = !pending_scrolls.is_empty();
         // Measure first, then apply programmatic scrolls: a request to scroll to the end of
         // content that grew this frame must clamp against the new extent, not last frame's.
-        self.measure_scroll_content();
-        for (name, x, y) in astra_widgets::take_pending_scrolls() {
-            self.set_scroll_offset(&name, x, y);
+        if self.has_scroll_views {
+            self.measure_scroll_content();
+            for (name, x, y) in pending_scrolls {
+                self.set_scroll_offset(&name, x, y);
+            }
         }
-        self.sync_scroll_geometry();
+        if layout_stats.recomputed > 0 || was_dirty_compose || has_pending_scrolls || self.has_scroll_views {
+            self.sync_scroll_geometry();
+        }
 
         // Keep accessibility focus synchronized in O(1) when focus changes, and bounds
         // synchronized only when layout or remount updated geometry.
         let focused_id = self.hit_targets.focused_id();
-        let was_dirty_compose = self.compose_dirty;
-        self.compose_dirty = false;
         if focused_id != self.last_semantics_focus || was_dirty_compose {
             self.last_semantics_focus = focused_id;
             self.semantics.set_focused(focused_id);
@@ -364,7 +370,17 @@ impl AstraApp {
         let active_sb = self.dragging_scrollbar.map(|d| d.node_id);
         let clock_secs = self.clock_secs;
         let text_engine = &mut self.text_engine;
+        let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
         let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
+            // Skip shaping/painting nodes completely outside the viewport; any scroll or resize
+            // that brings them on-screen updates their bounds and marks them dirty again.
+            if rect.y + rect.height < 0.0
+                || rect.y > viewport.height
+                || rect.x + rect.width < 0.0
+                || rect.x > viewport.width
+            {
+                return DisplayList::new();
+            }
             if let Some(node) = nodes.get(&id) {
                 let is_rtl = layout.effective_rtl(id);
                 paint_view_node_with_scrollbar(
@@ -396,7 +412,6 @@ impl AstraApp {
             }
         });
 
-        let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
         let can_reuse_composed = !was_dirty_compose
             && layout_stats.recomputed == 0
             && paint_stats.repainted == 0
