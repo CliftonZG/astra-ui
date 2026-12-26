@@ -13,7 +13,8 @@ impl AstraApp {
     /// Returns the `SplitPane` node id that owns the given `"SplitDivider"` node, if any.
     pub(crate) fn split_owner_of_divider(&self, divider_id: u64) -> Option<u64> {
         self.nodes.values().find_map(|node| {
-            (node.kind == "SplitPane" && node.children.last().map(|c| c.id.0) == Some(divider_id))
+            (node.typed_kind() == astra_widgets::WidgetKind::SplitPane
+                && node.children.last().map(|c| c.id.0) == Some(divider_id))
                 .then_some(node.id.0)
         })
     }
@@ -265,7 +266,7 @@ impl AstraApp {
     pub(crate) fn is_split_divider_node(&self, id: u64) -> bool {
         self.nodes
             .get(&id)
-            .is_some_and(|n| n.kind == "SplitDivider")
+            .is_some_and(|n| n.typed_kind() == astra_widgets::WidgetKind::SplitDivider)
     }
 
     /// Captures a divider drag if the currently focused node is a `"SplitDivider"`. Records the

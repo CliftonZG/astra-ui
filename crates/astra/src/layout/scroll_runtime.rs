@@ -24,11 +24,14 @@ pub(crate) fn extract_lazy_pending_offsets(node: &mut ViewNode) -> Vec<PendingLa
 }
 
 fn collect_pending_offsets(node: &mut ViewNode, out: &mut Vec<PendingLazyOffset>) {
-    if matches!(node.kind.as_str(), "LazyColumn" | "LazyRow") {
+    if matches!(
+        node.typed_kind(),
+        astra_widgets::WidgetKind::LazyColumn | astra_widgets::WidgetKind::LazyRow
+    ) {
         if let Some(raw) = node.label.as_deref() {
             let (pending, stripped) = LazyMeta::strip_pending_offset(raw);
             if let Some(offset) = pending {
-                let axis = if node.kind == "LazyRow" {
+                let axis = if node.typed_kind() == astra_widgets::WidgetKind::LazyRow {
                     ScrollAxis::Horizontal
                 } else {
                     ScrollAxis::Vertical
@@ -140,7 +143,7 @@ impl AstraApp {
         let Some(state) = self.scroll_states.get(&node.id.0) else {
             return;
         };
-        let offset = if node.kind == "LazyRow" {
+        let offset = if node.typed_kind() == astra_widgets::WidgetKind::LazyRow {
             state.offset_x
         } else {
             state.offset_y
@@ -279,7 +282,7 @@ impl AstraApp {
                 }
             }
             AccessibilityAction::Increment | AccessibilityAction::Decrement => {
-                if node.kind == "SplitDivider" {
+                if node.typed_kind() == astra_widgets::WidgetKind::SplitDivider {
                     let increment = matches!(action, AccessibilityAction::Increment);
                     let outcome = if self.is_dock_divider(node_id) {
                         self.dock_divider_accessibility(node_id, increment)
@@ -443,7 +446,7 @@ impl AstraApp {
         let measured: Vec<(u64, (f32, f32))> = self
             .nodes
             .values()
-            .filter(|node| node.kind == "ScrollView")
+            .filter(|node| node.typed_kind() == astra_widgets::WidgetKind::ScrollView)
             .filter_map(|node| {
                 let frame = self.layout.rect(node.id.0)?;
                 let (mut right, mut bottom) = (frame.x, frame.y);

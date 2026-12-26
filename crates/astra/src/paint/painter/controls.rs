@@ -528,7 +528,12 @@ pub(super) fn paint_segmented_control(
         width: 1.0,
         color: with_alpha(text_col, 0.20),
     });
-    let (selected, segments) = astra_widgets::SegmentedControl::decode_label(label);
+    let Some(astra_widgets::ControlState::Segmented(seg_state)) =
+        astra_widgets::ControlState::from_node_parts("SegmentedControl", label, None)
+    else {
+        return;
+    };
+    let (selected, segments) = (seg_state.selected_index, seg_state.segments);
     if segments.is_empty() {
         return;
     }

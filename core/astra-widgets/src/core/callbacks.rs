@@ -54,7 +54,15 @@ impl CallbackBus {
 
     #[track_caller]
     pub fn register_click(&mut self, handler: impl FnMut() + 'static) -> String {
-        let key = self.inner.next_key(Location::caller());
+        self.register_click_at(Location::caller(), handler)
+    }
+
+    pub(crate) fn register_click_at(
+        &mut self,
+        loc: &'static Location<'static>,
+        handler: impl FnMut() + 'static,
+    ) -> String {
+        let key = self.inner.next_key(loc);
         self.inner.handlers.insert(key, Box::new(handler));
         format_key(CB_PREFIX, key)
     }
@@ -73,7 +81,15 @@ impl CallbackBus {
 
     #[track_caller]
     pub fn register_slider(&mut self, handler: impl FnMut(f32) + 'static) -> String {
-        let key = self.inner.next_key(Location::caller());
+        self.register_slider_at(Location::caller(), handler)
+    }
+
+    pub(crate) fn register_slider_at(
+        &mut self,
+        loc: &'static Location<'static>,
+        handler: impl FnMut(f32) + 'static,
+    ) -> String {
+        let key = self.inner.next_key(loc);
         self.inner.sliders.insert(key, Box::new(handler));
         format_key(SLIDER_PREFIX, key)
     }
@@ -92,7 +108,15 @@ impl CallbackBus {
 
     #[track_caller]
     pub fn register_text(&mut self, handler: impl FnMut(String) + 'static) -> String {
-        let key = self.inner.next_key(Location::caller());
+        self.register_text_at(Location::caller(), handler)
+    }
+
+    pub(crate) fn register_text_at(
+        &mut self,
+        loc: &'static Location<'static>,
+        handler: impl FnMut(String) + 'static,
+    ) -> String {
+        let key = self.inner.next_key(loc);
         self.inner.texts.insert(key, Box::new(handler));
         format_key(TEXT_PREFIX, key)
     }
@@ -161,7 +185,7 @@ impl WindowCallbacks {
 
 struct Registry {
     active_window: String,
-    windows: HashMap<String, WindowCallbacks>,
+    windows: HashMap<String, CallbackBus>,
 }
 
 impl Registry {
@@ -173,6 +197,14 @@ impl Registry {
     }
 
     fn current_mut(&mut self) -> &mut WindowCallbacks {
+        &mut self
+            .windows
+            .entry(self.active_window.clone())
+            .or_default()
+            .inner
+    }
+
+    fn current_bus_mut(&mut self) -> &mut CallbackBus {
         self.windows
             .entry(self.active_window.clone())
             .or_default()
@@ -190,7 +222,7 @@ pub fn set_active_callback_window(label: &str) {
 pub fn clear_window_click_handlers(label: &str) {
     CLICK_REGISTRY.with(|cell| {
         if let Some(win) = cell.borrow_mut().windows.get_mut(label) {
-            win.clear();
+            win.inner.clear();
         }
     });
 }
@@ -213,13 +245,7 @@ thread_local! {
 #[track_caller]
 pub fn register_click_handler(handler: impl FnMut() + 'static) -> String {
     let loc = Location::caller();
-    CLICK_REGISTRY.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        let cur = reg.current_mut();
-        let key = cur.next_key(loc);
-        cur.handlers.insert(key, Box::new(handler));
-        format_key(CB_PREFIX, key)
-    })
+    CLICK_REGISTRY.with(|cell| cell.borrow_mut().current_bus_mut().register_click_at(loc, handler))
 }
 
 /// Registers a normalized (`0.0..=1.0`) slider drag callback keyed by its caller location.
@@ -227,11 +253,9 @@ pub fn register_click_handler(handler: impl FnMut() + 'static) -> String {
 pub fn register_slider_handler(handler: impl FnMut(f32) + 'static) -> String {
     let loc = Location::caller();
     CLICK_REGISTRY.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        let cur = reg.current_mut();
-        let key = cur.next_key(loc);
-        cur.sliders.insert(key, Box::new(handler));
-        format_key(SLIDER_PREFIX, key)
+        cell.borrow_mut()
+            .current_bus_mut()
+            .register_slider_at(loc, handler)
     })
 }
 
@@ -264,13 +288,7 @@ pub fn is_slider_action(action_id: &str) -> bool {
 #[track_caller]
 pub fn register_text_handler(handler: impl FnMut(String) + 'static) -> String {
     let loc = Location::caller();
-    CLICK_REGISTRY.with(|cell| {
-        let mut reg = cell.borrow_mut();
-        let cur = reg.current_mut();
-        let key = cur.next_key(loc);
-        cur.texts.insert(key, Box::new(handler));
-        format_key(TEXT_PREFIX, key)
-    })
+    CLICK_REGISTRY.with(|cell| cell.borrow_mut().current_bus_mut().register_text_at(loc, handler))
 }
 
 /// Invokes the text-submit callback associated with `action_id` with `value`, returning `true` if
@@ -316,7 +334,7 @@ pub fn current_field_value(field_id: &str) -> Option<String> {
         let reg = cell.borrow();
         reg.windows
             .get(&reg.active_window)
-            .and_then(|w| w.field_values.get(field_id).cloned())
+            .and_then(|w| w.inner.field_values.get(field_id).cloned())
     })
 }
 

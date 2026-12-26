@@ -28,12 +28,12 @@ pub(crate) fn collect_rects(
         );
     }
 
-    if node.kind == "SplitPane" {
+    if node.typed_kind() == astra_widgets::WidgetKind::SplitPane {
         collect_split_rects(node, layout, states, offset, out, extents.as_deref_mut());
         return;
     }
 
-    if node.kind == "Dock" {
+    if node.typed_kind() == astra_widgets::WidgetKind::Dock {
         crate::dock_geometry::collect_dock_rects(
             node,
             layout,
@@ -45,7 +45,10 @@ pub(crate) fn collect_rects(
         return;
     }
 
-    if matches!(node.kind.as_str(), "LazyColumn" | "LazyRow") {
+    if matches!(
+        node.typed_kind(),
+        astra_widgets::WidgetKind::LazyColumn | astra_widgets::WidgetKind::LazyRow
+    ) {
         let state = states.get(&node.id.0).copied().unwrap_or_default();
         let (vis_x, vis_y) = state.visual_offset();
         let spec = node.label.as_deref().and_then(ScrollSpec::decode);
@@ -54,7 +57,7 @@ pub(crate) fn collect_rects(
             .as_deref()
             .map(LazyMeta::decode)
             .unwrap_or_default();
-        let is_row = node.kind == "LazyRow";
+        let is_row = node.typed_kind() == astra_widgets::WidgetKind::LazyRow;
         let fallback_extent = spec.map_or(1.0, |s| s.item_extent.max(1.0));
         let stride = fallback_extent + node.spacing.max(0.0);
         let is_rtl = layout.effective_rtl(node.id.0);

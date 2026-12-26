@@ -65,7 +65,8 @@ impl AstraApp {
     /// Returns the `"Dock"` node id that owns the given `"SplitDivider"` node, if any.
     pub(crate) fn dock_owner_of_divider(&self, divider_id: u64) -> Option<u64> {
         self.nodes.values().find_map(|node| {
-            (node.kind == "Dock" && node.children.iter().any(|c| c.id.0 == divider_id))
+            (node.typed_kind() == astra_widgets::WidgetKind::Dock
+                && node.children.iter().any(|c| c.id.0 == divider_id))
                 .then_some(node.id.0)
         })
     }
@@ -245,7 +246,9 @@ impl AstraApp {
 
     /// Whether `id` is a `"DockTab"` node.
     pub(crate) fn is_dock_tab(&self, id: u64) -> bool {
-        self.nodes.get(&id).is_some_and(|n| n.kind == "DockTab")
+        self.nodes
+            .get(&id)
+            .is_some_and(|n| n.typed_kind() == astra_widgets::WidgetKind::DockTab)
     }
 
     /// Parses a `"DockTab"` node's activate action `"{prefix}:activate:{pane}:{key}"` into
@@ -314,14 +317,21 @@ impl AstraApp {
     fn pane_tab_counts(&self, owner: u64) -> std::collections::BTreeMap<u64, usize> {
         let mut counts = std::collections::BTreeMap::new();
         if let Some(node) = self.nodes.get(&owner) {
-            for pane in node.children.iter().filter(|c| c.kind == "DockPane") {
+            for pane in node
+                .children
+                .iter()
+                .filter(|c| c.typed_kind() == astra_widgets::WidgetKind::DockPane)
+            {
                 let pid = pane
                     .modifiers
                     .key
                     .as_deref()
                     .and_then(|k| k.strip_prefix("pane:"))
                     .and_then(|s| s.parse::<u64>().ok());
-                let bar = pane.children.iter().find(|c| c.kind == "DockTabBar");
+                let bar = pane
+                    .children
+                    .iter()
+                    .find(|c| c.typed_kind() == astra_widgets::WidgetKind::DockTabBar);
                 if let (Some(pid), Some(bar)) = (pid, bar) {
                     counts.insert(pid, bar.children.len());
                 }
@@ -332,9 +342,10 @@ impl AstraApp {
 
     /// Finds the `"Dock"` node owning a `"DockTab"` descendant `id`.
     fn dock_owner_of_divider_or_tab(&self, id: u64) -> Option<u64> {
-        self.nodes
-            .values()
-            .find_map(|node| (node.kind == "Dock" && node_contains(node, id)).then_some(node.id.0))
+        self.nodes.values().find_map(|node| {
+            (node.typed_kind() == astra_widgets::WidgetKind::Dock && node_contains(node, id))
+                .then_some(node.id.0)
+        })
     }
 
     /// Cancels an in-progress tab drag. Returns an outcome when a drag was active.

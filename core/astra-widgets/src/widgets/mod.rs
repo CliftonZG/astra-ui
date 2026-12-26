@@ -6,6 +6,7 @@ pub mod ide_controls;
 pub mod placeholders;
 pub mod pro_controls;
 pub mod rich_controls;
+pub mod selection_controls;
 pub mod table;
 pub mod tree_table;
 pub mod value_controls;

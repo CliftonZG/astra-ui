@@ -17,7 +17,12 @@ pub(super) fn paint_radio_group(
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
-    let (selected, options) = astra_widgets::RadioGroup::decode_label(label);
+    let Some(astra_widgets::ControlState::RadioGroup(rg)) =
+        astra_widgets::ControlState::from_node_parts("RadioGroup", label, None)
+    else {
+        return;
+    };
+    let (selected, options) = (rg.selected_index, rg.options);
     if options.is_empty() {
         return;
     }
@@ -136,11 +141,16 @@ pub(super) fn paint_dropdown_select(
     } else {
         rect.x + rect.width - icon_sz - 8.0
     };
-    let (open, selected, placeholder, options) =
-        astra_widgets::DropdownSelect::decode_label(label);
-    let shown = selected
-        .and_then(|i| options.get(i).copied())
-        .unwrap_or(placeholder);
+    let Some(astra_widgets::ControlState::Dropdown(dd)) =
+        astra_widgets::ControlState::from_node_parts("DropdownSelect", label, None)
+    else {
+        return;
+    };
+    let shown = dd
+        .selected_index
+        .and_then(|i| dd.options.get(i))
+        .map_or(dd.placeholder.as_str(), String::as_str);
+    let (open, selected) = (dd.open, dd.selected_index);
     dl.push(DrawCommand::Icon {
         rect: Rect::new(icon_x, rect.y + (rect.height - icon_sz) * 0.5, icon_sz, icon_sz),
         name: if open {
@@ -213,14 +223,13 @@ pub(crate) fn compose_open_dropdown_overlays(
 ) {
     let text_col = to_rgba(theme.foreground);
     for (id, node) in nodes.iter() {
-        if node.kind != "DropdownSelect" {
+        let Some(astra_widgets::ControlState::Dropdown(dd)) = node.typed_state() else {
             continue;
-        }
+        };
         let Some(rect) = rects.get(id) else {
             continue;
         };
-        let raw = node.label.as_deref().unwrap_or("");
-        let (open, selected, _, options) = astra_widgets::DropdownSelect::decode_label(raw);
+        let (open, selected, options) = (dd.open, dd.selected_index, dd.options);
         if !open || options.is_empty() {
             continue;
         }
@@ -341,8 +350,10 @@ pub(super) fn paint_drag_value(
             with_alpha(text_col, 0.22)
         },
     });
-    let (v, _, _, _, suffix) = astra_widgets::DragValue::decode_label(label);
-    let shown = format!("{v:.2}{suffix}");
+    let shown = match astra_widgets::ControlState::from_node_parts("DragValue", label, None) {
+        Some(astra_widgets::ControlState::DragValue(dv)) => dv.display_text(),
+        _ => String::new(),
+    };
     if !shown.is_empty() {
         dl.push(DrawCommand::AlignedTextRun {
             rect,
@@ -467,8 +478,10 @@ pub(super) fn paint_spinbox(
     });
     let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
     let inner_w = (rect.width - btn_w * 2.0).max(0.0);
-    let (v, _, _, _) = astra_widgets::Spinbox::decode_label(label);
-    let shown = astra_widgets::Spinbox::format_value(v);
+    let shown = match astra_widgets::ControlState::from_node_parts("Spinbox", label, None) {
+        Some(astra_widgets::ControlState::Spinbox(sb)) => sb.format_value(),
+        _ => String::new(),
+    };
     if !shown.is_empty() {
         dl.push(DrawCommand::AlignedTextRun {
             rect: Rect::new(rect.x + btn_w, rect.y, inner_w, rect.height),
@@ -519,7 +532,12 @@ pub(super) fn paint_tab_row(
         y1: rect.y + rect.height - 0.5,
         color: with_alpha(text_col, 0.16),
     });
-    let (active, tabs) = astra_widgets::TabRow::decode_label(label);
+    let Some(astra_widgets::ControlState::TabRow(tr)) =
+        astra_widgets::ControlState::from_node_parts("TabRow", label, None)
+    else {
+        return;
+    };
+    let (active, tabs) = (tr.active_index, tr.tabs);
     if tabs.is_empty() {
         return;
     }

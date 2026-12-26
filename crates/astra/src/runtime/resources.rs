@@ -361,8 +361,8 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
         return raw.to_owned();
     };
     let args = node.modifiers.resource_args.as_deref();
-    match node.kind.as_str() {
-        "Switch" => {
+    match node.typed_kind() {
+        astra_widgets::WidgetKind::Switch => {
             let (fallback, state) = crate::measure::split_bool_suffix(raw);
             let text = env.resolve(key, args, fallback);
             match state {
@@ -370,7 +370,7 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
                 None => text,
             }
         }
-        "Checkbox" => {
+        astra_widgets::WidgetKind::Checkbox => {
             let (fallback, checked, indeterminate) = crate::measure::split_checkbox_state(raw);
             let text = env.resolve(key, args, fallback);
             if indeterminate {
@@ -381,7 +381,7 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
                 text
             }
         }
-        "TextEditor" => {
+        astra_widgets::WidgetKind::TextEditor => {
             if let Some((dims, fallback)) = raw.split_once('|') {
                 let text = env.resolve(key, args, fallback);
                 format!("{dims}|{text}")
@@ -389,7 +389,7 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
                 env.resolve(key, args, raw)
             }
         }
-        "TextArea" => {
+        astra_widgets::WidgetKind::TextArea => {
             if let Some((dims, fallback)) = raw.split_once('|') {
                 let text = env.resolve(key, args, fallback);
                 format!("{dims}|{text}")
@@ -404,10 +404,10 @@ pub(crate) fn resolve_node_label(node: &astra_widgets::ViewNode, env: &ResourceE
 /// Resolves the accessibility semantics label for a node against `env`.
 #[must_use]
 pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &ResourceEnv) -> String {
-    if node.kind == "SplitDivider" {
+    if node.typed_kind() == astra_widgets::WidgetKind::SplitDivider {
         return "Split divider".to_owned();
     }
-    if node.kind == "RichText" {
+    if node.typed_kind() == astra_widgets::WidgetKind::RichText {
         return node
             .label
             .as_deref()
@@ -419,13 +419,17 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
     if node.modifiers.resource_key.is_none() {
         return resolved;
     }
-    match node.kind.as_str() {
-        "Switch" => crate::measure::split_bool_suffix(&resolved).0.to_owned(),
-        "Checkbox" => crate::measure::split_checkbox_state(&resolved).0.to_owned(),
-        "TextEditor" => crate::rich_widgets::decode_editor_spec(&resolved)
+    match node.typed_kind() {
+        astra_widgets::WidgetKind::Switch => {
+            crate::measure::split_bool_suffix(&resolved).0.to_owned()
+        }
+        astra_widgets::WidgetKind::Checkbox => {
+            crate::measure::split_checkbox_state(&resolved).0.to_owned()
+        }
+        astra_widgets::WidgetKind::TextEditor => crate::rich_widgets::decode_editor_spec(&resolved)
             .2
             .to_owned(),
-        "TextArea" => crate::text_area::decode_textarea_spec(&resolved)
+        astra_widgets::WidgetKind::TextArea => crate::text_area::decode_textarea_spec(&resolved)
             .4
             .to_owned(),
         _ => resolved,
