@@ -76,7 +76,7 @@ pub use callbacks::{
     invoke_slider_handler, invoke_text_handler, is_slider_action, is_text_action,
     publish_field_values, register_click_handler, register_slider_handler, register_text_handler,
     request_scroll_offset, request_set_field_value, set_active_callback_window,
-    take_pending_field_writes, take_pending_scrolls,
+    take_pending_field_writes, take_pending_scrolls, CallbackBus,
 };
 pub use caret_blink::{CaretBlinkMode, CaretBlinkState};
 pub use code_metrics::CodeEditorMetrics;

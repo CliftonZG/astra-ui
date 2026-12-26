@@ -37,6 +37,95 @@ struct WindowCallbacks {
     pending_scrolls: Vec<(String, f32, f32)>,
 }
 
+/// Per-app owned callback bus wrapping [`WindowCallbacks`] so hosts and parallel tests can
+/// register and invoke closures directly on an `AstraApp` without `thread_local!` coupling.
+#[derive(Default)]
+pub struct CallbackBus {
+    inner: WindowCallbacks,
+}
+
+impl CallbackBus {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: WindowCallbacks::new(),
+        }
+    }
+
+    #[track_caller]
+    pub fn register_click(&mut self, handler: impl FnMut() + 'static) -> String {
+        let key = self.inner.next_key(Location::caller());
+        self.inner.handlers.insert(key, Box::new(handler));
+        format!("{CB_PREFIX}{}_{}", key.0, key.1)
+    }
+
+    pub fn invoke_click(&mut self, action_id: &str) -> bool {
+        let Some(key) = parse_key(CB_PREFIX, action_id) else {
+            return false;
+        };
+        let Some(mut handler) = self.inner.handlers.remove(&key) else {
+            return false;
+        };
+        handler();
+        self.inner.handlers.entry(key).or_insert(handler);
+        true
+    }
+
+    #[track_caller]
+    pub fn register_slider(&mut self, handler: impl FnMut(f32) + 'static) -> String {
+        let key = self.inner.next_key(Location::caller());
+        self.inner.sliders.insert(key, Box::new(handler));
+        format!("{SLIDER_PREFIX}{}_{}", key.0, key.1)
+    }
+
+    pub fn invoke_slider(&mut self, action_id: &str, value: f32) -> bool {
+        let Some(key) = parse_key(SLIDER_PREFIX, action_id) else {
+            return false;
+        };
+        let Some(mut handler) = self.inner.sliders.remove(&key) else {
+            return false;
+        };
+        handler(value);
+        self.inner.sliders.entry(key).or_insert(handler);
+        true
+    }
+
+    #[track_caller]
+    pub fn register_text(&mut self, handler: impl FnMut(String) + 'static) -> String {
+        let key = self.inner.next_key(Location::caller());
+        self.inner.texts.insert(key, Box::new(handler));
+        format!("{TEXT_PREFIX}{}_{}", key.0, key.1)
+    }
+
+    pub fn invoke_text(&mut self, action_id: &str, value: &str) -> bool {
+        let Some(key) = parse_key(TEXT_PREFIX, action_id) else {
+            return false;
+        };
+        let Some(mut handler) = self.inner.texts.remove(&key) else {
+            return false;
+        };
+        handler(value.to_owned());
+        self.inner.texts.entry(key).or_insert(handler);
+        true
+    }
+
+    pub fn clear(&mut self) {
+        self.inner.callsite_counts.clear();
+        self.inner.handlers.clear();
+        self.inner.sliders.clear();
+        self.inner.texts.clear();
+        self.inner.field_values.clear();
+        self.inner.pending_writes.clear();
+        self.inner.pending_scrolls.clear();
+    }
+}
+
+impl Default for WindowCallbacks {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WindowCallbacks {
     fn new() -> Self {
         Self {
@@ -86,7 +175,7 @@ impl Registry {
     fn current_mut(&mut self) -> &mut WindowCallbacks {
         self.windows
             .entry(self.active_window.clone())
-            .or_insert_with(WindowCallbacks::new)
+            .or_default()
     }
 }
 

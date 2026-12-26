@@ -113,6 +113,8 @@ pub struct AstraApp {
     pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
     /// Typed per-node runtime state for interactive controls (single source of truth).
     pub(crate) control_states: runtime::id_map::IdMap<astra_widgets::ControlState>,
+    /// App-owned callback bus for isolated per-app click, slider, and text closures.
+    pub callbacks: astra_widgets::CallbackBus,
     /// App-owned custom `Canvas` draw callbacks (drained from staging on mount, zero global bleed).
     pub(crate) canvas_painters: ui_widgets::canvas_paint::CanvasPainterMap,
     /// Active pointer scrub capture for `RangeSlider`, `Knob`, or `DragValue`.
@@ -196,6 +198,7 @@ impl AstraApp {
             split_drag_origin: None,
             dragging_tab: None,
             control_states: runtime::id_map::IdMap::default(),
+            callbacks: astra_widgets::CallbackBus::new(),
             canvas_painters: std::collections::HashMap::new(),
             dragging_control: None,
             shift_held: false,
