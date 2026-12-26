@@ -159,6 +159,27 @@ fn measure_view_node_inner(
         "DockTab" => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
+        "RadioGroup" => ((text_w + 34.0).max(28.0), 24.0),
+        "Badge" => {
+            if display_label.is_empty() {
+                (8.0, 8.0)
+            } else {
+                ((text_w + 14.0).max(20.0), (line_h + 6.0).max(18.0))
+            }
+        }
+        "Chip" => ((text_w + 24.0).max(48.0), (line_h + 10.0).max(26.0)),
+        "SegmentedControl" => ((text_w + 32.0).max(88.0), (line_h + 12.0).max(30.0)),
+        "DropdownSelect" => ((text_w + 42.0).max(120.0), (line_h + 14.0).max(32.0)),
+        "DragValue" => ((text_w + 22.0).max(56.0), (line_h + 10.0).max(26.0)),
+        "RangeSlider" => (220.0, 24.0),
+        "CircularProgress" => (28.0, 28.0),
+        "Knob" => (44.0, 44.0),
+        "Spinbox" => ((text_w + 64.0).max(96.0), (line_h + 12.0).max(30.0)),
+        "Skeleton" => (
+            node.modifiers.width.unwrap_or(120.0),
+            node.modifiers.height.unwrap_or(16.0),
+        ),
+        "TabRow" => ((text_w + 28.0).max(120.0), (line_h + 16.0).max(34.0)),
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
