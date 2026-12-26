@@ -17,6 +17,35 @@ pub struct FontMetrics {
     pub units_per_em: u16,
 }
 
+impl FontMetrics {
+    /// Optical center of capital letters and digits measured down from the top of the line box.
+    #[must_use]
+    pub fn cap_height_center(&self) -> f32 {
+        (self.baseline - self.cap_height * 0.5).clamp(0.0, self.line_height)
+    }
+
+    /// Signed offset (`cap_height_center - line_height * 0.5`) to shift icons or badges onto
+    /// the visual cap-height midline instead of the geometric line-box center.
+    #[must_use]
+    pub fn optical_center_offset(&self) -> f32 {
+        self.cap_height_center() - self.line_height * 0.5
+    }
+
+    /// Top `y` coordinate for an icon of `icon_height` optically centered on a text line
+    /// whose box starts at `line_top` (matching SwiftUI / SF Symbols cap-height alignment).
+    #[must_use]
+    pub fn optical_icon_y(&self, line_top: f32, icon_height: f32) -> f32 {
+        line_top + self.cap_height_center() - icon_height * 0.5
+    }
+
+    /// Recommended icon bounding box size that matches this font's cap-height visually
+    /// (SF Symbols `medium` scale ≈ `1.18 × cap_height`, clamped to positive px).
+    #[must_use]
+    pub fn optical_icon_size(&self) -> f32 {
+        (self.cap_height * 1.18).max(1.0)
+    }
+}
+
 /// Snapped monospace grid metrics for code editors and terminal cell grids.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonoCellMetrics {
@@ -309,5 +338,28 @@ mod tests {
         );
         assert!(with_lig.width > 0.0);
         assert!(!with_lig.clusters.is_empty());
+    }
+
+    #[test]
+    fn optical_icon_alignment_matches_cap_height_midline() {
+        let fm = FontMetrics {
+            font_size: 13.0,
+            ascent: 11.4,
+            descent: 3.1,
+            line_height: 17.0,
+            baseline: 12.6,
+            x_height: 6.8,
+            cap_height: 9.4,
+            units_per_em: 1000,
+        };
+        let cap_mid = fm.cap_height_center();
+        assert!((cap_mid - 7.9).abs() < 1e-4);
+        // Cap midline sits above geometric line-box center (8.5).
+        assert!(fm.optical_center_offset() < 0.0);
+        // An icon of height 10.0 centers exactly on line_top + cap_mid.
+        let icon_y = fm.optical_icon_y(100.0, 10.0);
+        assert!((icon_y + 5.0 - (100.0 + cap_mid)).abs() < 1e-4);
+        // Recommended SF-Symbols-like size scales from cap-height.
+        assert!(fm.optical_icon_size() > fm.cap_height);
     }
 }
