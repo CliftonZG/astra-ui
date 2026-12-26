@@ -206,6 +206,257 @@ impl ControlState {
     }
 }
 
+/// Strongly typed widget discriminant covering every built-in Astra node kind plus
+/// [`WidgetKind::Custom`] for extension widgets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum WidgetKind {
+    VStack,
+    HStack,
+    ZStack,
+    Grid,
+    Container,
+    Box,
+    Spacer,
+    Divider,
+    VDivider,
+    SplitPane,
+    SplitDivider,
+    Dock,
+    DockPane,
+    DockTabBar,
+    DockTab,
+    Scaffold,
+    NavigationRail,
+    NavigationDrawer,
+    ModalBottomSheet,
+    Dialog,
+    AlertDialog,
+    Popover,
+    Tooltip,
+    ContextMenu,
+    DragWindowArea,
+    DragResizeWindowArea,
+    ScrollView,
+    LazyColumn,
+    LazyRow,
+    List,
+    Text,
+    RichText,
+    Icon,
+    Dot,
+    Image,
+    Gradient,
+    Canvas,
+    Button,
+    TextField,
+    TextEditor,
+    TextArea,
+    Switch,
+    Checkbox,
+    RadioGroup,
+    Slider,
+    RangeSlider,
+    ProgressBar,
+    CircularProgress,
+    Badge,
+    Chip,
+    SegmentedControl,
+    DropdownSelect,
+    Skeleton,
+    DragValue,
+    Knob,
+    Spinbox,
+    TabRow,
+    Custom(String),
+}
+
+impl WidgetKind {
+    /// Parses a stringly-typed `ViewNode::kind` into a strongly typed [`WidgetKind`].
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "VStack" => Self::VStack,
+            "HStack" => Self::HStack,
+            "ZStack" => Self::ZStack,
+            "Grid" => Self::Grid,
+            "Container" => Self::Container,
+            "Box" => Self::Box,
+            "Spacer" => Self::Spacer,
+            "Divider" => Self::Divider,
+            "VDivider" => Self::VDivider,
+            "SplitPane" => Self::SplitPane,
+            "SplitDivider" => Self::SplitDivider,
+            "Dock" => Self::Dock,
+            "DockPane" => Self::DockPane,
+            "DockTabBar" => Self::DockTabBar,
+            "DockTab" => Self::DockTab,
+            "Scaffold" => Self::Scaffold,
+            "NavigationRail" => Self::NavigationRail,
+            "NavigationDrawer" => Self::NavigationDrawer,
+            "ModalBottomSheet" => Self::ModalBottomSheet,
+            "Dialog" => Self::Dialog,
+            "AlertDialog" => Self::AlertDialog,
+            "Popover" => Self::Popover,
+            "Tooltip" => Self::Tooltip,
+            "ContextMenu" => Self::ContextMenu,
+            "DragWindowArea" => Self::DragWindowArea,
+            "DragResizeWindowArea" => Self::DragResizeWindowArea,
+            "ScrollView" => Self::ScrollView,
+            "LazyColumn" => Self::LazyColumn,
+            "LazyRow" => Self::LazyRow,
+            "List" => Self::List,
+            "Text" => Self::Text,
+            "RichText" => Self::RichText,
+            "Icon" => Self::Icon,
+            "Dot" => Self::Dot,
+            "Image" => Self::Image,
+            "Gradient" => Self::Gradient,
+            "Canvas" => Self::Canvas,
+            "Button" => Self::Button,
+            "TextField" => Self::TextField,
+            "TextEditor" => Self::TextEditor,
+            "TextArea" => Self::TextArea,
+            "Switch" => Self::Switch,
+            "Checkbox" => Self::Checkbox,
+            "RadioGroup" => Self::RadioGroup,
+            "Slider" => Self::Slider,
+            "RangeSlider" => Self::RangeSlider,
+            "ProgressBar" => Self::ProgressBar,
+            "CircularProgress" => Self::CircularProgress,
+            "Badge" => Self::Badge,
+            "Chip" => Self::Chip,
+            "SegmentedControl" => Self::SegmentedControl,
+            "DropdownSelect" => Self::DropdownSelect,
+            "Skeleton" => Self::Skeleton,
+            "DragValue" => Self::DragValue,
+            "Knob" => Self::Knob,
+            "Spinbox" => Self::Spinbox,
+            "TabRow" => Self::TabRow,
+            other => Self::Custom(other.to_owned()),
+        }
+    }
+
+    /// Returns the canonical string tag for this [`WidgetKind`].
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::VStack => "VStack",
+            Self::HStack => "HStack",
+            Self::ZStack => "ZStack",
+            Self::Grid => "Grid",
+            Self::Container => "Container",
+            Self::Box => "Box",
+            Self::Spacer => "Spacer",
+            Self::Divider => "Divider",
+            Self::VDivider => "VDivider",
+            Self::SplitPane => "SplitPane",
+            Self::SplitDivider => "SplitDivider",
+            Self::Dock => "Dock",
+            Self::DockPane => "DockPane",
+            Self::DockTabBar => "DockTabBar",
+            Self::DockTab => "DockTab",
+            Self::Scaffold => "Scaffold",
+            Self::NavigationRail => "NavigationRail",
+            Self::NavigationDrawer => "NavigationDrawer",
+            Self::ModalBottomSheet => "ModalBottomSheet",
+            Self::Dialog => "Dialog",
+            Self::AlertDialog => "AlertDialog",
+            Self::Popover => "Popover",
+            Self::Tooltip => "Tooltip",
+            Self::ContextMenu => "ContextMenu",
+            Self::DragWindowArea => "DragWindowArea",
+            Self::DragResizeWindowArea => "DragResizeWindowArea",
+            Self::ScrollView => "ScrollView",
+            Self::LazyColumn => "LazyColumn",
+            Self::LazyRow => "LazyRow",
+            Self::List => "List",
+            Self::Text => "Text",
+            Self::RichText => "RichText",
+            Self::Icon => "Icon",
+            Self::Dot => "Dot",
+            Self::Image => "Image",
+            Self::Gradient => "Gradient",
+            Self::Canvas => "Canvas",
+            Self::Button => "Button",
+            Self::TextField => "TextField",
+            Self::TextEditor => "TextEditor",
+            Self::TextArea => "TextArea",
+            Self::Switch => "Switch",
+            Self::Checkbox => "Checkbox",
+            Self::RadioGroup => "RadioGroup",
+            Self::Slider => "Slider",
+            Self::RangeSlider => "RangeSlider",
+            Self::ProgressBar => "ProgressBar",
+            Self::CircularProgress => "CircularProgress",
+            Self::Badge => "Badge",
+            Self::Chip => "Chip",
+            Self::SegmentedControl => "SegmentedControl",
+            Self::DropdownSelect => "DropdownSelect",
+            Self::Skeleton => "Skeleton",
+            Self::DragValue => "DragValue",
+            Self::Knob => "Knob",
+            Self::Spinbox => "Spinbox",
+            Self::TabRow => "TabRow",
+            Self::Custom(s) => s.as_str(),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_focusable_control(&self) -> bool {
+        matches!(
+            self,
+            Self::Button
+                | Self::Switch
+                | Self::Checkbox
+                | Self::RadioGroup
+                | Self::Slider
+                | Self::RangeSlider
+                | Self::Chip
+                | Self::SegmentedControl
+                | Self::DropdownSelect
+                | Self::DragValue
+                | Self::Knob
+                | Self::Spinbox
+                | Self::TabRow
+                | Self::TextField
+                | Self::TextEditor
+                | Self::TextArea
+                | Self::SplitDivider
+        )
+    }
+
+    #[must_use]
+    pub const fn is_text_input(&self) -> bool {
+        matches!(self, Self::TextField | Self::TextEditor | Self::TextArea)
+    }
+
+    #[must_use]
+    pub const fn is_scroll_container(&self) -> bool {
+        matches!(
+            self,
+            Self::ScrollView | Self::LazyColumn | Self::LazyRow | Self::List
+        )
+    }
+}
+
+impl crate::view::ViewNode {
+    /// Returns the strongly typed [`WidgetKind`] for this node.
+    #[must_use]
+    pub fn typed_kind(&self) -> WidgetKind {
+        WidgetKind::parse(&self.kind)
+    }
+
+    /// Parses this node's runtime state into a strongly typed [`ControlState`], if applicable.
+    #[must_use]
+    pub fn typed_state(&self) -> Option<ControlState> {
+        ControlState::from_node_parts(
+            &self.kind,
+            self.label.as_deref().unwrap_or(""),
+            self.modifiers.selected,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,5 +484,33 @@ mod tests {
                 assert_eq!(state, ControlState::Chip { selected: true });
             }
         }
+    }
+
+    #[test]
+    fn widget_kind_roundtrips_built_ins_and_custom() {
+        for tag in [
+            "VStack",
+            "HStack",
+            "Button",
+            "TextField",
+            "SegmentedControl",
+            "DropdownSelect",
+            "RadioGroup",
+            "TabRow",
+            "Canvas",
+            "Spinbox",
+            "RangeSlider",
+            "Knob",
+            "DragValue",
+            "Chip",
+            "MyCustomWidget",
+        ] {
+            let k = WidgetKind::parse(tag);
+            assert_eq!(k.as_str(), tag);
+        }
+        assert!(WidgetKind::SegmentedControl.is_focusable_control());
+        assert!(WidgetKind::TextEditor.is_text_input());
+        assert!(WidgetKind::LazyColumn.is_scroll_container());
+        assert!(!WidgetKind::Text.is_focusable_control());
     }
 }

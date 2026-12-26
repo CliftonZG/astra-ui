@@ -37,7 +37,7 @@ pub use core::{
 };
 pub use payload::{
     ControlState, DragValueState, DropdownState, KnobState, RadioGroupState, RangeSliderState,
-    SegmentedState, SpinboxState, TabRowState,
+    SegmentedState, SpinboxState, TabRowState, WidgetKind,
 };
 pub use modifiers::{either_view, EitherView};
 pub use dock::{
