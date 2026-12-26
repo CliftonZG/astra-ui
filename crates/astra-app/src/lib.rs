@@ -26,6 +26,7 @@ pub use windows::{WindowEntry, WindowManager};
 
 #[cfg(feature = "accesskit")]
 pub mod a11y;
+pub mod host;
 pub mod input;
 mod clipboard;
 mod wake;
@@ -45,7 +46,6 @@ use astra_widgets::{
 };
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::ModifiersState;
@@ -323,13 +323,15 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         if self.window.is_some() {
             return;
         }
-        let mut attrs = Window::default_attributes()
-            .with_title(&self.config.title)
-            .with_inner_size(LogicalSize::new(self.config.width, self.config.height));
-        if cfg!(feature = "accesskit") {
-            attrs = attrs.with_visible(false);
-        }
-        let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        let spec = host::HostedWindowSpec::desktop(
+            &self.config.title,
+            self.config.width as f64,
+            self.config.height as f64,
+        )
+        .with_unified_titlebar(false)
+        .with_vibrancy(false)
+        .with_initially_hidden(cfg!(feature = "accesskit"));
+        let window = host::create_hosted_window(event_loop, spec).expect("create window");
         self.scale_factor = window.scale_factor();
         let phys = window.inner_size();
         self.size = (
