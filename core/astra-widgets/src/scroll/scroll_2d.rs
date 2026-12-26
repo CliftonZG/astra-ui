@@ -489,7 +489,7 @@ impl ScrollState2D {
 /// Apple `UIScrollView` / `NSScrollView` rubber-band constant (WWDC 2018 *Designing Fluid Interfaces*).
 const RUBBER_BAND_C: f32 = 0.55;
 /// Tight desktop visual overscroll cap (px) so panes peek cleanly without floating away.
-const MAX_RUBBER_BAND_PX: f32 = 32.0;
+pub const MAX_RUBBER_BAND_PX: f32 = 32.0;
 
 /// Maps an unbounded pull distance `raw` (in logical px) to a damped visual overscroll distance.
 /// Closed-form so `10 × 10px` equals `1 × 100px`.
