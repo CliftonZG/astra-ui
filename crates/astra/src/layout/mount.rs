@@ -152,7 +152,7 @@ impl AstraApp {
 /// Stamps the paired sibling `Text` font size onto `Icon` children inside `HStack` rows so the
 /// painter shifts them onto the font's real cap-height midline while standalone icons remain
 /// geometrically centered.
-fn stamp_optical_icon_font_sizes(node: &mut ViewNode) {
+pub(crate) fn stamp_optical_icon_font_sizes(node: &mut ViewNode) {
     use astra_widgets::WidgetKind as K;
     if node.typed_kind() == K::HStack {
         let text_size = node
