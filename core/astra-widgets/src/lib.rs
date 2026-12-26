@@ -32,8 +32,12 @@ pub use canvas::Canvas;
 pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
 pub use core::identity;
 pub use core::{
-    callbacks, keymap, modifier_types, modifiers, pseudoclass, semantics, shared_string, shortcuts,
-    view,
+    callbacks, keymap, modifier_types, modifiers, payload, pseudoclass, semantics, shared_string,
+    shortcuts, view,
+};
+pub use payload::{
+    ControlState, DragValueState, DropdownState, KnobState, RadioGroupState, RangeSliderState,
+    SegmentedState, SpinboxState, TabRowState,
 };
 pub use modifiers::{either_view, EitherView};
 pub use dock::{

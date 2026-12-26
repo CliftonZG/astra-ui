@@ -3,6 +3,7 @@ pub mod identity;
 pub mod keymap;
 pub mod modifier_types;
 pub mod modifiers;
+pub mod payload;
 pub mod pseudoclass;
 pub mod semantics;
 pub mod shared_string;
