@@ -124,17 +124,15 @@ impl AstraApp {
             self.render.set_opacity(node.id.0, op);
         }
 
-        if matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
+        let kind = node.typed_kind();
+        if kind.is_text_input() {
             if let Some(name) = &node.modifiers.field_id {
                 let previous = self.named_fields.insert(name.clone(), node.id.0);
                 assert!(previous.is_none(), "duplicate field_id: {name}");
             }
             self.text_states.entry(node.id.0).or_default();
         }
-        if matches!(
-            node.kind.as_str(),
-            "ScrollView" | "LazyColumn" | "LazyRow" | "List"
-        ) {
+        if kind.is_scroll_container() {
             self.has_scroll_views = true;
         }
         if let Some(name) = &node.modifiers.scroll_id {
@@ -144,11 +142,7 @@ impl AstraApp {
                 state.offset_y = y;
             }
         }
-        if let Some(cs) = astra_widgets::ControlState::from_node_parts(
-            &node.kind,
-            node.label.as_deref().unwrap_or(""),
-            node.modifiers.selected,
-        ) {
+        if let Some(cs) = node.typed_state() {
             self.control_states.insert(node.id.0, cs);
         }
         self.nodes.insert(node.id.0, clone_for_map(node));
@@ -159,15 +153,16 @@ impl AstraApp {
 /// painter shifts them onto the font's real cap-height midline while standalone icons remain
 /// geometrically centered.
 fn stamp_optical_icon_font_sizes(node: &mut ViewNode) {
-    if node.kind == "HStack" {
+    use astra_widgets::WidgetKind as K;
+    if node.typed_kind() == K::HStack {
         let text_size = node
             .children
             .iter()
-            .find(|c| c.kind == "Text")
+            .find(|c| c.typed_kind() == K::Text)
             .map(|t| t.modifiers.font_size.unwrap_or(14.0).max(8.0));
         if let Some(ts) = text_size {
             for child in &mut node.children {
-                if child.kind == "Icon" && child.modifiers.font_size.is_none() {
+                if child.typed_kind() == K::Icon && child.modifiers.font_size.is_none() {
                     child.modifiers.font_size = Some(ts);
                 }
             }
@@ -182,9 +177,10 @@ fn stamp_optical_icon_font_sizes(node: &mut ViewNode) {
 /// child subtrees (which are already retained in `self.widgets`). Dock and SplitPane nodes keep
 /// their direct children so divider/tab queries continue to work without extra indirection.
 pub(crate) fn clone_for_map(node: &ViewNode) -> ViewNode {
+    use astra_widgets::WidgetKind as K;
     let children = if matches!(
-        node.kind.as_str(),
-        "Dock" | "DockPane" | "DockTabBar" | "SplitPane"
+        node.typed_kind(),
+        K::Dock | K::DockPane | K::DockTabBar | K::SplitPane
     ) {
         node.children.clone()
     } else {
@@ -217,7 +213,7 @@ pub(crate) fn validate_view(root: &ViewNode) {
         fields: &mut std::collections::BTreeSet<String>,
         scrolls: &mut std::collections::BTreeSet<String>,
     ) {
-        if matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
+        if node.typed_kind().is_text_input() {
             if let Some(name) = &node.modifiers.field_id {
                 assert!(fields.insert(name.clone()), "duplicate field_id: {name}");
             }

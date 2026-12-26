@@ -527,13 +527,16 @@ impl AstraApp {
     fn is_text_field_node(&self, id: u64) -> bool {
         self.nodes
             .get(&id)
-            .is_some_and(|n| matches!(n.kind.as_str(), "TextField" | "TextEditor" | "TextArea"))
+            .is_some_and(|n| n.typed_kind().is_text_input())
     }
 
     fn is_text_editor_node(&self, id: u64) -> bool {
-        self.nodes
-            .get(&id)
-            .is_some_and(|n| matches!(n.kind.as_str(), "TextEditor" | "TextArea"))
+        self.nodes.get(&id).is_some_and(|n| {
+            matches!(
+                n.typed_kind(),
+                astra_widgets::WidgetKind::TextEditor | astra_widgets::WidgetKind::TextArea
+            )
+        })
     }
 }
 

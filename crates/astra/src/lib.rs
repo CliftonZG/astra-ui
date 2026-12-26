@@ -578,7 +578,7 @@ impl AstraApp {
         }
         let action = if let Some(fid) = self.hit_targets.focused_id() {
             if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
-                if node.kind == "TextField" {
+                if node.typed_kind() == astra_widgets::WidgetKind::TextField {
                     let host_rtl = self.layout.effective_rtl(fid);
                     let state = self.text_states.entry(fid).or_default();
                     state.cursor =
@@ -606,7 +606,7 @@ impl AstraApp {
         if self
             .nodes
             .get(&fid)
-            .is_none_or(|n| !matches!(n.kind.as_str(), "TextField" | "TextEditor" | "TextArea"))
+            .is_none_or(|n| !n.typed_kind().is_text_input())
         {
             return false;
         }
@@ -630,7 +630,7 @@ impl AstraApp {
     pub fn focused_ime_cursor_rect(&self) -> Option<Rect> {
         let fid = self.hit_targets.focused_id()?;
         let node = self.nodes.get(&fid)?;
-        if !matches!(node.kind.as_str(), "TextField" | "TextEditor" | "TextArea") {
+        if !node.typed_kind().is_text_input() {
             return None;
         }
         self.last_rects

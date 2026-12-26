@@ -160,11 +160,12 @@ impl AstraApp {
             return None;
         }
         if let Some(node) = self.nodes.get(&target.id) {
-            match node.kind.as_str() {
-                "TextField" | "TextEditor" | "TextArea" => return Some("text"),
-                "SplitDivider" => {
+            use astra_widgets::WidgetKind as K;
+            match node.typed_kind() {
+                K::TextField | K::TextEditor | K::TextArea => return Some("text"),
+                K::SplitDivider => {
                     let is_vertical = self.nodes.values().any(|parent| {
-                        parent.kind == "SplitPane"
+                        parent.typed_kind() == K::SplitPane
                             && parent.children.iter().any(|c| c.id.0 == target.id)
                             && parent
                                 .label
@@ -180,10 +181,19 @@ impl AstraApp {
                         "col-resize"
                     });
                 }
-                "Button" | "DockTab" | "Switch" | "Checkbox" | "RadioGroup" | "Chip"
-                | "SegmentedControl" | "DropdownSelect" | "TabRow" | "Slider" | "RangeSlider"
-                | "Spinbox" => return Some("pointer"),
-                "Knob" | "DragValue" => return Some("grab"),
+                K::Button
+                | K::DockTab
+                | K::Switch
+                | K::Checkbox
+                | K::RadioGroup
+                | K::Chip
+                | K::SegmentedControl
+                | K::DropdownSelect
+                | K::TabRow
+                | K::Slider
+                | K::RangeSlider
+                | K::Spinbox => return Some("pointer"),
+                K::Knob | K::DragValue => return Some("grab"),
                 _ => {}
             }
         }

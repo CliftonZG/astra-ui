@@ -288,30 +288,12 @@ fn collect_targets(
     scroll_parent: Option<u64>,
     tree: &mut HitTestTree,
 ) {
+    let kind = node.typed_kind();
     let scrollable = crate::scroll::is_scroll_kind(&node.kind);
     let role = node.modifiers.role;
     let enabled = node.modifiers.enabled != Some(false);
     let role_interactive = role.is_some_and(SemanticsRoleTag::is_interactive);
-    let kind_focusable = matches!(
-        node.kind.as_str(),
-        "Button"
-            | "Switch"
-            | "Checkbox"
-            | "RadioGroup"
-            | "Slider"
-            | "RangeSlider"
-            | "Chip"
-            | "SegmentedControl"
-            | "DropdownSelect"
-            | "DragValue"
-            | "Knob"
-            | "Spinbox"
-            | "TabRow"
-            | "TextField"
-            | "TextEditor"
-            | "TextArea"
-            | "SplitDivider"
-    );
+    let kind_focusable = kind.is_focusable_control();
     // A container becomes a focusable control when it declares an interactive role (D5).
     let focusable = kind_focusable || role_interactive;
     let interactive = node.modifiers.on_click.is_some()
