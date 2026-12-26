@@ -168,7 +168,17 @@ fn measure_view_node_inner(
             }
         }
         "Chip" => ((text_w + 24.0).max(48.0), (line_h + 10.0).max(26.0)),
-        "SegmentedControl" => ((text_w + 32.0).max(88.0), (line_h + 12.0).max(30.0)),
+        "SegmentedControl" => {
+            let (_, segments) = astra_widgets::SegmentedControl::decode_label(raw_label);
+            let total_w: f32 = segments
+                .iter()
+                .map(|seg| {
+                    measure_label_width(seg, font_style, font_size, text_engine.as_deref_mut())
+                        + 22.0
+                })
+                .sum();
+            (total_w.max(88.0), (line_h + 12.0).max(30.0))
+        }
         "DropdownSelect" => ((text_w + 42.0).max(120.0), (line_h + 14.0).max(32.0)),
         "DragValue" => ((text_w + 22.0).max(56.0), (line_h + 10.0).max(26.0)),
         "RangeSlider" => (220.0, 24.0),

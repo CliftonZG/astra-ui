@@ -523,9 +523,38 @@ impl SegmentedControl {
     }
 }
 
+impl SegmentedControl {
+    /// Decodes the `(selected_index, segments)` tuple encoded into [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (usize, Vec<&str>) {
+        let mut parts = raw.split('\x1f');
+        if let Some(first) = parts.next() {
+            if let Ok(idx) = first.parse::<usize>() {
+                let segs: Vec<&str> = parts.collect();
+                if !segs.is_empty() {
+                    return (idx.min(segs.len() - 1), segs);
+                }
+            }
+        }
+        if raw.is_empty() {
+            (0, Vec::new())
+        } else {
+            (0, vec![raw])
+        }
+    }
+}
+
 impl View for SegmentedControl {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.selected_label().map(str::to_owned);
+        let label = if self.segments.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "{}\x1f{}",
+                self.selected_index,
+                self.segments.join("\x1f")
+            ))
+        };
         let modifiers = with_enabled(self.modifiers, self.enabled);
         leaf_node(next_id, "SegmentedControl", label, modifiers)
     }

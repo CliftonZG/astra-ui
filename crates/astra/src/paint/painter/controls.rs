@@ -491,7 +491,8 @@ pub(super) fn paint_chip(
     }
 }
 
-/// Paints a rounded track and active pill for [`astra_widgets::SegmentedControl`].
+/// Paints a rounded track with all segments and an elevated active pill for
+/// [`astra_widgets::SegmentedControl`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_segmented_control(
     rect: Rect,
@@ -514,29 +515,60 @@ pub(super) fn paint_segmented_control(
         width: 1.0,
         color: with_alpha(text_col, 0.20),
     });
-    let pill = Rect::new(
-        rect.x + 2.0,
-        rect.y + 2.0,
-        (rect.width - 4.0).max(0.0),
-        (rect.height - 4.0).max(0.0),
-    );
-    dl.push(DrawCommand::RoundedRect {
-        rect: pill,
-        radius: (r - 2.0).max(2.0),
-        color: if hovered {
-            blend(to_rgba(theme.surface), to_rgba(theme.accent), 0.16)
-        } else {
-            to_rgba(theme.surface)
-        },
-    });
-    if !label.is_empty() {
+    let (selected, segments) = astra_widgets::SegmentedControl::decode_label(label);
+    if segments.is_empty() {
+        return;
+    }
+    let inner_x = rect.x + 2.0;
+    let inner_y = rect.y + 2.0;
+    let inner_w = (rect.width - 4.0).max(0.0);
+    let inner_h = (rect.height - 4.0).max(0.0);
+    let seg_w = inner_w / segments.len() as f32;
+    let font_sz = font_size.clamp(10.0, 14.0);
+    for (idx, seg) in segments.iter().enumerate() {
+        let sx = inner_x + idx as f32 * seg_w;
+        let seg_rect = Rect::new(sx, inner_y, seg_w, inner_h);
+        let is_selected = idx == selected;
+        if is_selected {
+            dl.push(DrawCommand::RoundedRect {
+                rect: seg_rect,
+                radius: (r - 2.0).max(2.0),
+                color: if hovered {
+                    blend(to_rgba(theme.surface), to_rgba(theme.accent), 0.16)
+                } else {
+                    to_rgba(theme.surface)
+                },
+            });
+            dl.push(DrawCommand::RoundedBorder {
+                rect: seg_rect,
+                radius: (r - 2.0).max(2.0),
+                width: 1.0,
+                color: with_alpha(text_col, 0.18),
+            });
+        } else if idx > 0 && idx.saturating_sub(1) != selected {
+            dl.push(DrawCommand::Hairline {
+                x0: sx,
+                y0: inner_y + 4.0,
+                x1: sx,
+                y1: inner_y + inner_h - 4.0,
+                color: with_alpha(text_col, 0.14),
+            });
+        }
         dl.push(DrawCommand::AlignedTextRun {
-            rect: pill,
-            text: label.to_owned(),
-            font_size: font_size.clamp(10.0, 14.0),
-            style: TextWeightStyle::SansBold,
+            rect: seg_rect,
+            text: (*seg).to_owned(),
+            font_size: font_sz,
+            style: if is_selected {
+                TextWeightStyle::SansBold
+            } else {
+                TextWeightStyle::Sans
+            },
             align: TextAlign::Center,
-            color: text_col,
+            color: if is_selected {
+                text_col
+            } else {
+                with_alpha(text_col, 0.72)
+            },
         });
     }
 }
