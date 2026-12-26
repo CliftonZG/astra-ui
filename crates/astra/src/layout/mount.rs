@@ -29,6 +29,7 @@ impl AstraApp {
         constraints: Constraints,
     ) -> FrameProfile {
         let pending_lazy = crate::scroll_runtime::extract_lazy_pending_offsets(&mut incoming);
+        stamp_optical_icon_font_sizes(&mut incoming);
         let fields = self.take_named_fields();
         let scrolls = self.take_named_scrolls();
         self.text_states.clear();
@@ -141,6 +142,29 @@ impl AstraApp {
             }
         }
         self.nodes.insert(node.id.0, clone_for_map(node));
+    }
+}
+
+/// Stamps the paired sibling `Text` font size onto `Icon` children inside `HStack` rows so the
+/// painter shifts them onto the font's real cap-height midline while standalone icons remain
+/// geometrically centered.
+fn stamp_optical_icon_font_sizes(node: &mut ViewNode) {
+    if node.kind == "HStack" {
+        let text_size = node
+            .children
+            .iter()
+            .find(|c| c.kind == "Text")
+            .map(|t| t.modifiers.font_size.unwrap_or(14.0).max(8.0));
+        if let Some(ts) = text_size {
+            for child in &mut node.children {
+                if child.kind == "Icon" && child.modifiers.font_size.is_none() {
+                    child.modifiers.font_size = Some(ts);
+                }
+            }
+        }
+    }
+    for child in &mut node.children {
+        stamp_optical_icon_font_sizes(child);
     }
 }
 

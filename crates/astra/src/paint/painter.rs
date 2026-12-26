@@ -173,11 +173,25 @@ pub(crate) fn paint_view_node_with_scrollbar(
             });
         }
         "SplitDivider" => paint_split_divider(rect, label, text_col, &mut dl),
-        "Icon" => dl.push(DrawCommand::Icon {
-            rect,
-            name: label.to_owned(),
-            color: text_col,
-        }),
+        "Icon" => {
+            let icon_rect = match (node.modifiers.font_size, text_engine.as_deref()) {
+                (Some(paired_size), Some(engine)) => {
+                    let fm = engine.font_metrics(font_style, paired_size.max(8.0));
+                    Rect::new(
+                        rect.x,
+                        rect.y + fm.optical_center_offset(),
+                        rect.width,
+                        rect.height,
+                    )
+                }
+                _ => rect,
+            };
+            dl.push(DrawCommand::Icon {
+                rect: icon_rect,
+                name: label.to_owned(),
+                color: text_col,
+            });
+        }
         "Gradient" => {
             if let Some(cmd) = crate::ui_widgets::gradient::decode_gradient_command(label, rect, radius) {
                 dl.push(cmd);
