@@ -208,6 +208,22 @@ impl ScrollState2D {
         self.ignoring_momentum_tail
     }
 
+    /// Auto-releases an active gesture if it is overscrolled and no scroll activity arrived for
+    /// `idle_secs` (protects against delayed or dropped platform `TouchPhase::Ended` events
+    /// after fast flings). Returns `true` if a stalled gesture was released.
+    pub fn release_if_idle(&mut self, now_secs: f64, idle_secs: f64) -> bool {
+        if !self.gesture_active || (self.overscroll_x == 0.0 && self.overscroll_y == 0.0) {
+            return false;
+        }
+        let Some(last) = self.last_activity_secs else {
+            return false;
+        };
+        if now_secs.is_finite() && now_secs - last >= idle_secs {
+            return self.end_wheel_gesture(now_secs);
+        }
+        false
+    }
+
     /// Advances ONLY the overdamped overscroll rebound spring without re-clamping `offset_x`/`offset_y`.
     ///
     /// Safe for callers that manage their own content bounds; returns `false` once settled.
@@ -710,5 +726,20 @@ mod tests {
         }
         assert_eq!(s.overscroll_y, 0.0);
         assert_eq!(s.offset_y, 600.0);
+    }
+
+    #[test]
+    fn release_if_idle_recovers_from_delayed_touch_ended() {
+        let mut s = ScrollState2D::new().with_physics(ScrollPhysics::Bouncing);
+        let vp = (400.0, 300.0);
+        let content = (400.0, 900.0);
+        assert!(s.begin_wheel_gesture(1.0));
+        s.scroll_by(0.0, 700.0, vp, content);
+        s.mark_activity(1.02);
+        assert!(s.is_gesture_active());
+        assert!(!s.release_if_idle(1.05, 0.06));
+        assert!(s.release_if_idle(1.10, 0.06));
+        assert!(!s.is_gesture_active());
+        assert!(s.is_ignoring_momentum_tail());
     }
 }
