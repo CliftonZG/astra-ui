@@ -32,12 +32,21 @@ vertex Varying vs_grad(GradInstance inst [[stage_in]], uint vid [[vertex_id]]) {
 }
 
 fragment float4 fs_grad(Varying in [[stage_in]]) {
-    float2 dir = float2(cos(in.params.y), sin(in.params.y));
-    float t = clamp(dot(in.local_uv - 0.5, dir) + 0.5, 0.0, 1.0);
+    float2 p = (in.local_uv - 0.5) * 2.0 * in.half_size;
+    float r_raw = in.params.x;
+    float t;
+    if (r_raw < 0.0) {
+        r_raw = -r_raw - 1.0;
+        float gr = max(in.params.y, 1.0);
+        float d = clamp(length(p) / gr, 0.0, 1.0);
+        t = d * d * (3.0 - 2.0 * d);
+    } else {
+        float2 dir = float2(cos(in.params.y), sin(in.params.y));
+        t = clamp(dot(in.local_uv - 0.5, dir) + 0.5, 0.0, 1.0);
+    }
     float4 color = mix(in.start_color, in.end_color, t);
 
-    float2 p = (in.local_uv - 0.5) * 2.0 * in.half_size;
-    float r = min(in.params.x, min(in.half_size.x, in.half_size.y));
+    float r = min(r_raw, min(in.half_size.x, in.half_size.y));
     float2 q = abs(p) - in.half_size + r;
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
     float alpha = 1.0 - smoothstep(-0.75, 0.75, dist);

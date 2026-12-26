@@ -110,6 +110,12 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             start_color,
             end_color,
             ..
+        }
+        | DrawCommand::RadialGradient {
+            rect,
+            inner_color: start_color,
+            outer_color: end_color,
+            ..
         } => {
             let mid = ColorRgba {
                 r: (start_color.r + end_color.r) * 0.5,

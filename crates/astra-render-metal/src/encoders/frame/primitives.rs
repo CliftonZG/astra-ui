@@ -153,6 +153,26 @@ pub(crate) fn encode_gradient(
     });
 }
 
+/// Emits 1 instanced descriptor for a rounded radial gradient quad (reuses the gradient pipeline
+/// by encoding `-(radius + 1.0)` in `params.x` and `gradient_radius` in `params.y`).
+pub(crate) fn encode_radial_gradient(
+    out: &mut Vec<MetalGradientVertex>,
+    rect: Rect,
+    radius: f32,
+    gradient_radius: f32,
+    inner: ColorRgba,
+    outer: ColorRgba,
+    viewport: (f32, f32),
+) {
+    out.push(MetalGradientVertex {
+        rect_ndc: rect_to_ndc(rect, viewport),
+        start_color: [inner.r, inner.g, inner.b, inner.a],
+        end_color: [outer.r, outer.g, outer.b, outer.a],
+        half_size: [rect.width * 0.5, rect.height * 0.5],
+        params: [-(radius.max(0.0) + 1.0), gradient_radius.max(1.0)],
+    });
+}
+
 /// Emits 1 instanced descriptor for a rounded/solid image blit quad.
 pub(crate) fn encode_image(
     out: &mut Vec<MetalImageVertex>,

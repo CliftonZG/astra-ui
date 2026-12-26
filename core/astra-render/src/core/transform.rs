@@ -56,6 +56,10 @@ impl DrawCommand {
                 rect: rect.translate(dx, dy), radius: *radius, angle_deg: *angle_deg,
                 start_color: *start_color, end_color: *end_color,
             },
+            Self::RadialGradient { rect, radius, center: (cx, cy), gradient_radius, inner_color, outer_color } => Self::RadialGradient {
+                rect: rect.translate(dx, dy), radius: *radius, center: (*cx + dx, *cy + dy),
+                gradient_radius: *gradient_radius, inner_color: *inner_color, outer_color: *outer_color,
+            },
             Self::RoundedBorder { rect, radius, width, color } => Self::RoundedBorder {
                 rect: rect.translate(dx, dy), radius: *radius, width: *width, color: *color,
             },
@@ -209,6 +213,21 @@ impl DrawCommand {
                 angle_deg: *angle_deg,
                 start_color: start_color.scale_alpha(factor),
                 end_color: end_color.scale_alpha(factor),
+            },
+            Self::RadialGradient {
+                rect,
+                radius,
+                center,
+                gradient_radius,
+                inner_color,
+                outer_color,
+            } => Self::RadialGradient {
+                rect: *rect,
+                radius: *radius,
+                center: *center,
+                gradient_radius: *gradient_radius,
+                inner_color: inner_color.scale_alpha(factor),
+                outer_color: outer_color.scale_alpha(factor),
             },
             Self::RoundedBorder {
                 rect,

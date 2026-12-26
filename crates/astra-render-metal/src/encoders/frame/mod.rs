@@ -274,6 +274,30 @@ pub fn build_scissored_gradient_batches(
                     viewport,
                 );
             }
+            DrawCommand::RadialGradient {
+                rect,
+                radius,
+                gradient_radius,
+                inner_color,
+                outer_color,
+                ..
+            } => {
+                if clips
+                    .active_scissor(scale_factor, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
+                    continue;
+                }
+                primitives::encode_radial_gradient(
+                    &mut current,
+                    rect,
+                    radius,
+                    gradient_radius,
+                    color_to_linear(inner_color, opacity),
+                    color_to_linear(outer_color, opacity),
+                    viewport,
+                );
+            }
             _ => {}
         }
     }

@@ -165,6 +165,16 @@ pub enum DrawCommand {
         start_color: ColorRgba,
         end_color: ColorRgba,
     },
+    /// Smooth rounded radial gradient from `inner_color` at `center` (logical coords)
+    /// to `outer_color` at `gradient_radius` (logical pixels).
+    RadialGradient {
+        rect: Rect,
+        radius: f32,
+        center: (f32, f32),
+        gradient_radius: f32,
+        inner_color: ColorRgba,
+        outer_color: ColorRgba,
+    },
     RoundedBorder {
         rect: Rect,
         radius: f32,

@@ -366,6 +366,24 @@ impl RgbaCanvas {
                         std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
                     });
                 }
+                DrawCommand::RadialGradient {
+                    rect,
+                    radius,
+                    center,
+                    gradient_radius,
+                    inner_color,
+                    outer_color,
+                } => {
+                    let r = s(*rect);
+                    let (cx, cy) = (center.0 * scale, center.1 * scale);
+                    let gr = (gradient_radius * scale).max(1.0);
+                    let (a, b) = (rgba(*inner_color), rgba(*outer_color));
+                    self.fill_shape(r, radius * scale, 0.0, |px, py| {
+                        let t = ((px - cx).hypot(py - cy) / gr).clamp(0.0, 1.0);
+                        let s = t * t * (3.0 - 2.0 * t);
+                        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
+                    });
+                }
                 DrawCommand::Shadow {
                     rect,
                     radius,

@@ -197,6 +197,48 @@ pub fn tessellate_display_list_with_effects(
                     surface,
                 );
             }
+            DrawCommand::RadialGradient {
+                rect,
+                radius,
+                center,
+                gradient_radius,
+                inner_color,
+                outer_color,
+            } => {
+                let outer = scale_alpha(*outer_color, opacity);
+                let verts = &mut batches.last_mut().expect("batch").vertices;
+                if outer[3] > 0.0 {
+                    push_sdf_quad(
+                        verts,
+                        *rect,
+                        outer,
+                        SdfParams {
+                            radius: *radius,
+                            param1: 0.0,
+                            mode: 0.0,
+                        },
+                        surface,
+                    );
+                }
+                let inner = scale_alpha(*inner_color, opacity);
+                if inner[3] > 0.0 && *gradient_radius > 0.0 {
+                    let start = verts.len();
+                    push_ripple_quad(
+                        verts,
+                        RippleSpec {
+                            rect: *rect,
+                            radius: *radius,
+                            center: *center,
+                            ripple_radius: *gradient_radius,
+                        },
+                        inner,
+                        surface,
+                    );
+                    for v in &mut verts[start..] {
+                        v.params[2] = 5.0;
+                    }
+                }
+            }
             DrawCommand::RoundedBorder {
                 rect,
                 radius,

@@ -338,6 +338,9 @@ fn encode_command(
         DrawCommand::LinearGradient { rect, radius, angle_deg, start_color, end_color } => {
             encode_gradient(plan.gradients(scissor), *rect, *radius, *angle_deg, color_to_linear(*start_color, opacity), color_to_linear(*end_color, opacity), vp);
         }
+        DrawCommand::RadialGradient { rect, radius, gradient_radius, inner_color, outer_color, .. } => {
+            super::primitives::encode_radial_gradient(plan.gradients(scissor), *rect, *radius, *gradient_radius, color_to_linear(*inner_color, opacity), color_to_linear(*outer_color, opacity), vp);
+        }
         DrawCommand::ImageBlit { rect, texture_id } => {
             let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
             encode_image(plan.image(scissor, *texture_id), *rect, 0.0, color_to_linear(white, opacity), vp);
