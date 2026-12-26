@@ -335,6 +335,9 @@ impl AstraApp {
             if let Some(outcome) = self.cancel_scrollbar_drag() {
                 return outcome;
             }
+            if let Some(outcome) = self.cancel_control_drag() {
+                return outcome;
+            }
             if let Some(outcome) = self.cancel_split_drag() {
                 return outcome;
             }

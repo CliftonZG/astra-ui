@@ -156,6 +156,40 @@ impl AstraApp {
         self.dragging_control.take().is_some()
     }
 
+    /// Cancels an active control drag on `Escape`, restoring its pre-drag value.
+    pub(crate) fn cancel_control_drag(&mut self) -> Option<EventOutcome> {
+        let drag = self.dragging_control.take()?;
+        let node = self.nodes.get_mut(&drag.node_id)?;
+        match drag.kind {
+            ControlDragKind::RangeLower | ControlDragKind::RangeUpper => {
+                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
+                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+                if drag.kind == ControlDragKind::RangeLower {
+                    lo = (drag.start_val as f32).clamp(0.0, hi);
+                } else {
+                    hi = (drag.start_val as f32).clamp(lo, 1.0);
+                }
+                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
+            }
+            ControlDragKind::Knob => {
+                node.label = Some(format!("{:.4}", drag.start_val.clamp(0.0, 1.0)).into());
+            }
+            ControlDragKind::DragValue => {
+                let (_, mn, mx, speed, suf) =
+                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
+                node.label = Some(
+                    format!("{}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}", drag.start_val).into(),
+                );
+            }
+        }
+        self.render.mark_paint_dirty(drag.node_id);
+        Some(EventOutcome {
+            action: None,
+            needs_redraw: true,
+            handled: true,
+        })
+    }
+
     /// Applies control-specific primary click selection/toggling on `node_id` at `(x, y)`.
     /// Returns the refined action identifier when the click updated control state.
     pub(crate) fn handle_control_pointer_click(
@@ -744,5 +778,28 @@ mod tests {
         });
         assert_eq!(mv.action.as_deref(), Some(format!("range:{rs_id}:0.20..0.90").as_str()));
         app.dispatch_event(UiEvent::PointerUp);
+
+        // Escape cancels an active Knob drag and restores the pre-drag value (0.70).
+        app.dispatch_event(UiEvent::PointerDown {
+            x: kr.x + kr.width * 0.5,
+            y: cy,
+        });
+        app.dispatch_event(UiEvent::PointerMove {
+            x: kr.x + kr.width * 0.5,
+            y: cy - 60.0,
+        });
+        assert_eq!(
+            app.nodes.get(&knob_id).unwrap().label.as_deref(),
+            Some("1.0000")
+        );
+        let esc = app.dispatch_event(UiEvent::KeyDown {
+            key: "Escape".into(),
+            mods: KeyMods::default(),
+        });
+        assert!(esc.handled && esc.needs_redraw);
+        assert_eq!(
+            app.nodes.get(&knob_id).unwrap().label.as_deref(),
+            Some("0.7000")
+        );
     }
 }

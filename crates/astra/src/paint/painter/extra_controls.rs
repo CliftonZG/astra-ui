@@ -173,6 +173,79 @@ pub(super) fn paint_dropdown_select(
             },
         });
     }
+    if open && !options.is_empty() {
+        let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
+        let menu_h = options.len().min(8) as f32 * row_h + 8.0;
+        let menu = Rect::new(rect.x, rect.y + rect.height + 4.0, rect.width, menu_h);
+        dl.push(DrawCommand::Shadow {
+            rect: menu,
+            radius: r,
+            blur: 10.0,
+            color: ColorRgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.28,
+            },
+        });
+        dl.push(DrawCommand::RoundedRect {
+            rect: menu,
+            radius: r,
+            color: to_rgba(theme.surface),
+        });
+        dl.push(DrawCommand::RoundedBorder {
+            rect: menu,
+            radius: r,
+            width: 1.0,
+            color: with_alpha(text_col, 0.22),
+        });
+        for (idx, opt) in options.iter().take(8).enumerate() {
+            let row = Rect::new(
+                menu.x + 4.0,
+                menu.y + 4.0 + idx as f32 * row_h,
+                (menu.width - 8.0).max(0.0),
+                row_h,
+            );
+            let is_sel = selected == Some(idx);
+            if is_sel {
+                dl.push(DrawCommand::RoundedRect {
+                    rect: row,
+                    radius: 4.0,
+                    color: with_alpha(to_rgba(theme.accent), 0.16),
+                });
+                dl.push(DrawCommand::Icon {
+                    rect: Rect::new(
+                        row.x + row.width - 16.0,
+                        row.y + (row.height - 10.0) * 0.5,
+                        10.0,
+                        10.0,
+                    ),
+                    name: "check".into(),
+                    color: to_rgba(theme.accent),
+                });
+            }
+            dl.push(DrawCommand::AlignedTextRun {
+                rect: Rect::new(row.x + 8.0, row.y, (row.width - 28.0).max(0.0), row.height),
+                text: (*opt).to_owned(),
+                font_size,
+                style: if is_sel {
+                    TextWeightStyle::SansBold
+                } else {
+                    TextWeightStyle::Sans
+                },
+                align: if is_rtl {
+                    TextAlign::End
+                } else {
+                    TextAlign::Start
+                },
+                color: if is_sel {
+                    to_rgba(theme.accent)
+                } else {
+                    text_col
+                },
+            });
+        }
+    }
 }
 
 /// Paints a soft shimmer placeholder rectangle for [`astra_widgets::Skeleton`].
