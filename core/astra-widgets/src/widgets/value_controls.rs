@@ -87,17 +87,47 @@ impl DragValue {
             None => format!("{:.2}", self.value),
         }
     }
+    /// Decodes `(value, min, max, speed, suffix)` from [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (f64, f64, f64, f64, &str) {
+        let mut parts = raw.split('\x1f');
+        if let (Some(v), Some(mn), Some(mx), Some(sp), Some(suf)) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) {
+            if let (Ok(v), Ok(mn), Ok(mx), Ok(sp)) = (
+                v.parse::<f64>(),
+                mn.parse::<f64>(),
+                mx.parse::<f64>(),
+                sp.parse::<f64>(),
+            ) {
+                let sp = if sp.is_finite() && sp > 0.0 { sp } else { 1.0 };
+                return (v.clamp(mn, mx), mn, mx, sp, suf);
+            }
+        }
+        let v = raw.parse::<f64>().unwrap_or(0.0);
+        (v, f64::NEG_INFINITY, f64::INFINITY, 1.0, "")
+    }
 }
 
 impl View for DragValue {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let id = ViewId(*next_id);
         *next_id += 1;
-        let label = self.display_text();
+        let suffix = self.suffix.as_deref().unwrap_or("");
         ViewNode {
             id,
             kind: "DragValue".into(),
-            label: Some(label.into()),
+            label: Some(
+                format!(
+                    "{}\x1f{}\x1f{}\x1f{}\x1f{suffix}",
+                    self.value, self.min, self.max, self.speed
+                )
+                .into(),
+            ),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),

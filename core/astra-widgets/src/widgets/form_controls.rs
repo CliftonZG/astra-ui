@@ -651,12 +651,40 @@ impl DropdownSelect {
     }
 }
 
+impl DropdownSelect {
+    /// Decodes `(open, selected_index, placeholder, options)` from [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (bool, Option<usize>, &str, Vec<&str>) {
+        let mut parts = raw.split('\x1f');
+        if let (Some(open_s), Some(sel_s), Some(placeholder)) =
+            (parts.next(), parts.next(), parts.next())
+        {
+            if open_s == "0" || open_s == "1" {
+                let open = open_s == "1";
+                let options: Vec<&str> = parts.collect();
+                let selected = if sel_s == "-" {
+                    None
+                } else {
+                    sel_s.parse::<usize>().ok().filter(|&i| i < options.len())
+                };
+                return (open, selected, placeholder, options);
+            }
+        }
+        (false, None, raw, Vec::new())
+    }
+}
+
 impl View for DropdownSelect {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self
-            .selected_label()
-            .unwrap_or(&self.placeholder)
-            .to_owned();
+        let open = if self.open { "1" } else { "0" };
+        let sel = self
+            .selected_index
+            .map_or_else(|| "-".to_owned(), |i| i.to_string());
+        let label = format!(
+            "{open}\x1f{sel}\x1f{}\x1f{}",
+            self.placeholder,
+            self.options.join("\x1f")
+        );
         let modifiers = with_enabled(self.modifiers, self.enabled);
         leaf_node(next_id, "DropdownSelect", Some(label), modifiers)
     }

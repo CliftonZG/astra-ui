@@ -189,12 +189,30 @@ fn measure_view_node_inner(
                 .sum();
             (total_w.max(88.0), (line_h + 12.0).max(30.0))
         }
-        "DropdownSelect" => ((text_w + 42.0).max(120.0), (line_h + 14.0).max(32.0)),
-        "DragValue" => ((text_w + 22.0).max(56.0), (line_h + 10.0).max(26.0)),
+        "DropdownSelect" => {
+            let (_, selected, placeholder, options) =
+                astra_widgets::DropdownSelect::decode_label(raw_label);
+            let shown = selected
+                .and_then(|i| options.get(i).copied())
+                .unwrap_or(placeholder);
+            let w = measure_label_width(shown, font_style, font_size, text_engine.as_deref_mut());
+            ((w + 42.0).max(120.0), (line_h + 14.0).max(32.0))
+        }
+        "DragValue" => {
+            let (v, _, _, _, suf) = astra_widgets::DragValue::decode_label(raw_label);
+            let shown = format!("{v:.2}{suf}");
+            let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
+            ((w + 22.0).max(56.0), (line_h + 10.0).max(26.0))
+        }
         "RangeSlider" => (220.0, 24.0),
         "CircularProgress" => (28.0, 28.0),
         "Knob" => (44.0, 44.0),
-        "Spinbox" => ((text_w + 64.0).max(96.0), (line_h + 12.0).max(30.0)),
+        "Spinbox" => {
+            let (v, _, _, _) = astra_widgets::Spinbox::decode_label(raw_label);
+            let shown = astra_widgets::Spinbox::format_value(v);
+            let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
+            ((w + 64.0).max(96.0), (line_h + 12.0).max(30.0))
+        }
         "Skeleton" => (
             node.modifiers.width.unwrap_or(120.0),
             node.modifiers.height.unwrap_or(16.0),

@@ -112,6 +112,36 @@ impl Spinbox {
     pub fn decrement(&mut self) {
         self.value = (self.value - self.step).clamp(self.min, self.max);
     }
+    /// Decodes `(value, min, max, step)` from [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (f64, f64, f64, f64) {
+        let mut parts = raw.split('\x1f');
+        if let (Some(v), Some(mn), Some(mx), Some(st)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        {
+            if let (Ok(v), Ok(mn), Ok(mx), Ok(st)) = (
+                v.parse::<f64>(),
+                mn.parse::<f64>(),
+                mx.parse::<f64>(),
+                st.parse::<f64>(),
+            ) {
+                let st = if st.is_finite() && st > 0.0 { st } else { 1.0 };
+                return (v.clamp(mn, mx), mn, mx, st);
+            }
+        }
+        let v = raw.parse::<f64>().unwrap_or(0.0);
+        (v, f64::NEG_INFINITY, f64::INFINITY, 1.0)
+    }
+
+    /// Formats a spinbox numeric value without trailing `.00` noise for integers.
+    #[must_use]
+    pub fn format_value(v: f64) -> String {
+        if (v - v.round()).abs() < 1e-6 {
+            format!("{:.0}", v.round())
+        } else {
+            format!("{v:.2}")
+        }
+    }
 }
 
 impl View for Spinbox {
@@ -121,7 +151,7 @@ impl View for Spinbox {
         ViewNode {
             id,
             kind: "Spinbox".into(),
-            label: Some(format!("{}", self.value).into()),
+            label: Some(format!("{}\x1f{}\x1f{}\x1f{}", self.value, self.min, self.max, self.step).into()),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),

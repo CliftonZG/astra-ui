@@ -75,26 +75,39 @@ impl AstraApp {
             }
             "Spinbox" => {
                 let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
-                let delta = if x < rect.x + btn_w {
+                let dir = if x < rect.x + btn_w {
                     -1.0
                 } else if x > rect.x + rect.width - btn_w {
                     1.0
                 } else {
                     return base_action;
                 };
-                let cur = node
-                    .label
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let next = cur + delta;
-                node.label = Some(format_num(next).into());
+                let (cur, mn, mx, step) =
+                    astra_widgets::Spinbox::decode_label(node.label.as_deref().unwrap_or("0"));
+                let next = (cur + dir * step).clamp(mn, mx);
+                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{step}").into());
                 self.render.mark_paint_dirty(node_id);
+                let formatted = astra_widgets::Spinbox::format_value(next);
                 Some(format!(
-                    "{}:{}",
-                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
-                    format_num(next)
+                    "{}:{formatted}",
+                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}"))
                 ))
+            }
+            "DropdownSelect" => {
+                let (open, sel, placeholder, options) = astra_widgets::DropdownSelect::decode_label(
+                    node.label.as_deref().unwrap_or(""),
+                );
+                let next_open = if open { "0" } else { "1" };
+                let sel_s = sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
+                node.label = Some(
+                    format!("{next_open}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f"))
+                        .into(),
+                );
+                self.render.mark_paint_dirty(node_id);
+                Some(
+                    base_action
+                        .unwrap_or_else(|| format!("dropdown:{node_id}:{}", if open { "close" } else { "open" })),
+                )
             }
             "RangeSlider" => {
                 let raw = node.label.as_deref().unwrap_or("0.0..1.0");
@@ -179,24 +192,22 @@ impl AstraApp {
                 })
             }
             "Spinbox" => {
-                let delta = match key {
-                    "ArrowUp" | "ArrowRight" => 1.0,
-                    "ArrowDown" | "ArrowLeft" => -1.0,
+                let (cur, mn, mx, step) =
+                    astra_widgets::Spinbox::decode_label(node.label.as_deref().unwrap_or("0"));
+                let next = match key {
+                    "ArrowUp" | "ArrowRight" => (cur + step).clamp(mn, mx),
+                    "ArrowDown" | "ArrowLeft" => (cur - step).clamp(mn, mx),
+                    "Home" if mn.is_finite() => mn,
+                    "End" if mx.is_finite() => mx,
                     _ => return None,
                 };
-                let cur = node
-                    .label
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let next = cur + delta;
-                node.label = Some(format_num(next).into());
+                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{step}").into());
                 self.render.mark_paint_dirty(node_id);
+                let formatted = astra_widgets::Spinbox::format_value(next);
                 Some(EventOutcome {
                     action: Some(format!(
-                        "{}:{}",
-                        base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
-                        format_num(next)
+                        "{}:{formatted}",
+                        base_action.unwrap_or_else(|| format!("spinbox:{node_id}"))
                     )),
                     needs_redraw: true,
                     handled: true,
@@ -227,24 +238,55 @@ impl AstraApp {
                 })
             }
             "DragValue" => {
-                let delta = match key {
-                    "ArrowUp" | "ArrowRight" => 1.0,
-                    "ArrowDown" | "ArrowLeft" => -1.0,
+                let (cur, mn, mx, speed, suf) =
+                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
+                let next = match key {
+                    "ArrowUp" | "ArrowRight" => (cur + speed).clamp(mn, mx),
+                    "ArrowDown" | "ArrowLeft" => (cur - speed).clamp(mn, mx),
+                    "Home" if mn.is_finite() => mn,
+                    "End" if mx.is_finite() => mx,
                     _ => return None,
                 };
-                let cur = node
-                    .label
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let next = cur + delta;
-                node.label = Some(format_num(next).into());
+                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}").into());
+                self.render.mark_paint_dirty(node_id);
+                let formatted = format_num(next);
+                Some(EventOutcome {
+                    action: Some(format!(
+                        "{}:{formatted}",
+                        base_action.unwrap_or_else(|| format!("drag_value:{node_id}"))
+                    )),
+                    needs_redraw: true,
+                    handled: true,
+                })
+            }
+            "DropdownSelect" => {
+                let (open, sel, placeholder, options) = astra_widgets::DropdownSelect::decode_label(
+                    node.label.as_deref().unwrap_or(""),
+                );
+                if options.is_empty() {
+                    return None;
+                }
+                let (next_open, next_sel) = match key {
+                    "ArrowDown" => (open, Some(sel.map_or(0, |i| (i + 1) % options.len()))),
+                    "ArrowUp" => (
+                        open,
+                        Some(sel.map_or(options.len() - 1, |i| (i + options.len() - 1) % options.len())),
+                    ),
+                    "Escape" => (false, sel),
+                    "Enter" | " " | "Space" => (!open, sel),
+                    _ => return None,
+                };
+                let open_s = if next_open { "1" } else { "0" };
+                let sel_s = next_sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
+                node.label = Some(
+                    format!("{open_s}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f")).into(),
+                );
                 self.render.mark_paint_dirty(node_id);
                 Some(EventOutcome {
                     action: Some(format!(
                         "{}:{}",
-                        base_action.unwrap_or_else(|| format!("drag_value:{node_id}")),
-                        format_num(next)
+                        base_action.unwrap_or_else(|| format!("dropdown:{node_id}")),
+                        sel_s
                     )),
                     needs_redraw: true,
                     handled: true,
@@ -454,7 +496,18 @@ mod tests {
             key: "ArrowDown".into(),
             mods: KeyMods::default(),
         });
-        assert_eq!(app.nodes.get(&spin_id).unwrap().label.as_deref(), Some("10"));
+        let (sv, _, _, _) = astra_widgets::Spinbox::decode_label(
+            app.nodes.get(&spin_id).unwrap().label.as_deref().unwrap(),
+        );
+        assert_eq!(astra_widgets::Spinbox::format_value(sv), "10");
+        app.dispatch_event(UiEvent::KeyDown {
+            key: "End".into(),
+            mods: KeyMods::default(),
+        });
+        let (sv_max, _, _, _) = astra_widgets::Spinbox::decode_label(
+            app.nodes.get(&spin_id).unwrap().label.as_deref().unwrap(),
+        );
+        assert_eq!(astra_widgets::Spinbox::format_value(sv_max), "20");
 
         let knob_id = find("Knob");
         let kr = app.layout.rect(knob_id).unwrap();

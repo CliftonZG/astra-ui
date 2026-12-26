@@ -134,12 +134,22 @@ pub(super) fn paint_dropdown_select(
     } else {
         rect.x + rect.width - icon_sz - 8.0
     };
+    let (open, selected, placeholder, options) =
+        astra_widgets::DropdownSelect::decode_label(label);
+    let shown = selected
+        .and_then(|i| options.get(i).copied())
+        .unwrap_or(placeholder);
     dl.push(DrawCommand::Icon {
         rect: Rect::new(icon_x, rect.y + (rect.height - icon_sz) * 0.5, icon_sz, icon_sz),
-        name: "chevron_down".into(),
+        name: if open {
+            "chevron_up"
+        } else {
+            "chevron_down"
+        }
+        .into(),
         color: with_alpha(text_col, 0.72),
     });
-    if !label.is_empty() {
+    if !shown.is_empty() {
         let tx = if is_rtl {
             rect.x + icon_sz + 14.0
         } else {
@@ -148,7 +158,7 @@ pub(super) fn paint_dropdown_select(
         let tw = (rect.width - icon_sz - 24.0).max(0.0);
         dl.push(DrawCommand::AlignedTextRun {
             rect: Rect::new(tx, rect.y, tw, rect.height),
-            text: label.to_owned(),
+            text: shown.to_owned(),
             font_size,
             style: TextWeightStyle::Sans,
             align: if is_rtl {
@@ -156,7 +166,11 @@ pub(super) fn paint_dropdown_select(
             } else {
                 TextAlign::Start
             },
-            color: text_col,
+            color: if selected.is_some() {
+                text_col
+            } else {
+                with_alpha(text_col, 0.65)
+            },
         });
     }
 }
@@ -207,10 +221,12 @@ pub(super) fn paint_drag_value(
             with_alpha(text_col, 0.22)
         },
     });
-    if !label.is_empty() {
+    let (v, _, _, _, suffix) = astra_widgets::DragValue::decode_label(label);
+    let shown = format!("{v:.2}{suffix}");
+    if !shown.is_empty() {
         dl.push(DrawCommand::AlignedTextRun {
             rect,
-            text: label.to_owned(),
+            text: shown,
             font_size: font_size.clamp(10.0, 14.0),
             style: TextWeightStyle::Mono,
             align: TextAlign::Center,
@@ -331,10 +347,12 @@ pub(super) fn paint_spinbox(
     });
     let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
     let inner_w = (rect.width - btn_w * 2.0).max(0.0);
-    if !label.is_empty() {
+    let (v, _, _, _) = astra_widgets::Spinbox::decode_label(label);
+    let shown = astra_widgets::Spinbox::format_value(v);
+    if !shown.is_empty() {
         dl.push(DrawCommand::AlignedTextRun {
             rect: Rect::new(rect.x + btn_w, rect.y, inner_w, rect.height),
-            text: label.to_owned(),
+            text: shown,
             font_size: font_size.clamp(10.0, 14.0),
             style: TextWeightStyle::Mono,
             align: TextAlign::Center,
