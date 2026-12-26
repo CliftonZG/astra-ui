@@ -95,38 +95,62 @@ impl InteractionState {
 
 impl AstraApp {
     /// Synchronizes `self.control_states[node_id]` from the live `ViewNode` in `self.nodes` so
-    /// [`AstraApp::control_state`] never drifts after clicks, drags, or keyboard updates.
+    /// [`AstraApp::control_state`] never drifts after mount or external label edits.
     fn sync_control_state(&mut self, node_id: u64) {
         if let Some(node) = self.nodes.get(&node_id) {
-            if let Some(cs) = astra_widgets::ControlState::from_node_parts(
-                &node.kind,
-                node.label.as_deref().unwrap_or(""),
-                node.modifiers.selected,
-            ) {
+            if let Some(cs) = node.typed_state() {
                 self.control_states.insert(node_id, cs);
             }
         }
     }
 
+    /// Ensures `self.control_states[node_id]` is populated and returns a mutable reference so
+    /// interactive handlers mutate typed fields directly without re-parsing wire label strings.
+    fn control_state_mut(&mut self, node_id: u64) -> Option<&mut astra_widgets::ControlState> {
+        if !self.control_states.contains_key(&node_id) {
+            self.sync_control_state(node_id);
+        }
+        self.control_states.get_mut(&node_id)
+    }
+
+    /// Writes the typed [`astra_widgets::ControlState`] back into `self.nodes[node_id]` and marks
+    /// the node paint-dirty.
+    fn commit_control_state(&mut self, node_id: u64) {
+        if let (Some(cs), Some(node)) = (
+            self.control_states.get(&node_id),
+            self.nodes.get_mut(&node_id),
+        ) {
+            if let Some(encoded) = cs.encode_label() {
+                node.label = Some(encoded.into());
+            } else if let astra_widgets::ControlState::Chip { selected } = cs {
+                node.modifiers.selected = Some(*selected);
+            }
+            self.render.mark_paint_dirty(node_id);
+        }
+    }
+
     /// Captures a pointer drag for `RangeSlider`, `Knob`, or `DragValue` when pressed.
     pub(crate) fn begin_control_drag(&mut self, node_id: u64, x: f32, y: f32) {
+        use astra_widgets::ControlState as CS;
         let Some(rect) = self.layout.rect(node_id) else {
             return;
         };
         let is_rtl = self.layout.effective_rtl(node_id);
-        let Some(node) = self.nodes.get(&node_id) else {
-            return;
-        };
-        if node.modifiers.enabled == Some(false) {
+        let enabled = self
+            .nodes
+            .get(&node_id)
+            .is_some_and(|n| n.modifiers.enabled != Some(false));
+        if !enabled {
             return;
         }
-        let drag = match node.kind.as_str() {
-            "RangeSlider" => {
-                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
-                let (lo, hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+        let Some(state) = self.control_state_mut(node_id) else {
+            return;
+        };
+        let drag = match *state {
+            CS::RangeSlider(r) => {
                 let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
                 let target = if is_rtl { 1.0 - frac } else { frac };
-                let kind = if (target - lo).abs() <= (target - hi).abs() {
+                let kind = if (target - r.low_frac).abs() <= (target - r.high_frac).abs() {
                     ControlDragKind::RangeLower
                 } else {
                     ControlDragKind::RangeUpper
@@ -137,37 +161,26 @@ impl AstraApp {
                     anchor_x: x,
                     anchor_y: y,
                     start_val: if kind == ControlDragKind::RangeLower {
-                        f64::from(lo)
+                        f64::from(r.low_frac)
                     } else {
-                        f64::from(hi)
+                        f64::from(r.high_frac)
                     },
                 }
             }
-            "Knob" => {
-                let cur = node
-                    .label
-                    .as_deref()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.5);
-                ControlDrag {
-                    node_id,
-                    kind: ControlDragKind::Knob,
-                    anchor_x: x,
-                    anchor_y: y,
-                    start_val: cur,
-                }
-            }
-            "DragValue" => {
-                let (cur, _, _, _, _) =
-                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
-                ControlDrag {
-                    node_id,
-                    kind: ControlDragKind::DragValue,
-                    anchor_x: x,
-                    anchor_y: y,
-                    start_val: cur,
-                }
-            }
+            CS::Knob(k) => ControlDrag {
+                node_id,
+                kind: ControlDragKind::Knob,
+                anchor_x: x,
+                anchor_y: y,
+                start_val: f64::from(k.normalized),
+            },
+            CS::DragValue(ref d) => ControlDrag {
+                node_id,
+                kind: ControlDragKind::DragValue,
+                anchor_x: x,
+                anchor_y: y,
+                start_val: d.value,
+            },
             _ => return,
         };
         self.interaction.dragging_control = Some(drag);
@@ -175,6 +188,7 @@ impl AstraApp {
 
     /// Updates an active `RangeSlider`, `Knob`, or `DragValue` pointer drag.
     pub(crate) fn drag_control(&mut self, x: f32, y: f32) -> (bool, Option<String>) {
+        use astra_widgets::ControlState as CS;
         let Some(drag) = self.interaction.dragging_control else {
             return (false, None);
         };
@@ -182,61 +196,54 @@ impl AstraApp {
             return (false, None);
         };
         let is_rtl = self.layout.effective_rtl(drag.node_id);
-        let Some(node) = self.nodes.get_mut(&drag.node_id) else {
+        let precision = self.interaction.precision_scale();
+        let base_action = self
+            .nodes
+            .get(&drag.node_id)
+            .and_then(|n| n.modifiers.on_click.clone());
+        let Some(state) = self.control_state_mut(drag.node_id) else {
             return (false, None);
         };
-        let base_action = node.modifiers.on_click.clone();
-        match drag.kind {
-            ControlDragKind::RangeLower | ControlDragKind::RangeUpper => {
-                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
-                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+        let action = match (drag.kind, state) {
+            (ControlDragKind::RangeLower | ControlDragKind::RangeUpper, CS::RangeSlider(r)) => {
                 let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
                 let target = if is_rtl { 1.0 - frac } else { frac };
                 if drag.kind == ControlDragKind::RangeLower {
-                    lo = target.min(hi);
+                    r.low_frac = target.min(r.high_frac);
                 } else {
-                    hi = target.max(lo);
+                    r.high_frac = target.max(r.low_frac);
                 }
-                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
-                self.render.mark_paint_dirty(drag.node_id);
-                let action = format!(
-                    "{}:{lo:.2}..{hi:.2}",
-                    base_action.unwrap_or_else(|| format!("range:{}", drag.node_id))
-                );
-                self.sync_control_state(drag.node_id);
-                (true, Some(action))
+                format!(
+                    "{}:{:.2}..{:.2}",
+                    base_action.unwrap_or_else(|| format!("range:{}", drag.node_id)),
+                    r.low_frac,
+                    r.high_frac
+                )
             }
-            ControlDragKind::Knob => {
+            (ControlDragKind::Knob, CS::Knob(k)) => {
                 // Upward vertical drag increases knob value (Shift = 0.2x fine precision).
-                let precision = self.interaction.precision_scale();
                 let dy = drag.anchor_y - y;
                 let next = (drag.start_val + f64::from(dy) * 0.005 * precision).clamp(0.0, 1.0);
-                node.label = Some(format!("{next:.4}").into());
-                self.render.mark_paint_dirty(drag.node_id);
-                let action = format!(
+                k.normalized = next as f32;
+                format!(
                     "{}:{next:.2}",
                     base_action.unwrap_or_else(|| format!("knob:{}", drag.node_id))
-                );
-                self.sync_control_state(drag.node_id);
-                (true, Some(action))
+                )
             }
-            ControlDragKind::DragValue => {
-                let precision = self.interaction.precision_scale();
-                let (_, mn, mx, speed, suf) =
-                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
+            (ControlDragKind::DragValue, CS::DragValue(d)) => {
                 let dx = f64::from(x - drag.anchor_x);
-                let next = (drag.start_val + dx * speed * 0.25 * precision).clamp(mn, mx);
-                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}").into());
-                self.render.mark_paint_dirty(drag.node_id);
-                let action = format!(
+                let next = (drag.start_val + dx * d.speed * 0.25 * precision).clamp(d.min, d.max);
+                d.value = next;
+                format!(
                     "{}:{}",
                     base_action.unwrap_or_else(|| format!("drag_value:{}", drag.node_id)),
                     format_num(next)
-                );
-                self.sync_control_state(drag.node_id);
-                (true, Some(action))
+                )
             }
-        }
+            _ => return (false, None),
+        };
+        self.commit_control_state(drag.node_id);
+        (true, Some(action))
     }
 
     /// Releases any active control drag capture.
@@ -246,38 +253,26 @@ impl AstraApp {
 
     /// Cancels an active control drag on `Escape`, restoring its pre-drag value.
     pub(crate) fn cancel_control_drag(&mut self) -> Option<EventOutcome> {
+        use astra_widgets::ControlState as CS;
         let drag = self.interaction.dragging_control.take()?;
-        let node = self.nodes.get_mut(&drag.node_id)?;
-        match drag.kind {
-            ControlDragKind::RangeLower | ControlDragKind::RangeUpper => {
-                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
-                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+        let state = self.control_state_mut(drag.node_id)?;
+        match (drag.kind, state) {
+            (ControlDragKind::RangeLower | ControlDragKind::RangeUpper, CS::RangeSlider(r)) => {
                 if drag.kind == ControlDragKind::RangeLower {
-                    lo = (drag.start_val as f32).clamp(0.0, hi);
+                    r.low_frac = (drag.start_val as f32).clamp(0.0, r.high_frac);
                 } else {
-                    hi = (drag.start_val as f32).clamp(lo, 1.0);
+                    r.high_frac = (drag.start_val as f32).clamp(r.low_frac, 1.0);
                 }
-                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
             }
-            ControlDragKind::Knob => {
-                node.label = Some(format!("{:.4}", drag.start_val.clamp(0.0, 1.0)).into());
+            (ControlDragKind::Knob, CS::Knob(k)) => {
+                k.normalized = drag.start_val.clamp(0.0, 1.0) as f32;
             }
-            ControlDragKind::DragValue => {
-                let (_, mn, mx, speed, suf) =
-                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
-                node.label = Some(
-                    format!("{}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}", drag.start_val).into(),
-                );
+            (ControlDragKind::DragValue, CS::DragValue(d)) => {
+                d.value = drag.start_val;
             }
+            _ => return None,
         }
-        if let Some(cs) = astra_widgets::ControlState::from_node_parts(
-            &node.kind,
-            node.label.as_deref().unwrap_or(""),
-            node.modifiers.selected,
-        ) {
-            self.control_states.insert(drag.node_id, cs);
-        }
-        self.render.mark_paint_dirty(drag.node_id);
+        self.commit_control_state(drag.node_id);
         Some(EventOutcome {
             action: None,
             needs_redraw: true,
@@ -294,75 +289,58 @@ impl AstraApp {
         y: f32,
         base_action: Option<String>,
     ) -> Option<String> {
-        let res = self.handle_control_pointer_click_inner(node_id, x, y, base_action);
-        self.sync_control_state(node_id);
-        res
-    }
-
-    fn handle_control_pointer_click_inner(
-        &mut self,
-        node_id: u64,
-        x: f32,
-        y: f32,
-        base_action: Option<String>,
-    ) -> Option<String> {
+        use astra_widgets::ControlState as CS;
         let rect = self.layout.rect(node_id)?;
         let is_rtl = self.layout.effective_rtl(node_id);
-        let node = self.nodes.get_mut(&node_id)?;
-        if node.modifiers.enabled == Some(false) {
+        if self
+            .nodes
+            .get(&node_id)
+            .is_none_or(|n| n.modifiers.enabled == Some(false))
+        {
             return None;
         }
-        match node.kind.as_str() {
-            "SegmentedControl" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (_, segments) = astra_widgets::SegmentedControl::decode_label(raw);
-                if segments.is_empty() || rect.width <= 0.0 {
+        let Some(state) = self.control_state_mut(node_id) else {
+            return base_action;
+        };
+        let mut dropdown_hit_update: Option<(bool, usize)> = None;
+        let action = match state {
+            CS::Segmented(s) => {
+                if s.segments.is_empty() || rect.width <= 0.0 {
                     return base_action;
                 }
                 let inner_x = rect.x + 2.0;
                 let inner_w = (rect.width - 4.0).max(1.0);
                 let frac = ((x - inner_x) / inner_w).clamp(0.0, 0.9999);
                 let logical_frac = if is_rtl { 1.0 - frac } else { frac };
-                let idx = (logical_frac * segments.len() as f32) as usize;
-                let idx = idx.min(segments.len() - 1);
-                node.label = Some(format!("{idx}\x1f{}", segments.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(indexed_action(base_action, "segmented", node_id, idx))
+                let idx = ((logical_frac * s.segments.len() as f32) as usize)
+                    .min(s.segments.len() - 1);
+                s.selected_index = idx;
+                indexed_action(base_action, "segmented", node_id, idx)
             }
-            "TabRow" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (_, tabs) = astra_widgets::TabRow::decode_label(raw);
-                if tabs.is_empty() || rect.width <= 0.0 {
+            CS::TabRow(t) => {
+                if t.tabs.is_empty() || rect.width <= 0.0 {
                     return base_action;
                 }
                 let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 0.9999);
                 let logical_frac = if is_rtl { 1.0 - frac } else { frac };
-                let idx = (logical_frac * tabs.len() as f32) as usize;
-                let idx = idx.min(tabs.len() - 1);
-                node.label = Some(format!("{idx}\x1f{}", tabs.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(indexed_action(base_action, "tab", node_id, idx))
+                let idx = ((logical_frac * t.tabs.len() as f32) as usize).min(t.tabs.len() - 1);
+                t.active_index = idx;
+                indexed_action(base_action, "tab", node_id, idx)
             }
-            "RadioGroup" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (_, options) = astra_widgets::RadioGroup::decode_label(raw);
-                if options.is_empty() || rect.height <= 0.0 {
+            CS::RadioGroup(r) => {
+                if r.options.is_empty() || rect.height <= 0.0 {
                     return base_action;
                 }
                 let frac = ((y - rect.y) / rect.height.max(1.0)).clamp(0.0, 0.9999);
-                let idx = (frac * options.len() as f32) as usize;
-                let idx = idx.min(options.len() - 1);
-                node.label = Some(format!("{idx}\x1f{}", options.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(indexed_action(base_action, "radio", node_id, idx))
+                let idx = ((frac * r.options.len() as f32) as usize).min(r.options.len() - 1);
+                r.selected_index = Some(idx);
+                indexed_action(base_action, "radio", node_id, idx)
             }
-            "Chip" => {
-                let next = !node.modifiers.selected.unwrap_or(false);
-                node.modifiers.selected = Some(next);
-                self.render.mark_paint_dirty(node_id);
-                Some(base_action.unwrap_or_else(|| format!("chip:{node_id}")))
+            CS::Chip { selected } => {
+                *selected = !*selected;
+                base_action.unwrap_or_else(|| format!("chip:{node_id}"))
             }
-            "Spinbox" => {
+            CS::Spinbox(s) => {
                 let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
                 let dir = if x < rect.x + btn_w {
                     -1.0
@@ -371,73 +349,58 @@ impl AstraApp {
                 } else {
                     return base_action;
                 };
-                let (cur, mn, mx, step) =
-                    astra_widgets::Spinbox::decode_label(node.label.as_deref().unwrap_or("0"));
-                let next = (cur + dir * step).clamp(mn, mx);
-                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{step}").into());
-                self.render.mark_paint_dirty(node_id);
-                let formatted = astra_widgets::Spinbox::format_value(next);
-                Some(format!(
-                    "{}:{formatted}",
-                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}"))
-                ))
+                s.value = (s.value + dir * s.step).clamp(s.min, s.max);
+                format!(
+                    "{}:{}",
+                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
+                    s.format_value()
+                )
             }
-            "DropdownSelect" => {
-                let (open, sel, placeholder, options) = astra_widgets::DropdownSelect::decode_label(
-                    node.label.as_deref().unwrap_or(""),
-                );
-                if open && !options.is_empty() && y > rect.y + rect.height {
+            CS::Dropdown(d) => {
+                if d.open && !d.options.is_empty() && y > rect.y + rect.height {
                     let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
                     let menu_top = rect.y + rect.height + 8.0;
-                    let idx = ((y - menu_top).max(0.0) / row_h) as usize;
-                    let idx = idx.min(options.len().min(8) - 1);
-                    node.label = Some(
-                        format!("0\x1f{idx}\x1f{placeholder}\x1f{}", options.join("\x1f")).into(),
-                    );
-                    self.hit_targets
-                        .set_target_rect(node_id, dropdown_hit_rect(rect, false, 0));
-                    self.render.mark_paint_dirty(node_id);
-                    return Some(indexed_action(base_action, "dropdown", node_id, idx));
+                    let idx = (((y - menu_top).max(0.0) / row_h) as usize)
+                        .min(d.options.len().min(8) - 1);
+                    d.open = false;
+                    d.selected_index = Some(idx);
+                    dropdown_hit_update = Some((false, 0));
+                    indexed_action(base_action, "dropdown", node_id, idx)
+                } else {
+                    let was_open = d.open;
+                    d.open = !d.open;
+                    dropdown_hit_update = Some((d.open, d.options.len()));
+                    base_action.unwrap_or_else(|| {
+                        format!(
+                            "dropdown:{node_id}:{}",
+                            if was_open { "close" } else { "open" }
+                        )
+                    })
                 }
-                let next_is_open = !open;
-                let next_open = if next_is_open { "1" } else { "0" };
-                let sel_s = sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
-                let option_count = options.len();
-                node.label = Some(
-                    format!("{next_open}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f"))
-                        .into(),
-                );
-                self.hit_targets.set_target_rect(
-                    node_id,
-                    dropdown_hit_rect(rect, next_is_open, option_count),
-                );
-                self.render.mark_paint_dirty(node_id);
-                Some(base_action.unwrap_or_else(|| {
-                    format!(
-                        "dropdown:{node_id}:{}",
-                        if open { "close" } else { "open" }
-                    )
-                }))
             }
-            "RangeSlider" => {
-                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
-                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+            CS::RangeSlider(r) => {
                 let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
                 let target = if is_rtl { 1.0 - frac } else { frac };
-                if (target - lo).abs() <= (target - hi).abs() {
-                    lo = target.min(hi);
+                if (target - r.low_frac).abs() <= (target - r.high_frac).abs() {
+                    r.low_frac = target.min(r.high_frac);
                 } else {
-                    hi = target.max(lo);
+                    r.high_frac = target.max(r.low_frac);
                 }
-                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
-                self.render.mark_paint_dirty(node_id);
-                Some(format!(
-                    "{}:{lo:.2}..{hi:.2}",
-                    base_action.unwrap_or_else(|| format!("range:{node_id}"))
-                ))
+                format!(
+                    "{}:{:.2}..{:.2}",
+                    base_action.unwrap_or_else(|| format!("range:{node_id}")),
+                    r.low_frac,
+                    r.high_frac
+                )
             }
-            _ => base_action,
+            _ => return base_action,
+        };
+        if let Some((open, count)) = dropdown_hit_update {
+            self.hit_targets
+                .set_target_rect(node_id, dropdown_hit_rect(rect, open, count));
         }
+        self.commit_control_state(node_id);
+        Some(action)
     }
 
     /// Handles roving keyboard navigation (`Arrow*`, `Home`, `End`, `Enter`/`Space`) for
@@ -447,201 +410,135 @@ impl AstraApp {
         node_id: u64,
         key: &str,
     ) -> Option<EventOutcome> {
-        let out = self.handle_control_key_down_inner(node_id, key);
-        if out.is_some() {
-            self.sync_control_state(node_id);
-        }
-        out
-    }
-
-    fn handle_control_key_down_inner(
-        &mut self,
-        node_id: u64,
-        key: &str,
-    ) -> Option<EventOutcome> {
+        use astra_widgets::ControlState as CS;
         let is_rtl = self.layout.effective_rtl(node_id);
-        let node = self.nodes.get_mut(&node_id)?;
+        let node = self.nodes.get(&node_id)?;
         if node.modifiers.enabled == Some(false) {
             return None;
         }
         let base_action = node.modifiers.on_click.clone();
-        match node.kind.as_str() {
-            "SegmentedControl" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (cur, segments) = astra_widgets::SegmentedControl::decode_label(raw);
-                let next = step_horizontal_index(key, cur, segments.len(), is_rtl)?;
-                node.label = Some(format!("{next}\x1f{}", segments.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(indexed_action(base_action, "segmented", node_id, next)),
-                    needs_redraw: true,
-                    handled: true,
-                })
+        let state = self.control_state_mut(node_id)?;
+        let mut dropdown_hit_update: Option<(bool, usize)> = None;
+        let action = match state {
+            CS::Segmented(s) => {
+                let next = step_horizontal_index(key, s.selected_index, s.segments.len(), is_rtl)?;
+                s.selected_index = next;
+                indexed_action(base_action, "segmented", node_id, next)
             }
-            "TabRow" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (cur, tabs) = astra_widgets::TabRow::decode_label(raw);
-                let next = step_horizontal_index(key, cur, tabs.len(), is_rtl)?;
-                node.label = Some(format!("{next}\x1f{}", tabs.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(indexed_action(base_action, "tab", node_id, next)),
-                    needs_redraw: true,
-                    handled: true,
-                })
+            CS::TabRow(t) => {
+                let next = step_horizontal_index(key, t.active_index, t.tabs.len(), is_rtl)?;
+                t.active_index = next;
+                indexed_action(base_action, "tab", node_id, next)
             }
-            "RadioGroup" => {
-                let raw = node.label.as_deref().unwrap_or("");
-                let (cur_opt, options) = astra_widgets::RadioGroup::decode_label(raw);
-                let cur = cur_opt.unwrap_or(0);
-                let next = step_vertical_index(key, cur, options.len())?;
-                node.label = Some(format!("{next}\x1f{}", options.join("\x1f")).into());
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(indexed_action(base_action, "radio", node_id, next)),
-                    needs_redraw: true,
-                    handled: true,
-                })
+            CS::RadioGroup(r) => {
+                let next =
+                    step_vertical_index(key, r.selected_index.unwrap_or(0), r.options.len())?;
+                r.selected_index = Some(next);
+                indexed_action(base_action, "radio", node_id, next)
             }
-            "Chip" if key.eq_ignore_ascii_case("Enter") || key == " " || key.eq_ignore_ascii_case("Space") => {
-                let next = !node.modifiers.selected.unwrap_or(false);
-                node.modifiers.selected = Some(next);
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(base_action.unwrap_or_else(|| format!("chip:{node_id}"))),
-                    needs_redraw: true,
-                    handled: true,
-                })
+            CS::Chip { selected }
+                if key.eq_ignore_ascii_case("Enter")
+                    || key == " "
+                    || key.eq_ignore_ascii_case("Space") =>
+            {
+                *selected = !*selected;
+                base_action.unwrap_or_else(|| format!("chip:{node_id}"))
             }
-            "Spinbox" => {
-                let (cur, mn, mx, step) =
-                    astra_widgets::Spinbox::decode_label(node.label.as_deref().unwrap_or("0"));
-                let next = match key {
-                    "ArrowUp" | "ArrowRight" => (cur + step).clamp(mn, mx),
-                    "ArrowDown" | "ArrowLeft" => (cur - step).clamp(mn, mx),
-                    "Home" if mn.is_finite() => mn,
-                    "End" if mx.is_finite() => mx,
+            CS::Spinbox(s) => {
+                s.value = match key {
+                    "ArrowUp" | "ArrowRight" => (s.value + s.step).clamp(s.min, s.max),
+                    "ArrowDown" | "ArrowLeft" => (s.value - s.step).clamp(s.min, s.max),
+                    "Home" if s.min.is_finite() => s.min,
+                    "End" if s.max.is_finite() => s.max,
                     _ => return None,
                 };
-                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{step}").into());
-                self.render.mark_paint_dirty(node_id);
-                let formatted = astra_widgets::Spinbox::format_value(next);
-                Some(EventOutcome {
-                    action: Some(format!(
-                        "{}:{formatted}",
-                        base_action.unwrap_or_else(|| format!("spinbox:{node_id}"))
-                    )),
-                    needs_redraw: true,
-                    handled: true,
-                })
+                format!(
+                    "{}:{}",
+                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
+                    s.format_value()
+                )
             }
-            "Knob" => {
-                let cur = node
-                    .label
-                    .as_deref()
-                    .and_then(|s| s.parse::<f32>().ok())
-                    .unwrap_or(0.5);
-                let next = match key {
-                    "ArrowUp" | "ArrowRight" => (cur + 0.05).clamp(0.0, 1.0),
-                    "ArrowDown" | "ArrowLeft" => (cur - 0.05).clamp(0.0, 1.0),
+            CS::Knob(k) => {
+                k.normalized = match key {
+                    "ArrowUp" | "ArrowRight" => (k.normalized + 0.05).clamp(0.0, 1.0),
+                    "ArrowDown" | "ArrowLeft" => (k.normalized - 0.05).clamp(0.0, 1.0),
                     "Home" => 0.0,
                     "End" => 1.0,
                     _ => return None,
                 };
-                node.label = Some(format!("{next:.4}").into());
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(format!(
-                        "{}:{next:.2}",
-                        base_action.unwrap_or_else(|| format!("knob:{node_id}"))
-                    )),
-                    needs_redraw: true,
-                    handled: true,
-                })
+                format!(
+                    "{}:{:.2}",
+                    base_action.unwrap_or_else(|| format!("knob:{node_id}")),
+                    k.normalized
+                )
             }
-            "DragValue" => {
-                let (cur, mn, mx, speed, suf) =
-                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
-                let next = match key {
-                    "ArrowUp" | "ArrowRight" => (cur + speed).clamp(mn, mx),
-                    "ArrowDown" | "ArrowLeft" => (cur - speed).clamp(mn, mx),
-                    "Home" if mn.is_finite() => mn,
-                    "End" if mx.is_finite() => mx,
+            CS::DragValue(d) => {
+                d.value = match key {
+                    "ArrowUp" | "ArrowRight" => (d.value + d.speed).clamp(d.min, d.max),
+                    "ArrowDown" | "ArrowLeft" => (d.value - d.speed).clamp(d.min, d.max),
+                    "Home" if d.min.is_finite() => d.min,
+                    "End" if d.max.is_finite() => d.max,
                     _ => return None,
                 };
-                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}").into());
-                self.render.mark_paint_dirty(node_id);
-                let formatted = format_num(next);
-                Some(EventOutcome {
-                    action: Some(format!(
-                        "{}:{formatted}",
-                        base_action.unwrap_or_else(|| format!("drag_value:{node_id}"))
-                    )),
-                    needs_redraw: true,
-                    handled: true,
-                })
+                format!(
+                    "{}:{}",
+                    base_action.unwrap_or_else(|| format!("drag_value:{node_id}")),
+                    format_num(d.value)
+                )
             }
-            "DropdownSelect" => {
-                let (open, sel, placeholder, options) = astra_widgets::DropdownSelect::decode_label(
-                    node.label.as_deref().unwrap_or(""),
-                );
-                if options.is_empty() {
+            CS::Dropdown(d) => {
+                if d.options.is_empty() {
                     return None;
                 }
+                let len = d.options.len();
                 let (next_open, next_sel) = match key {
-                    "ArrowDown" => (open, Some(sel.map_or(0, |i| (i + 1) % options.len()))),
+                    "ArrowDown" => (d.open, Some(d.selected_index.map_or(0, |i| (i + 1) % len))),
                     "ArrowUp" => (
-                        open,
-                        Some(sel.map_or(options.len() - 1, |i| (i + options.len() - 1) % options.len())),
+                        d.open,
+                        Some(d.selected_index.map_or(len - 1, |i| (i + len - 1) % len)),
                     ),
-                    "Escape" => (false, sel),
-                    "Enter" | " " | "Space" => (!open, sel),
+                    "Escape" => (false, d.selected_index),
+                    "Enter" | " " | "Space" => (!d.open, d.selected_index),
                     _ => return None,
                 };
-                let open_s = if next_open { "1" } else { "0" };
+                d.open = next_open;
+                d.selected_index = next_sel;
+                dropdown_hit_update = Some((next_open, len));
                 let sel_s = next_sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
-                let option_count = options.len();
-                node.label = Some(
-                    format!("{open_s}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f")).into(),
-                );
-                if let Some(rect) = self.layout.rect(node_id) {
-                    self.hit_targets
-                        .set_target_rect(node_id, dropdown_hit_rect(rect, next_open, option_count));
-                }
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(format!(
-                        "{}:{}",
-                        base_action.unwrap_or_else(|| format!("dropdown:{node_id}")),
-                        sel_s
-                    )),
-                    needs_redraw: true,
-                    handled: true,
-                })
+                format!(
+                    "{}:{sel_s}",
+                    base_action.unwrap_or_else(|| format!("dropdown:{node_id}"))
+                )
             }
-            "RangeSlider" => {
-                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
-                let (mut lo, hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+            CS::RangeSlider(r) => {
                 match key {
-                    "ArrowRight" => lo = (lo + 0.05).min(hi),
-                    "ArrowLeft" => lo = (lo - 0.05).max(0.0),
-                    "Home" => lo = 0.0,
-                    "End" => lo = hi,
+                    "ArrowRight" => r.low_frac = (r.low_frac + 0.05).min(r.high_frac),
+                    "ArrowLeft" => r.low_frac = (r.low_frac - 0.05).max(0.0),
+                    "Home" => r.low_frac = 0.0,
+                    "End" => r.low_frac = r.high_frac,
                     _ => return None,
                 }
-                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
-                self.render.mark_paint_dirty(node_id);
-                Some(EventOutcome {
-                    action: Some(format!(
-                        "{}:{lo:.2}..{hi:.2}",
-                        base_action.unwrap_or_else(|| format!("range:{node_id}"))
-                    )),
-                    needs_redraw: true,
-                    handled: true,
-                })
+                format!(
+                    "{}:{:.2}..{:.2}",
+                    base_action.unwrap_or_else(|| format!("range:{node_id}")),
+                    r.low_frac,
+                    r.high_frac
+                )
             }
-            _ => None,
+            _ => return None,
+        };
+        if let Some((open, count)) = dropdown_hit_update {
+            if let Some(rect) = self.layout.rect(node_id) {
+                self.hit_targets
+                    .set_target_rect(node_id, dropdown_hit_rect(rect, open, count));
+            }
         }
+        self.commit_control_state(node_id);
+        Some(EventOutcome {
+            action: Some(action),
+            needs_redraw: true,
+            handled: true,
+        })
     }
 }
 

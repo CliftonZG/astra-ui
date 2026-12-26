@@ -324,13 +324,12 @@ fn collect_targets(
         || role_interactive;
     if interactive || scrollable {
         if let Some(rect) = rect_for(node.id.0).and_then(|rect| {
-            let expanded = if node.kind == "DropdownSelect" {
-                let (open, _, _, options) = astra_widgets::DropdownSelect::decode_label(
-                    node.label.as_deref().unwrap_or(""),
-                );
-                if open && !options.is_empty() {
+            let expanded = if let Some(astra_widgets::ControlState::Dropdown(d)) =
+                node.typed_state()
+            {
+                if d.open && !d.options.is_empty() {
                     let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
-                    let menu_h = options.len().min(8) as f32 * row_h + 12.0;
+                    let menu_h = d.options.len().min(8) as f32 * row_h + 12.0;
                     Rect::new(rect.x, rect.y, rect.width, rect.height + menu_h)
                 } else {
                     rect

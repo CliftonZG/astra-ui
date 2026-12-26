@@ -162,15 +162,22 @@ fn measure_view_node_inner(
         K::Switch => ((text_w + 58.0).max(52.0), 28.0),
         K::Checkbox => ((text_w + 34.0).max(28.0), 24.0),
         K::RadioGroup => {
-            let (_, opts) = astra_widgets::RadioGroup::decode_label(raw_label);
-            let max_w = opts
-                .iter()
-                .map(|o| {
-                    measure_label_width(o, font_style, font_size, text_engine.as_deref_mut()) + 34.0
-                })
-                .fold(28.0_f32, f32::max);
-            let h = (opts.len().max(1) as f32) * 24.0;
-            (max_w, h)
+            let max_w = if let Some(astra_widgets::ControlState::RadioGroup(r)) = node.typed_state()
+            {
+                let max_w = r
+                    .options
+                    .iter()
+                    .map(|o| {
+                        measure_label_width(o, font_style, font_size, text_engine.as_deref_mut())
+                            + 34.0
+                    })
+                    .fold(28.0_f32, f32::max);
+                let h = (r.options.len().max(1) as f32) * 24.0;
+                return (max_w + pad.left + pad.right, h + pad.top + pad.bottom);
+            } else {
+                28.0
+            };
+            (max_w, 24.0)
         }
         K::Badge => {
             if display_label.is_empty() {
@@ -181,38 +188,55 @@ fn measure_view_node_inner(
         }
         K::Chip => ((text_w + 24.0).max(48.0), (line_h + 10.0).max(26.0)),
         K::SegmentedControl => {
-            let (_, segments) = astra_widgets::SegmentedControl::decode_label(raw_label);
-            let total_w: f32 = segments
-                .iter()
-                .map(|seg| {
-                    measure_label_width(seg, font_style, font_size, text_engine.as_deref_mut())
-                        + 22.0
-                })
-                .sum();
+            let total_w: f32 =
+                if let Some(astra_widgets::ControlState::Segmented(s)) = node.typed_state() {
+                    s.segments
+                        .iter()
+                        .map(|seg| {
+                            measure_label_width(
+                                seg,
+                                font_style,
+                                font_size,
+                                text_engine.as_deref_mut(),
+                            ) + 22.0
+                        })
+                        .sum()
+                } else {
+                    0.0
+                };
             (total_w.max(88.0), (line_h + 12.0).max(30.0))
         }
         K::DropdownSelect => {
-            let (_, selected, placeholder, options) =
-                astra_widgets::DropdownSelect::decode_label(raw_label);
-            let shown = selected
-                .and_then(|i| options.get(i).copied())
-                .unwrap_or(placeholder);
-            let w = measure_label_width(shown, font_style, font_size, text_engine.as_deref_mut());
+            let w = if let Some(astra_widgets::ControlState::Dropdown(d)) = node.typed_state() {
+                let shown = d
+                    .selected_index
+                    .and_then(|i| d.options.get(i))
+                    .map_or(d.placeholder.as_str(), String::as_str);
+                measure_label_width(shown, font_style, font_size, text_engine.as_deref_mut())
+            } else {
+                0.0
+            };
             ((w + 42.0).max(120.0), (line_h + 14.0).max(32.0))
         }
         K::DragValue => {
-            let (v, _, _, _, suf) = astra_widgets::DragValue::decode_label(raw_label);
-            let shown = format!("{v:.2}{suf}");
-            let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
+            let w = if let Some(astra_widgets::ControlState::DragValue(d)) = node.typed_state() {
+                let shown = d.display_text();
+                measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut())
+            } else {
+                0.0
+            };
             ((w + 22.0).max(56.0), (line_h + 10.0).max(26.0))
         }
         K::RangeSlider | K::Slider => (220.0, 24.0),
         K::CircularProgress => (28.0, 28.0),
         K::Knob => (44.0, 44.0),
         K::Spinbox => {
-            let (v, _, _, _) = astra_widgets::Spinbox::decode_label(raw_label);
-            let shown = astra_widgets::Spinbox::format_value(v);
-            let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
+            let w = if let Some(astra_widgets::ControlState::Spinbox(s)) = node.typed_state() {
+                let shown = s.format_value();
+                measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut())
+            } else {
+                0.0
+            };
             ((w + 64.0).max(96.0), (line_h + 12.0).max(30.0))
         }
         K::Skeleton => (
@@ -220,13 +244,22 @@ fn measure_view_node_inner(
             node.modifiers.height.unwrap_or(16.0),
         ),
         K::TabRow => {
-            let (_, tabs) = astra_widgets::TabRow::decode_label(raw_label);
-            let total_w: f32 = tabs
-                .iter()
-                .map(|t| {
-                    measure_label_width(t, font_style, font_size, text_engine.as_deref_mut()) + 28.0
-                })
-                .sum();
+            let total_w: f32 =
+                if let Some(astra_widgets::ControlState::TabRow(t)) = node.typed_state() {
+                    t.tabs
+                        .iter()
+                        .map(|tab| {
+                            measure_label_width(
+                                tab,
+                                font_style,
+                                font_size,
+                                text_engine.as_deref_mut(),
+                            ) + 28.0
+                        })
+                        .sum()
+                } else {
+                    0.0
+                };
             (total_w.max(120.0), (line_h + 16.0).max(34.0))
         }
         K::ProgressBar => (220.0, 12.0),
