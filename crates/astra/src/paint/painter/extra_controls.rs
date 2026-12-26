@@ -7,7 +7,7 @@ use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWei
 use astra_style_layout::ThemeTokens;
 use std::f32::consts::TAU;
 
-/// Paints a single-choice radio indicator row for [`astra_widgets::RadioGroup`].
+/// Paints all options of a [`astra_widgets::RadioGroup`] with the active indicator filled.
 pub(super) fn paint_radio_group(
     rect: Rect,
     label: &str,
@@ -17,33 +17,47 @@ pub(super) fn paint_radio_group(
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
-    let r = 8.0;
-    let cy = rect.y + rect.height * 0.5;
+    let (selected, options) = astra_widgets::RadioGroup::decode_label(label);
+    if options.is_empty() {
+        return;
+    }
+    let row_h = (rect.height / options.len() as f32).max(16.0);
+    let r = 7.5;
     let cx = rect.x + r + 1.0;
-    dl.push(DrawCommand::Circle {
-        center: (cx, cy),
-        radius: r,
-        fill: Some(to_rgba(theme.surface)),
-        stroke: Some((
-            1.5,
-            if highlighted {
-                to_rgba(theme.accent)
-            } else {
-                with_alpha(text_col, 0.45)
-            },
-        )),
-    });
-    if !label.is_empty() {
+    for (idx, opt) in options.iter().enumerate() {
+        let ry = rect.y + idx as f32 * row_h;
+        let cy = ry + row_h * 0.5;
+        let is_selected = selected == Some(idx);
         dl.push(DrawCommand::Circle {
             center: (cx, cy),
-            radius: 4.0,
-            fill: Some(to_rgba(theme.accent)),
-            stroke: None,
+            radius: r,
+            fill: Some(to_rgba(theme.surface)),
+            stroke: Some((
+                1.5,
+                if is_selected || highlighted {
+                    to_rgba(theme.accent)
+                } else {
+                    with_alpha(text_col, 0.45)
+                },
+            )),
         });
-        let text_r = Rect::new(cx + r + 8.0, rect.y, (rect.width - r * 2.0 - 10.0).max(0.0), rect.height);
+        if is_selected {
+            dl.push(DrawCommand::Circle {
+                center: (cx, cy),
+                radius: 3.75,
+                fill: Some(to_rgba(theme.accent)),
+                stroke: None,
+            });
+        }
+        let text_r = Rect::new(
+            cx + r + 8.0,
+            ry,
+            (rect.width - r * 2.0 - 10.0).max(0.0),
+            row_h,
+        );
         dl.push(DrawCommand::AlignedTextRun {
             rect: text_r,
-            text: label.to_owned(),
+            text: (*opt).to_owned(),
             font_size,
             style: TextWeightStyle::Sans,
             align: TextAlign::Start,
@@ -343,7 +357,8 @@ pub(super) fn paint_spinbox(
     });
 }
 
-/// Paints a sleek tab row strip with bottom accent indicator for [`astra_widgets::TabRow`].
+/// Paints a sleek multi-tab strip with an active bottom accent indicator for
+/// [`astra_widgets::TabRow`].
 pub(super) fn paint_tab_row(
     rect: Rect,
     label: &str,
@@ -363,21 +378,40 @@ pub(super) fn paint_tab_row(
         y1: rect.y + rect.height - 0.5,
         color: with_alpha(text_col, 0.16),
     });
-    if !label.is_empty() {
-        dl.push(DrawCommand::AlignedTextRun {
-            rect: Rect::new(rect.x + 12.0, rect.y, (rect.width - 24.0).max(0.0), rect.height),
-            text: label.to_owned(),
-            font_size: font_size.clamp(10.5, 14.0),
-            style: TextWeightStyle::SansBold,
-            align: TextAlign::Start,
-            color: to_rgba(theme.accent),
-        });
+    let (active, tabs) = astra_widgets::TabRow::decode_label(label);
+    if tabs.is_empty() {
+        return;
     }
-    dl.push(DrawCommand::RoundedRect {
-        rect: Rect::new(rect.x + 10.0, rect.y + rect.height - 2.5, (rect.width - 20.0).clamp(0.0, 96.0), 2.5),
-        radius: 1.25,
-        color: to_rgba(theme.accent),
-    });
+    let tab_w = rect.width / tabs.len() as f32;
+    let font_sz = font_size.clamp(10.5, 14.0);
+    for (idx, tab) in tabs.iter().enumerate() {
+        let tx = rect.x + idx as f32 * tab_w;
+        let tab_rect = Rect::new(tx, rect.y, tab_w, rect.height);
+        let is_active = idx == active;
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: tab_rect,
+            text: (*tab).to_owned(),
+            font_size: font_sz,
+            style: if is_active {
+                TextWeightStyle::SansBold
+            } else {
+                TextWeightStyle::Sans
+            },
+            align: TextAlign::Center,
+            color: if is_active {
+                to_rgba(theme.accent)
+            } else {
+                with_alpha(text_col, 0.72)
+            },
+        });
+        if is_active {
+            dl.push(DrawCommand::RoundedRect {
+                rect: Rect::new(tx + 8.0, rect.y + rect.height - 2.5, (tab_w - 16.0).max(0.0), 2.5),
+                radius: 1.25,
+                color: to_rgba(theme.accent),
+            });
+        }
+    }
 }
 
 #[cfg(test)]

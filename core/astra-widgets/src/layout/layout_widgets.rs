@@ -192,9 +192,35 @@ impl TabRow {
     }
 }
 
+impl TabRow {
+    /// Decodes `(active_index, tab_labels)` encoded into [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (usize, Vec<&str>) {
+        let mut parts = raw.split('\x1f');
+        if let Some(first) = parts.next() {
+            if let Ok(idx) = first.parse::<usize>() {
+                let labels: Vec<&str> = parts.collect();
+                if !labels.is_empty() {
+                    return (idx.min(labels.len() - 1), labels);
+                }
+            }
+        }
+        if raw.is_empty() {
+            (0, Vec::new())
+        } else {
+            (0, vec![raw])
+        }
+    }
+}
+
 impl View for TabRow {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.active_tab().map(|t| t.label.clone());
+        let label = if self.tabs.is_empty() {
+            None
+        } else {
+            let names: Vec<&str> = self.tabs.iter().map(|t| t.label.as_str()).collect();
+            Some(format!("{}\x1f{}", self.active_index, names.join("\x1f")))
+        };
         leaf_node(next_id, "TabRow", label, self.modifiers)
     }
 }

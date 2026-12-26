@@ -176,9 +176,42 @@ impl RadioGroup {
     }
 }
 
+impl RadioGroup {
+    /// Decodes `(selected_index, options)` encoded into [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_label(raw: &str) -> (Option<usize>, Vec<&str>) {
+        let mut parts = raw.split('\x1f');
+        if let Some(first) = parts.next() {
+            let parsed = if first == "-" {
+                Some(None)
+            } else {
+                first.parse::<usize>().ok().map(Some)
+            };
+            if let Some(idx_opt) = parsed {
+                let opts: Vec<&str> = parts.collect();
+                if !opts.is_empty() {
+                    return (idx_opt.filter(|&i| i < opts.len()), opts);
+                }
+            }
+        }
+        if raw.is_empty() {
+            (None, Vec::new())
+        } else {
+            (Some(0), vec![raw])
+        }
+    }
+}
+
 impl View for RadioGroup {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let label = self.selected_label().map(str::to_owned);
+        let label = if self.options.is_empty() {
+            None
+        } else {
+            let sel = self
+                .selected_index
+                .map_or_else(|| "-".to_owned(), |i| i.to_string());
+            Some(format!("{sel}\x1f{}", self.options.join("\x1f")))
+        };
         let modifiers = with_enabled(self.modifiers, self.enabled);
         leaf_node(next_id, "RadioGroup", label, modifiers)
     }

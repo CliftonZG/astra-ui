@@ -159,7 +159,17 @@ fn measure_view_node_inner(
         "DockTab" => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
         "Switch" => ((text_w + 58.0).max(52.0), 28.0),
         "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
-        "RadioGroup" => ((text_w + 34.0).max(28.0), 24.0),
+        "RadioGroup" => {
+            let (_, opts) = astra_widgets::RadioGroup::decode_label(raw_label);
+            let max_w = opts
+                .iter()
+                .map(|o| {
+                    measure_label_width(o, font_style, font_size, text_engine.as_deref_mut()) + 34.0
+                })
+                .fold(28.0_f32, f32::max);
+            let h = (opts.len().max(1) as f32) * 24.0;
+            (max_w, h)
+        }
         "Badge" => {
             if display_label.is_empty() {
                 (8.0, 8.0)
@@ -189,7 +199,16 @@ fn measure_view_node_inner(
             node.modifiers.width.unwrap_or(120.0),
             node.modifiers.height.unwrap_or(16.0),
         ),
-        "TabRow" => ((text_w + 28.0).max(120.0), (line_h + 16.0).max(34.0)),
+        "TabRow" => {
+            let (_, tabs) = astra_widgets::TabRow::decode_label(raw_label);
+            let total_w: f32 = tabs
+                .iter()
+                .map(|t| {
+                    measure_label_width(t, font_style, font_size, text_engine.as_deref_mut()) + 28.0
+                })
+                .sum();
+            (total_w.max(120.0), (line_h + 16.0).max(34.0))
+        }
         "Slider" => (220.0, 24.0),
         "ProgressBar" => (220.0, 12.0),
         "TextField" => (260.0, 38.0),
