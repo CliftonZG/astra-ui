@@ -512,6 +512,38 @@ pub trait ViewExt: View + Sized {
         let cursor = cursor.into();
         ModifiedView::new(self, move |m| m.cursor = Some(cursor))
     }
+
+    /// Type-erases any [`View`] into a [`crate::view::ViewNode`] so divergent `if`/`else`
+    /// branches can return a single concrete view type without extra wrapper helpers.
+    fn erase(self) -> crate::view::ViewNode {
+        let mut next = 0;
+        self.into_node(&mut next)
+    }
+
+    /// Conditionally applies a modifier closure without causing `ModifiedView` type mismatches.
+    ///
+    /// Returns a type-erased [`crate::view::ViewNode`] so both branches unify cleanly:
+    /// `text(label).font_size(11.0).when(is_active, |v| v.bold().ellipsis())`.
+    fn when<R: View>(self, condition: bool, f: impl FnOnce(Self) -> R) -> crate::view::ViewNode {
+        if condition {
+            f(self).erase()
+        } else {
+            self.erase()
+        }
+    }
+
+    /// Conditionally applies a modifier closure when `value` is `Some`, unifying both branches
+    /// into a [`crate::view::ViewNode`].
+    fn if_some<T, R: View>(
+        self,
+        value: Option<T>,
+        f: impl FnOnce(Self, T) -> R,
+    ) -> crate::view::ViewNode {
+        match value {
+            Some(v) => f(self, v).erase(),
+            None => self.erase(),
+        }
+    }
 }
 
 impl<V: View + Sized> ViewExt for V {}

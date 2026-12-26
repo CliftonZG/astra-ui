@@ -69,6 +69,31 @@ fn extended_modifiers_populate_every_field() {
 }
 
 #[test]
+fn conditional_when_if_some_and_erase_unify_branches() {
+    let mut tree = WidgetTree::new();
+    let accent = Some([0.2, 0.5, 1.0, 1.0]);
+    tree.mount(
+        Text::new("active")
+            .when(true, |v| v.bold().ellipsis())
+            .if_some(accent, |v, c| v.foreground(c))
+            .erase(),
+    );
+    let m = &tree.root().unwrap().modifiers;
+    assert!(m.ellipsis);
+    assert_eq!(m.foreground, accent);
+
+    let mut tree_false = WidgetTree::new();
+    tree_false.mount(
+        Text::new("inactive")
+            .when(false, |v| v.bold().ellipsis())
+            .if_some::<[f32; 4], _>(None, |v, c| v.foreground(c)),
+    );
+    let m2 = &tree_false.root().unwrap().modifiers;
+    assert!(!m2.ellipsis);
+    assert_eq!(m2.foreground, None);
+}
+
+#[test]
 fn logical_padding_and_ltr_direction_resolve() {
     let mut tree2 = WidgetTree::new();
     tree2.mount(
