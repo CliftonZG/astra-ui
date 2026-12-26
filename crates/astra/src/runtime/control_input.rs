@@ -73,6 +73,46 @@ impl AstraApp {
                 self.render.mark_paint_dirty(node_id);
                 Some(base_action.unwrap_or_else(|| format!("chip:{node_id}")))
             }
+            "Spinbox" => {
+                let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
+                let delta = if x < rect.x + btn_w {
+                    -1.0
+                } else if x > rect.x + rect.width - btn_w {
+                    1.0
+                } else {
+                    return base_action;
+                };
+                let cur = node
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let next = cur + delta;
+                node.label = Some(format_num(next).into());
+                self.render.mark_paint_dirty(node_id);
+                Some(format!(
+                    "{}:{}",
+                    base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
+                    format_num(next)
+                ))
+            }
+            "RangeSlider" => {
+                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
+                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+                let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                let target = if is_rtl { 1.0 - frac } else { frac };
+                if (target - lo).abs() <= (target - hi).abs() {
+                    lo = target.min(hi);
+                } else {
+                    hi = target.max(lo);
+                }
+                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
+                self.render.mark_paint_dirty(node_id);
+                Some(format!(
+                    "{}:{lo:.2}..{hi:.2}",
+                    base_action.unwrap_or_else(|| format!("range:{node_id}"))
+                ))
+            }
             _ => base_action,
         }
     }
@@ -138,8 +178,109 @@ impl AstraApp {
                     handled: true,
                 })
             }
+            "Spinbox" => {
+                let delta = match key {
+                    "ArrowUp" | "ArrowRight" => 1.0,
+                    "ArrowDown" | "ArrowLeft" => -1.0,
+                    _ => return None,
+                };
+                let cur = node
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let next = cur + delta;
+                node.label = Some(format_num(next).into());
+                self.render.mark_paint_dirty(node_id);
+                Some(EventOutcome {
+                    action: Some(format!(
+                        "{}:{}",
+                        base_action.unwrap_or_else(|| format!("spinbox:{node_id}")),
+                        format_num(next)
+                    )),
+                    needs_redraw: true,
+                    handled: true,
+                })
+            }
+            "Knob" => {
+                let cur = node
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .unwrap_or(0.5);
+                let next = match key {
+                    "ArrowUp" | "ArrowRight" => (cur + 0.05).clamp(0.0, 1.0),
+                    "ArrowDown" | "ArrowLeft" => (cur - 0.05).clamp(0.0, 1.0),
+                    "Home" => 0.0,
+                    "End" => 1.0,
+                    _ => return None,
+                };
+                node.label = Some(format!("{next:.4}").into());
+                self.render.mark_paint_dirty(node_id);
+                Some(EventOutcome {
+                    action: Some(format!(
+                        "{}:{next:.2}",
+                        base_action.unwrap_or_else(|| format!("knob:{node_id}"))
+                    )),
+                    needs_redraw: true,
+                    handled: true,
+                })
+            }
+            "DragValue" => {
+                let delta = match key {
+                    "ArrowUp" | "ArrowRight" => 1.0,
+                    "ArrowDown" | "ArrowLeft" => -1.0,
+                    _ => return None,
+                };
+                let cur = node
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let next = cur + delta;
+                node.label = Some(format_num(next).into());
+                self.render.mark_paint_dirty(node_id);
+                Some(EventOutcome {
+                    action: Some(format!(
+                        "{}:{}",
+                        base_action.unwrap_or_else(|| format!("drag_value:{node_id}")),
+                        format_num(next)
+                    )),
+                    needs_redraw: true,
+                    handled: true,
+                })
+            }
+            "RangeSlider" => {
+                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
+                let (mut lo, hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+                match key {
+                    "ArrowRight" => lo = (lo + 0.05).min(hi),
+                    "ArrowLeft" => lo = (lo - 0.05).max(0.0),
+                    "Home" => lo = 0.0,
+                    "End" => lo = hi,
+                    _ => return None,
+                }
+                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
+                self.render.mark_paint_dirty(node_id);
+                Some(EventOutcome {
+                    action: Some(format!(
+                        "{}:{lo:.2}..{hi:.2}",
+                        base_action.unwrap_or_else(|| format!("range:{node_id}"))
+                    )),
+                    needs_redraw: true,
+                    handled: true,
+                })
+            }
             _ => None,
         }
+    }
+}
+
+fn format_num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-6 {
+        format!("{:.0}", v.round())
+    } else {
+        format!("{v:.2}")
     }
 }
 
@@ -275,5 +416,65 @@ mod tests {
             mods: KeyMods::default(),
         });
         assert_eq!(app.nodes.get(&chip_id).unwrap().modifiers.selected, Some(false));
+    }
+
+    #[test]
+    fn spinbox_knob_drag_value_and_range_slider_update_state_and_cursors() {
+        use crate::ui_widgets::extra_ui::{drag_value, knob, range_slider, spinbox};
+        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+        let mut next_id = 1;
+        let tree = VStack::new(8.0)
+            .push(spinbox(10.0, 0.0, 20.0, 1.0))
+            .push(knob(50.0, 0.0, 100.0))
+            .push(drag_value(4.0, 0.0, 10.0, 1.0))
+            .push(range_slider(0.2, 0.8, 0.0, 1.0));
+        app.mount_view_node(
+            tree.into_node(&mut next_id),
+            Constraints {
+                max_width: 400.0,
+                max_height: 400.0,
+            },
+        );
+        let ids: Vec<(u64, String)> = app
+            .nodes
+            .iter()
+            .map(|(id, n)| (*id, n.kind.to_string()))
+            .collect();
+        let find = |kind: &str| ids.iter().find(|(_, k)| k == kind).unwrap().0;
+
+        let spin_id = find("Spinbox");
+        let sr = app.layout.rect(spin_id).unwrap();
+        assert_eq!(app.cursor_at(sr.x + 5.0, sr.y + 5.0), Some("pointer"));
+        let out = app.dispatch_event(UiEvent::PointerDown {
+            x: sr.x + sr.width - 4.0,
+            y: sr.y + sr.height * 0.5,
+        });
+        assert_eq!(out.action.as_deref(), Some(format!("spinbox:{spin_id}:11").as_str()));
+        app.dispatch_event(UiEvent::KeyDown {
+            key: "ArrowDown".into(),
+            mods: KeyMods::default(),
+        });
+        assert_eq!(app.nodes.get(&spin_id).unwrap().label.as_deref(), Some("10"));
+
+        let knob_id = find("Knob");
+        let kr = app.layout.rect(knob_id).unwrap();
+        assert_eq!(app.cursor_at(kr.x + 10.0, kr.y + 10.0), Some("grab"));
+        app.dispatch_event(UiEvent::PointerDown {
+            x: kr.x + kr.width * 0.5,
+            y: kr.y + kr.height * 0.5,
+        });
+        let kout = app.dispatch_event(UiEvent::KeyDown {
+            key: "ArrowUp".into(),
+            mods: KeyMods::default(),
+        });
+        assert_eq!(kout.action.as_deref(), Some(format!("knob:{knob_id}:0.55").as_str()));
+
+        let range_id = find("RangeSlider");
+        let rr = app.layout.rect(range_id).unwrap();
+        let rout = app.dispatch_event(UiEvent::PointerDown {
+            x: rr.x + rr.width * 0.1,
+            y: rr.y + rr.height * 0.5,
+        });
+        assert_eq!(rout.action.as_deref(), Some(format!("range:{range_id}:0.10..0.80").as_str()));
     }
 }

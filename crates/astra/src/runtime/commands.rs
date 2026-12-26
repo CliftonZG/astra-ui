@@ -180,7 +180,10 @@ impl AstraApp {
                         "col-resize"
                     });
                 }
-                "Button" | "DockTab" | "Switch" | "Checkbox" => return Some("pointer"),
+                "Button" | "DockTab" | "Switch" | "Checkbox" | "RadioGroup" | "Chip"
+                | "SegmentedControl" | "DropdownSelect" | "TabRow" | "Slider" | "RangeSlider"
+                | "Spinbox" => return Some("pointer"),
+                "Knob" | "DragValue" => return Some("grab"),
                 _ => {}
             }
         }
