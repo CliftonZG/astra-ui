@@ -434,7 +434,7 @@ fn step_critical_spring(pos: &mut f32, vel: &mut f32, dt: f32) {
     if *pos == 0.0 && *vel == 0.0 {
         return;
     }
-    const OMEGA: f32 = 9.0;
+    const OMEGA: f32 = 5.5;
     let accel = -OMEGA * OMEGA * *pos - 2.0 * OMEGA * *vel;
     *vel += accel * dt;
     *pos += *vel * dt;
@@ -594,7 +594,7 @@ mod tests {
         let mut steps = 0;
         while s.tick_momentum(1.0 / 60.0, vp, content) {
             steps += 1;
-            assert!(steps < 120, "bouncing overscroll failed to settle");
+            assert!(steps < 180, "bouncing overscroll failed to settle");
         }
         assert_eq!(s.overscroll_y, 0.0);
         assert_eq!(s.offset_y, 0.0);
