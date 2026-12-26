@@ -148,12 +148,26 @@ impl AstraApp {
         }
     }
 
-    /// Returns the declared cursor token (e.g. `"pointer"`, `"text"`) for the topmost target at `(x, y)`.
+    /// Returns the declared or kind-inferred cursor token (e.g. `"pointer"`, `"text"`,
+    /// `"col-resize"`) for the topmost target at `(x, y)`.
     #[must_use]
     pub fn cursor_at(&self, x: f32, y: f32) -> Option<&str> {
-        self.hit_targets
-            .hit_test(x, y)
-            .and_then(|t| t.cursor.as_deref())
+        let target = self.hit_targets.hit_test(x, y)?;
+        if let Some(explicit) = target.cursor.as_deref() {
+            return Some(explicit);
+        }
+        if !target.enabled {
+            return None;
+        }
+        if let Some(node) = self.nodes.get(&target.id) {
+            match node.kind.as_str() {
+                "TextField" | "TextEditor" | "TextArea" => return Some("text"),
+                "SplitDivider" => return Some("col-resize"),
+                "Button" | "DockTab" | "Switch" | "Checkbox" => return Some("pointer"),
+                _ => {}
+            }
+        }
+        target.action.as_ref().map(|_| "pointer")
     }
 
     /// Returns the declared `on_hover` action id for the topmost target at `(x, y)`.

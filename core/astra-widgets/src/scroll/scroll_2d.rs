@@ -178,14 +178,14 @@ impl ScrollState2D {
         };
         let (prev, next) = match primary {
             ScrollAxis::Horizontal => {
-                let prev = self.offset_x;
+                let prev = self.visual_offset().0;
                 self.scroll_by(delta, 0.0, viewport, content);
-                (prev, self.offset_x)
+                (prev, self.visual_offset().0)
             }
             ScrollAxis::Vertical => {
-                let prev = self.offset_y;
+                let prev = self.visual_offset().1;
                 self.scroll_by(0.0, delta, viewport, content);
-                (prev, self.offset_y)
+                (prev, self.visual_offset().1)
             }
         };
         next - prev
@@ -216,14 +216,14 @@ impl ScrollState2D {
         };
         match axis {
             ScrollAxis::Horizontal => {
-                let prev = self.offset_x;
+                let prev = self.visual_offset().0;
                 self.scroll_by(dx, 0.0, viewport, content);
-                (self.offset_x - prev, 0.0)
+                (self.visual_offset().0 - prev, 0.0)
             }
             ScrollAxis::Vertical => {
-                let prev = self.offset_y;
+                let prev = self.visual_offset().1;
                 self.scroll_by(0.0, dy, viewport, content);
-                (0.0, self.offset_y - prev)
+                (0.0, self.visual_offset().1 - prev)
             }
         }
     }

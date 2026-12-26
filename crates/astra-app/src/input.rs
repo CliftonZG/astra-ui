@@ -4,6 +4,7 @@ use astra::events::KeyMods;
 use astra_widgets::ScrollPhase;
 use winit::event::{MouseScrollDelta, TouchPhase};
 use winit::keyboard::{Key, NamedKey};
+use winit::window::CursorIcon;
 
 const LINE_HEIGHT: f32 = 40.0;
 
@@ -53,6 +54,22 @@ pub(crate) fn scroll_phase(phase: TouchPhase) -> ScrollPhase {
         TouchPhase::Moved => ScrollPhase::Moved,
         TouchPhase::Ended => ScrollPhase::Ended,
         TouchPhase::Cancelled => ScrollPhase::Cancelled,
+    }
+}
+
+/// Maps an Astra cursor token (`"pointer"`, `"text"`, `"col-resize"`, …) to a native `CursorIcon`.
+pub(crate) fn cursor_icon(token: Option<&str>) -> CursorIcon {
+    match token {
+        Some("pointer") => CursorIcon::Pointer,
+        Some("text") => CursorIcon::Text,
+        Some("col-resize") => CursorIcon::ColResize,
+        Some("row-resize") => CursorIcon::RowResize,
+        Some("grab") => CursorIcon::Grab,
+        Some("grabbing") => CursorIcon::Grabbing,
+        Some("move") => CursorIcon::Move,
+        Some("crosshair") => CursorIcon::Crosshair,
+        Some("not-allowed") => CursorIcon::NotAllowed,
+        _ => CursorIcon::Default,
     }
 }
 

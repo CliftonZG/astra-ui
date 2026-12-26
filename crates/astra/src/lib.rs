@@ -120,6 +120,8 @@ pub struct AstraApp {
     compose_dirty: bool,
     pub(crate) has_scroll_views: bool,
     pub(crate) scroll_dirty: bool,
+    pub(crate) scroll_physics: astra_widgets::ScrollPhysics,
+    window_focused: bool,
     layout_debug: bool,
     pub(crate) last_reconcile: ReconcileStats,
     last_damage_rect: Option<Rect>,
@@ -194,6 +196,8 @@ impl AstraApp {
             compose_dirty: true,
             has_scroll_views: false,
             scroll_dirty: false,
+            scroll_physics: astra_widgets::ScrollPhysics::Clamp,
+            window_focused: true,
             layout_debug: paint::layout_debug::env_enabled(),
             last_reconcile: ReconcileStats::default(),
             last_damage_rect: None,
@@ -368,6 +372,7 @@ impl AstraApp {
         let hovered = self.hit_targets.hovered_id();
         let focused = self.hit_targets.focused_id();
         let focus_visible = self.hit_targets.focus_visible();
+        let window_focused = self.window_focused;
         let nodes = &self.nodes;
         let styles = &self.styles;
         let layout = &self.layout;
@@ -400,9 +405,9 @@ impl AstraApp {
                         style: styles.computed(id),
                         theme,
                         flags: PaintFlags {
-                            hovered: hovered == Some(id),
-                            focused: focused == Some(id),
-                            focus_visible: focused == Some(id) && focus_visible,
+                            hovered: hovered == Some(id) && window_focused,
+                            focused: focused == Some(id) && window_focused,
+                            focus_visible: focused == Some(id) && focus_visible && window_focused,
                         },
                         text_state: text_states.get(&id),
                         scroll_state: scroll_states.get(&id),
@@ -609,6 +614,35 @@ impl AstraApp {
     #[must_use]
     pub fn is_dragging_tab(&self) -> bool {
         self.dragging_tab.is_some()
+    }
+
+    /// Sets the default boundary physics applied to scroll views created in this host.
+    pub fn set_scroll_physics(&mut self, physics: astra_widgets::ScrollPhysics) {
+        self.scroll_physics = physics;
+        for state in self.scroll_states.values_mut() {
+            state.physics = physics;
+        }
+    }
+
+    /// Updates OS window focus state so inactive windows hide carets, hover highlights, and focus
+    /// rings while retaining the focused node id for when the window becomes key again.
+    pub fn set_window_focused(&mut self, focused: bool) {
+        if self.window_focused == focused {
+            return;
+        }
+        self.window_focused = focused;
+        if let Some(id) = self.hit_targets.focused_id() {
+            self.render.mark_paint_dirty(id);
+        }
+        if let Some(id) = self.hit_targets.hovered_id() {
+            self.render.mark_paint_dirty(id);
+        }
+    }
+
+    /// Returns `true` when the hosting OS window is currently focused (key window).
+    #[must_use]
+    pub const fn is_window_focused(&self) -> bool {
+        self.window_focused
     }
 }
 

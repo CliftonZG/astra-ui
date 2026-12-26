@@ -47,6 +47,7 @@ struct LiveWindow {
     size: (f32, f32),
     scale_factor: f64,
     cursor: (f32, f32),
+    last_cursor_icon: winit::window::CursorIcon,
     dragging_slider: Option<(String, Rect)>,
     occluded: bool,
 }
@@ -125,16 +126,23 @@ impl MultiWindowRunner {
             } else {
                 ThemeTokens::light()
             };
+            #[cfg(target_os = "macos")]
+            let mut astra = AstraApp::new(theme, StyleSheet::default());
+            #[cfg(target_os = "macos")]
+            astra.set_scroll_physics(astra_widgets::ScrollPhysics::Bouncing);
+            #[cfg(not(target_os = "macos"))]
+            let astra = AstraApp::new(theme, StyleSheet::default());
             let mut live_win = LiveWindow {
                 label: spec.label.clone(),
                 config: spec.config,
                 build: spec.build,
-                astra: AstraApp::new(theme, StyleSheet::default()),
+                astra,
                 window,
                 backend,
                 size,
                 scale_factor,
                 cursor: (0.0, 0.0),
+                last_cursor_icon: winit::window::CursorIcon::Default,
                 dragging_slider: None,
                 occluded: false,
             };
@@ -181,9 +189,13 @@ impl ApplicationHandler for MultiWindowRunner {
         match event {
             WindowEvent::Focused(true) => {
                 self.manager.set_focused(&win.label);
+                win.astra.set_window_focused(true);
+                win.window.request_redraw();
             }
             WindowEvent::Focused(false) => {
                 win.dragging_slider = None;
+                win.astra.set_window_focused(false);
+                win.window.request_redraw();
             }
             WindowEvent::Occluded(occ) => {
                 win.occluded = occ;
@@ -226,6 +238,11 @@ impl ApplicationHandler for MultiWindowRunner {
                     }
                 } else {
                     win.astra.pointer_move(x, y);
+                    let icon = crate::input::cursor_icon(win.astra.cursor_at(x, y));
+                    if icon != win.last_cursor_icon {
+                        win.last_cursor_icon = icon;
+                        win.window.set_cursor(icon);
+                    }
                 }
             }
             WindowEvent::MouseInput {

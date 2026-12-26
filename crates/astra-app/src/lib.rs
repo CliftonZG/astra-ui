@@ -197,6 +197,7 @@ struct ManagedApp<B> {
     size: (f32, f32),
     scale_factor: f64,
     cursor: (f32, f32),
+    last_cursor_icon: winit::window::CursorIcon,
     dragging_slider: Option<(String, Rect)>,
     occluded: bool,
     plugins: PluginRegistry,
@@ -396,6 +397,15 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                     }
                 }
             }
+            WindowEvent::Focused(focused) => {
+                self.astra.set_window_focused(focused);
+                if !focused {
+                    self.dragging_slider = None;
+                }
+                if let Some(ref w) = self.window {
+                    w.request_redraw();
+                }
+            }
             WindowEvent::Resized(sz) => {
                 if sz.width == 0 || sz.height == 0 {
                     self.size = (0.0, 0.0);
@@ -421,6 +431,13 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                     }
                 } else {
                     self.astra.pointer_move(x, y);
+                    let icon = input::cursor_icon(self.astra.cursor_at(x, y));
+                    if icon != self.last_cursor_icon {
+                        self.last_cursor_icon = icon;
+                        if let Some(ref w) = self.window {
+                            w.set_cursor(icon);
+                        }
+                    }
                 }
             }
             WindowEvent::MouseInput {
@@ -551,6 +568,8 @@ pub fn run_app_with_renderer<V: View>(
         astra.text_engine.register_font(style, bytes, weight);
     }
     astra.clipboard = Box::new(clipboard::SystemClipboard::new());
+    #[cfg(target_os = "macos")]
+    astra.set_scroll_physics(astra_widgets::ScrollPhysics::Bouncing);
     let mut app = ManagedApp {
         modifiers: ModifiersState::empty(),
         config,
@@ -562,6 +581,7 @@ pub fn run_app_with_renderer<V: View>(
         size: (720.0, 480.0),
         scale_factor: 2.0,
         cursor: (0.0, 0.0),
+        last_cursor_icon: winit::window::CursorIcon::Default,
         dragging_slider: None,
         occluded: false,
         plugins,

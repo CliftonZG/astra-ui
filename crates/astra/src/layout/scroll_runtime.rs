@@ -297,8 +297,12 @@ impl AstraApp {
     }
 
     pub(crate) fn scroll_node_by(&mut self, node_id: u64, spec: ScrollSpec, delta: f32) -> bool {
-        let state = self.scroll_states.entry(node_id).or_default();
-        let prev = (state.offset_x, state.offset_y);
+        let default_physics = self.scroll_physics;
+        let state = self
+            .scroll_states
+            .entry(node_id)
+            .or_insert_with(|| ScrollState2D::new().with_physics(default_physics));
+        let prev = state.visual_offset();
         match spec.axis {
             ScrollAxis::Horizontal => {
                 state.scroll_by(delta, 0., spec.viewport_size(), spec.content_size())
@@ -307,8 +311,9 @@ impl AstraApp {
                 state.scroll_by(0., delta, spec.viewport_size(), spec.content_size())
             }
         }
-        let changed = (state.offset_x - prev.0).abs() > f32::EPSILON
-            || (state.offset_y - prev.1).abs() > f32::EPSILON;
+        let next = state.visual_offset();
+        let changed = (next.0 - prev.0).abs() > f32::EPSILON
+            || (next.1 - prev.1).abs() > f32::EPSILON;
         if changed {
             state.mark_activity(self.clock_secs);
             self.scroll_dirty = true;
@@ -360,7 +365,11 @@ impl AstraApp {
     }
 
     fn try_scroll_pane(&mut self, id: u64, spec: ScrollSpec, dx: f32, dy: f32) -> bool {
-        let state = self.scroll_states.entry(id).or_default();
+        let default_physics = self.scroll_physics;
+        let state = self
+            .scroll_states
+            .entry(id)
+            .or_insert_with(|| ScrollState2D::new().with_physics(default_physics));
         let applied =
             state.scroll_axis_locked(dx, dy, spec.axis, spec.viewport_size(), spec.content_size());
         if applied.abs() > f32::EPSILON {

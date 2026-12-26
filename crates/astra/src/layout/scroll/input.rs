@@ -60,11 +60,36 @@ impl AstraApp {
         }
         let prev_clock = self.clock_secs;
         self.clock_secs = now_secs;
+        let dt_secs = (now_secs - prev_clock).clamp(0.0, 0.1) as f32;
         let style = self.scrollbar_style;
         let mut dirty = Vec::new();
         let mut next_wake: Option<f64> = None;
+        let mut scroll_moved = false;
         for node in self.nodes.values().filter(|n| is_scroll_kind(&n.kind)) {
             let id = node.id.0;
+            let mut node_dirty = false;
+            if !self.scroll_gesture && dt_secs > 0.0 {
+                if let (Some(spec), Some(state)) = (
+                    node.label.as_deref().and_then(ScrollSpec::decode),
+                    self.scroll_states.get_mut(&id),
+                ) {
+                    let active_motion = state.overscroll() != (0.0, 0.0)
+                        || state.velocity_x != 0.0
+                        || state.velocity_y != 0.0;
+                    if active_motion {
+                        let still_moving = state.tick_momentum(
+                            dt_secs,
+                            spec.viewport_size(),
+                            spec.content_size(),
+                        );
+                        node_dirty = true;
+                        scroll_moved = true;
+                        if still_moving {
+                            next_wake = Some(next_wake.map_or(1.0 / 120.0, |c| c.min(1.0 / 120.0)));
+                        }
+                    }
+                }
+            }
             let hovered = self.hovered_scrollbar == Some(id);
             let active = self.dragging_scrollbar.is_some_and(|d| d.node_id == id);
             let last = self
@@ -73,12 +98,15 @@ impl AstraApp {
                 .and_then(ScrollState2D::last_activity_secs);
             let prev_alpha = style.opacity_factor(last, prev_clock, hovered, active);
             let next_alpha = style.opacity_factor(last, now_secs, hovered, active);
-            if (next_alpha - prev_alpha).abs() > 0.002 {
+            if node_dirty || (next_alpha - prev_alpha).abs() > 0.002 {
                 dirty.push(id);
             }
             if let Some(delay) = style.next_wakeup_secs(last, now_secs, hovered, active) {
                 next_wake = Some(next_wake.map_or(delay, |cur| cur.min(delay)));
             }
+        }
+        if scroll_moved {
+            self.scroll_dirty = true;
         }
         for id in dirty {
             self.render.mark_paint_dirty(id);

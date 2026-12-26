@@ -47,6 +47,7 @@ pub(crate) fn collect_rects(
 
     if matches!(node.kind.as_str(), "LazyColumn" | "LazyRow") {
         let state = states.get(&node.id.0).copied().unwrap_or_default();
+        let (vis_x, vis_y) = state.visual_offset();
         let spec = node.label.as_deref().and_then(ScrollSpec::decode);
         let meta = node
             .label
@@ -68,12 +69,12 @@ pub(crate) fn collect_rects(
                 .unwrap_or(idx as f32 * stride);
             let child_offset = if is_row {
                 if is_rtl {
-                    (offset.0 + state.offset_x + slot_offset, offset.1)
+                    (offset.0 + vis_x + slot_offset, offset.1)
                 } else {
-                    (offset.0 + state.offset_x - slot_offset, offset.1)
+                    (offset.0 + vis_x - slot_offset, offset.1)
                 }
             } else {
-                (offset.0, offset.1 + state.offset_y - slot_offset)
+                (offset.0, offset.1 + vis_y - slot_offset)
             };
             collect_rects(child, layout, states, child_offset, out, None);
             if let (Some(map), Some(key)) = (extents.as_deref_mut(), child.modifiers.key.as_deref())
@@ -98,7 +99,10 @@ pub(crate) fn collect_rects(
     let scroll = states
         .get(&node.id.0)
         .filter(|_| is_scroll_kind(&node.kind));
-    let child_offset = scroll.map_or(offset, |s| (offset.0 + s.offset_x, offset.1 + s.offset_y));
+    let child_offset = scroll.map_or(offset, |s| {
+        let (vx, vy) = s.visual_offset();
+        (offset.0 + vx, offset.1 + vy)
+    });
     for child in &node.children {
         collect_rects(
             child,
