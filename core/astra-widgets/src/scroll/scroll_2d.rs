@@ -57,6 +57,10 @@ pub struct ScrollState2D {
     #[serde(skip)]
     ignoring_momentum_tail: bool,
     #[serde(skip)]
+    in_momentum_phase: bool,
+    #[serde(skip)]
+    last_gesture_ended_secs: Option<f64>,
+    #[serde(skip)]
     last_bounce_ended_secs: Option<f64>,
     #[serde(skip)]
     last_activity_secs: Option<f64>,
@@ -84,6 +88,8 @@ impl ScrollState2D {
             locked_axis: None,
             gesture_active: false,
             ignoring_momentum_tail: false,
+            in_momentum_phase: false,
+            last_gesture_ended_secs: None,
             last_bounce_ended_secs: None,
             last_activity_secs: None,
             measured_content: (0.0, 0.0),
@@ -180,6 +186,11 @@ impl ScrollState2D {
                 return false;
             }
         }
+        // A second `Started` arriving shortly after a normal `Ended` (where overscroll was 0)
+        // is macOS AppKit's `NSEvent::momentumPhase::Began`, NOT a new finger touch.
+        self.in_momentum_phase = self
+            .last_gesture_ended_secs
+            .is_some_and(|ended| now_secs.is_finite() && now_secs - ended < 0.22);
         self.ignoring_momentum_tail = false;
         self.last_bounce_ended_secs = None;
         self.begin_gesture();
@@ -192,6 +203,8 @@ impl ScrollState2D {
     /// immediately and ignore the trailing momentum stream until the next real touch).
     pub fn end_wheel_gesture(&mut self, now_secs: f64) -> bool {
         let overscrolled = self.overscroll_x != 0.0 || self.overscroll_y != 0.0;
+        self.in_momentum_phase = false;
+        self.last_gesture_ended_secs = now_secs.is_finite().then_some(now_secs);
         if overscrolled {
             self.ignoring_momentum_tail = true;
             self.last_bounce_ended_secs = now_secs.is_finite().then_some(now_secs);
@@ -208,11 +221,20 @@ impl ScrollState2D {
         self.ignoring_momentum_tail
     }
 
-    /// Auto-releases an active gesture if it is overscrolled and no scroll activity arrived for
-    /// `idle_secs` (protects against delayed or dropped platform `TouchPhase::Ended` events
-    /// after fast flings). Returns `true` if a stalled gesture was released.
+    /// Returns `true` when the active scroll cycle was inferred to be AppKit post-release
+    /// momentum (`NSEvent::momentumPhase::Began`) rather than a live finger drag.
+    #[must_use]
+    pub const fn is_in_momentum_phase(&self) -> bool {
+        self.in_momentum_phase
+    }
+
+    /// Auto-releases an active gesture ONLY when in post-release momentum (`is_in_momentum_phase`)
+    /// or when stalled without movement for `idle_secs` — never snaps back under a live finger hold.
     pub fn release_if_idle(&mut self, now_secs: f64, idle_secs: f64) -> bool {
         if !self.gesture_active || (self.overscroll_x == 0.0 && self.overscroll_y == 0.0) {
+            return false;
+        }
+        if !self.in_momentum_phase {
             return false;
         }
         let Some(last) = self.last_activity_secs else {
@@ -733,13 +755,26 @@ mod tests {
         let mut s = ScrollState2D::new().with_physics(ScrollPhysics::Bouncing);
         let vp = (400.0, 300.0);
         let content = (400.0, 900.0);
+
+        // Live finger drag: never auto-releases even when held idle past `idle_secs`.
         assert!(s.begin_wheel_gesture(1.0));
+        assert!(!s.is_in_momentum_phase());
         s.scroll_by(0.0, 700.0, vp, content);
         s.mark_activity(1.02);
+        assert!(!s.release_if_idle(2.0, 0.06));
         assert!(s.is_gesture_active());
-        assert!(!s.release_if_idle(1.05, 0.06));
-        assert!(s.release_if_idle(1.10, 0.06));
-        assert!(!s.is_gesture_active());
-        assert!(s.is_ignoring_momentum_tail());
+
+        // Reset to normal end (no overscroll), then AppKit momentum start 20ms later.
+        let mut m = ScrollState2D::new().with_physics(ScrollPhysics::Bouncing);
+        assert!(m.begin_wheel_gesture(1.0));
+        assert!(!m.end_wheel_gesture(1.10));
+        assert!(m.begin_wheel_gesture(1.12));
+        assert!(m.is_in_momentum_phase());
+        m.scroll_by(0.0, 700.0, vp, content);
+        m.mark_activity(1.14);
+        assert!(!m.release_if_idle(1.16, 0.06));
+        assert!(m.release_if_idle(1.22, 0.06));
+        assert!(!m.is_gesture_active());
+        assert!(m.is_ignoring_momentum_tail());
     }
 }
