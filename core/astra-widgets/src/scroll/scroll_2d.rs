@@ -405,11 +405,13 @@ impl ScrollState2D {
 
 /// Apple `UIScrollView` / `NSScrollView` rubber-band constant (WWDC 2018 *Designing Fluid Interfaces*).
 const RUBBER_BAND_C: f32 = 0.55;
+/// Asymptotic visual overscroll cap on desktop viewports so large monitors stay tight.
+const MAX_RUBBER_BAND_PX: f32 = 120.0;
 
 /// Maps an unbounded pull distance `raw` (in logical px) to a damped visual overscroll distance.
 /// Closed-form so `10 × 10px` equals `1 × 100px`.
 fn rubber_band(raw: f32, dimension: f32) -> f32 {
-    let d = dimension.max(1.0);
+    let d = dimension.clamp(1.0, MAX_RUBBER_BAND_PX);
     let abs = raw.abs();
     let damped = (1.0 - (1.0 / ((abs * RUBBER_BAND_C / d) + 1.0))) * d;
     damped.copysign(raw)
@@ -417,7 +419,7 @@ fn rubber_band(raw: f32, dimension: f32) -> f32 {
 
 /// Exact inverse of [`rubber_band`], recovering the unbounded pull distance from visual overscroll.
 fn inverse_rubber_band(visual: f32, dimension: f32) -> f32 {
-    let d = dimension.max(1.0);
+    let d = dimension.clamp(1.0, MAX_RUBBER_BAND_PX);
     let abs = visual.abs().min(d * 0.99);
     if abs <= f32::EPSILON {
         return 0.0;
