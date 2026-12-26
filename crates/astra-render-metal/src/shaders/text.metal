@@ -27,6 +27,11 @@ fragment float4 fs_text(
     texture2d<float> atlas [[texture(0)]],
     sampler samp [[sampler(0)]]
 ) {
-    float cov = atlas.sample(samp, in.uv).r;
-    return float4(in.color.rgb, in.color.a * cov);
+    float cov = clamp(atlas.sample(samp, in.uv).r, 0.0, 1.0);
+    // Luminance-aware stem darkening matching macOS CoreText:
+    // lifts thin light-on-dark strokes in linear space while keeping dark-on-light crisp.
+    float lum = dot(in.color.rgb, float3(0.2126, 0.7152, 0.0722));
+    float gamma = mix(1.06, 0.82, smoothstep(0.04, 0.55, lum));
+    float cov_corr = pow(cov, gamma);
+    return float4(in.color.rgb, in.color.a * cov_corr);
 }

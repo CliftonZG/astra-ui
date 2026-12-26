@@ -85,6 +85,27 @@ impl Default for ScrollbarStyle {
 }
 
 impl ScrollbarStyle {
+    /// macOS overlay scrollbar preset matching AppKit / Flutter `CupertinoScrollbar` defaults
+    /// (`WhenScrolling` auto-fade, `6pt` resting width expanding to `9pt` on hover).
+    #[must_use]
+    pub const fn macos() -> Self {
+        Self {
+            visibility: ScrollbarVisibility::WhenScrolling,
+            inset_top: 4.0,
+            inset_bottom: 4.0,
+            inset_right: 3.0,
+            width: 6.0,
+            hover_width: 9.0,
+            active_width: 10.0,
+            fade_delay_secs: 1.0,
+            corner_radius: 3.0,
+            min_thumb_len: 28.0,
+            color: [0.58, 0.62, 0.70, 0.42],
+            hover_color: [0.72, 0.76, 0.84, 0.68],
+            active_color: [0.35, 0.58, 0.98, 0.88],
+        }
+    }
+
     /// Returns the active thumb RGBA color for the given interaction state.
     #[must_use]
     pub const fn color_for(&self, hovered: bool, active: bool) -> [f32; 4] {

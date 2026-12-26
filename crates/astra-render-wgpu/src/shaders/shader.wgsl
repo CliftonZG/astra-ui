@@ -43,8 +43,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mode = i32(in.params.z + 0.5);
 
     if mode == 3 {
-        let coverage = textureSample(atlas_tex, atlas_samp, in.uv).r;
-        return vec4<f32>(in.color.rgb, in.color.a * coverage);
+        let coverage = clamp(textureSample(atlas_tex, atlas_samp, in.uv).r, 0.0, 1.0);
+        // Luminance-aware stem darkening matching macOS CoreText in linear color space.
+        let lum = dot(in.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let gamma = mix(1.06, 0.82, smoothstep(0.04, 0.55, lum));
+        let cov_corr = pow(coverage, gamma);
+        return vec4<f32>(in.color.rgb, in.color.a * cov_corr);
     }
 
     let local = (in.uv * 2.0 - vec2<f32>(1.0, 1.0)) * in.rect_half_size;
