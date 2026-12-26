@@ -1,0 +1,409 @@
+//! Native `DisplayList` painting helpers for extended `astra-widgets` controls:
+//! `RadioGroup`, `CircularProgress`, `DropdownSelect`, `Skeleton`, `DragValue`,
+//! `RangeSlider`, `Knob`, `Spinbox`, and `TabRow`.
+
+use super::{blend, parse_unit_float, to_rgba, with_alpha};
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
+use astra_style_layout::ThemeTokens;
+use std::f32::consts::TAU;
+
+/// Paints a single-choice radio indicator row for [`astra_widgets::RadioGroup`].
+pub(super) fn paint_radio_group(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    highlighted: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let r = 8.0;
+    let cy = rect.y + rect.height * 0.5;
+    let cx = rect.x + r + 1.0;
+    dl.push(DrawCommand::Circle {
+        center: (cx, cy),
+        radius: r,
+        fill: Some(to_rgba(theme.surface)),
+        stroke: Some((
+            1.5,
+            if highlighted {
+                to_rgba(theme.accent)
+            } else {
+                with_alpha(text_col, 0.45)
+            },
+        )),
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::Circle {
+            center: (cx, cy),
+            radius: 4.0,
+            fill: Some(to_rgba(theme.accent)),
+            stroke: None,
+        });
+        let text_r = Rect::new(cx + r + 8.0, rect.y, (rect.width - r * 2.0 - 10.0).max(0.0), rect.height);
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: text_r,
+            text: label.to_owned(),
+            font_size,
+            style: TextWeightStyle::Sans,
+            align: TextAlign::Start,
+            color: text_col,
+        });
+    }
+}
+
+/// Paints a vector arc progress indicator for [`astra_widgets::CircularProgress`].
+pub(super) fn paint_circular_progress(
+    rect: Rect,
+    label: &str,
+    text_col: ColorRgba,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let radius = (rect.width.min(rect.height) * 0.5 - 3.0).max(4.0);
+    let cx = rect.x + rect.width * 0.5;
+    let cy = rect.y + rect.height * 0.5;
+    let stroke = (radius * 0.22).clamp(2.0, 4.0);
+    dl.push(DrawCommand::Circle {
+        center: (cx, cy),
+        radius,
+        fill: None,
+        stroke: Some((stroke, blend(to_rgba(theme.surface), text_col, 0.16))),
+    });
+    let value = parse_unit_float(label, 0.35);
+    let segments = ((value * 16.0).ceil() as usize).clamp(2, 16);
+    let start_a = -std::f32::consts::FRAC_PI_2;
+    let total_a = value.max(0.08) * TAU;
+    for i in 0..segments {
+        let a0 = start_a + (i as f32 / segments as f32) * total_a;
+        let a1 = start_a + ((i + 1) as f32 / segments as f32) * total_a;
+        dl.push(DrawCommand::Line {
+            start: (cx + a0.cos() * radius, cy + a0.sin() * radius),
+            end: (cx + a1.cos() * radius, cy + a1.sin() * radius),
+            width: stroke,
+            color: to_rgba(theme.accent),
+        });
+    }
+}
+
+/// Paints a rounded dropdown trigger with chevron for [`astra_widgets::DropdownSelect`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_dropdown_select(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    highlighted: bool,
+    is_rtl: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let r = 6.0;
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: to_rgba(theme.surface),
+    });
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius: r,
+        width: 1.0,
+        color: if highlighted {
+            to_rgba(theme.accent)
+        } else {
+            with_alpha(text_col, 0.28)
+        },
+    });
+    let icon_sz = 12.0;
+    let icon_x = if is_rtl {
+        rect.x + 8.0
+    } else {
+        rect.x + rect.width - icon_sz - 8.0
+    };
+    dl.push(DrawCommand::Icon {
+        rect: Rect::new(icon_x, rect.y + (rect.height - icon_sz) * 0.5, icon_sz, icon_sz),
+        name: "chevron_down".into(),
+        color: with_alpha(text_col, 0.72),
+    });
+    if !label.is_empty() {
+        let tx = if is_rtl {
+            rect.x + icon_sz + 14.0
+        } else {
+            rect.x + 10.0
+        };
+        let tw = (rect.width - icon_sz - 24.0).max(0.0);
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: Rect::new(tx, rect.y, tw, rect.height),
+            text: label.to_owned(),
+            font_size,
+            style: TextWeightStyle::Sans,
+            align: if is_rtl {
+                TextAlign::End
+            } else {
+                TextAlign::Start
+            },
+            color: text_col,
+        });
+    }
+}
+
+/// Paints a soft shimmer placeholder rectangle for [`astra_widgets::Skeleton`].
+pub(super) fn paint_skeleton(
+    rect: Rect,
+    radius: f32,
+    text_col: ColorRgba,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let base = blend(to_rgba(theme.surface), text_col, 0.12);
+    let hi = blend(to_rgba(theme.surface), text_col, 0.22);
+    dl.push(DrawCommand::linear_gradient(
+        rect,
+        radius.max(4.0),
+        astra_render::GradientDirection::Horizontal,
+        base,
+        hi,
+    ));
+}
+
+/// Paints a compact scrubbable numeric pill for [`astra_widgets::DragValue`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_drag_value(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    highlighted: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let r = 5.0;
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: blend(to_rgba(theme.surface), text_col, 0.08),
+    });
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius: r,
+        width: 1.0,
+        color: if highlighted {
+            to_rgba(theme.accent)
+        } else {
+            with_alpha(text_col, 0.22)
+        },
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect,
+            text: label.to_owned(),
+            font_size: font_size.clamp(10.0, 14.0),
+            style: TextWeightStyle::Mono,
+            align: TextAlign::Center,
+            color: text_col,
+        });
+    }
+}
+
+/// Paints a dual-thumb range track for [`astra_widgets::RangeSlider`].
+pub(super) fn paint_range_slider(
+    rect: Rect,
+    text_col: ColorRgba,
+    highlighted: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let track_h = 4.0;
+    let cy = rect.y + rect.height * 0.5;
+    let track = Rect::new(rect.x, cy - track_h * 0.5, rect.width, track_h);
+    dl.push(DrawCommand::RoundedRect {
+        rect: track,
+        radius: 2.0,
+        color: blend(to_rgba(theme.surface), text_col, 0.16),
+    });
+    let x0 = rect.x + rect.width * 0.25;
+    let x1 = rect.x + rect.width * 0.75;
+    dl.push(DrawCommand::RoundedRect {
+        rect: Rect::new(x0, track.y, (x1 - x0).max(0.0), track_h),
+        radius: 2.0,
+        color: to_rgba(theme.accent),
+    });
+    for tx in [x0, x1] {
+        dl.push(DrawCommand::Circle {
+            center: (tx, cy),
+            radius: 7.0,
+            fill: Some(ColorRgba {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 1.0,
+            }),
+            stroke: Some((
+                1.5,
+                if highlighted {
+                    to_rgba(theme.accent)
+                } else {
+                    with_alpha(text_col, 0.35)
+                },
+            )),
+        });
+    }
+}
+
+/// Paints a rotary dial for [`astra_widgets::Knob`].
+pub(super) fn paint_knob(
+    rect: Rect,
+    label: &str,
+    text_col: ColorRgba,
+    highlighted: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let radius = (rect.width.min(rect.height) * 0.5 - 3.0).max(8.0);
+    let cx = rect.x + rect.width * 0.5;
+    let cy = rect.y + rect.height * 0.5;
+    let v = parse_unit_float(label, 0.5);
+    dl.push(DrawCommand::Circle {
+        center: (cx, cy),
+        radius,
+        fill: Some(blend(to_rgba(theme.surface), text_col, 0.10)),
+        stroke: Some((
+            1.5,
+            if highlighted {
+                to_rgba(theme.accent)
+            } else {
+                with_alpha(text_col, 0.30)
+            },
+        )),
+    });
+    let angle = (-225.0 + v * 270.0).to_radians();
+    dl.push(DrawCommand::Line {
+        start: (cx + angle.cos() * radius * 0.30, cy + angle.sin() * radius * 0.30),
+        end: (cx + angle.cos() * radius * 0.78, cy + angle.sin() * radius * 0.78),
+        width: 2.0,
+        color: to_rgba(theme.accent),
+    });
+}
+
+/// Paints a numeric field with stepper icons for [`astra_widgets::Spinbox`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_spinbox(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    highlighted: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let r = 6.0;
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: to_rgba(theme.surface),
+    });
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius: r,
+        width: 1.0,
+        color: if highlighted {
+            to_rgba(theme.accent)
+        } else {
+            with_alpha(text_col, 0.28)
+        },
+    });
+    let btn_w = (rect.height - 2.0).clamp(16.0, 26.0);
+    let inner_w = (rect.width - btn_w * 2.0).max(0.0);
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: Rect::new(rect.x + btn_w, rect.y, inner_w, rect.height),
+            text: label.to_owned(),
+            font_size: font_size.clamp(10.0, 14.0),
+            style: TextWeightStyle::Mono,
+            align: TextAlign::Center,
+            color: text_col,
+        });
+    }
+    let icon_sz = 10.0;
+    let iy = rect.y + (rect.height - icon_sz) * 0.5;
+    dl.push(DrawCommand::Icon {
+        rect: Rect::new(rect.x + (btn_w - icon_sz) * 0.5, iy, icon_sz, icon_sz),
+        name: "minus".into(),
+        color: with_alpha(text_col, 0.72),
+    });
+    dl.push(DrawCommand::Icon {
+        rect: Rect::new(
+            rect.x + rect.width - btn_w + (btn_w - icon_sz) * 0.5,
+            iy,
+            icon_sz,
+            icon_sz,
+        ),
+        name: "plus".into(),
+        color: with_alpha(text_col, 0.72),
+    });
+}
+
+/// Paints a sleek tab row strip with bottom accent indicator for [`astra_widgets::TabRow`].
+pub(super) fn paint_tab_row(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    dl.push(DrawCommand::FillRect {
+        rect,
+        color: blend(to_rgba(theme.surface), text_col, 0.04),
+    });
+    dl.push(DrawCommand::Hairline {
+        x0: rect.x,
+        y0: rect.y + rect.height - 0.5,
+        x1: rect.x + rect.width,
+        y1: rect.y + rect.height - 0.5,
+        color: with_alpha(text_col, 0.16),
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: Rect::new(rect.x + 12.0, rect.y, (rect.width - 24.0).max(0.0), rect.height),
+            text: label.to_owned(),
+            font_size: font_size.clamp(10.5, 14.0),
+            style: TextWeightStyle::SansBold,
+            align: TextAlign::Start,
+            color: to_rgba(theme.accent),
+        });
+    }
+    dl.push(DrawCommand::RoundedRect {
+        rect: Rect::new(rect.x + 10.0, rect.y + rect.height - 2.5, (rect.width - 20.0).clamp(0.0, 96.0), 2.5),
+        radius: 1.25,
+        color: to_rgba(theme.accent),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_controls_emit_draw_commands_without_panicking() {
+        let theme = ThemeTokens::dark();
+        let rect = Rect::new(10.0, 10.0, 140.0, 28.0);
+        let fg = ColorRgba {
+            r: 0.9,
+            g: 0.9,
+            b: 0.95,
+            a: 1.0,
+        };
+        let mut dl = DisplayList::new();
+        paint_radio_group(rect, "Option A", 12.0, fg, true, &theme, &mut dl);
+        paint_circular_progress(Rect::new(0.0, 0.0, 28.0, 28.0), "0.65", fg, &theme, &mut dl);
+        paint_dropdown_select(rect, "Select…", 12.0, fg, false, false, &theme, &mut dl);
+        paint_skeleton(rect, 6.0, fg, &theme, &mut dl);
+        paint_drag_value(rect, "42.0", 12.0, fg, true, &theme, &mut dl);
+        paint_range_slider(rect, fg, false, &theme, &mut dl);
+        paint_knob(Rect::new(0.0, 0.0, 36.0, 36.0), "0.7", fg, true, &theme, &mut dl);
+        paint_spinbox(rect, "10", 12.0, fg, false, &theme, &mut dl);
+        paint_tab_row(rect, "General", 12.0, fg, &theme, &mut dl);
+        assert!(dl.commands.len() >= 20);
+    }
+}

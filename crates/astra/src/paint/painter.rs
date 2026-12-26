@@ -4,6 +4,7 @@
 //! `controls`.
 
 mod controls;
+mod extra_controls;
 mod text_field;
 
 pub(crate) use controls::button_colors;
@@ -491,6 +492,63 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
+        "RadioGroup" => extra_controls::paint_radio_group(
+            rect,
+            label,
+            font_size,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "CircularProgress" => {
+            extra_controls::paint_circular_progress(rect, label, text_col, theme, &mut dl)
+        }
+        "DropdownSelect" => extra_controls::paint_dropdown_select(
+            rect,
+            label,
+            font_size,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            is_rtl,
+            theme,
+            &mut dl,
+        ),
+        "Skeleton" => extra_controls::paint_skeleton(rect, radius, text_col, theme, &mut dl),
+        "DragValue" => extra_controls::paint_drag_value(
+            rect,
+            label,
+            font_size,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "RangeSlider" => extra_controls::paint_range_slider(
+            rect,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "Knob" => extra_controls::paint_knob(
+            rect,
+            label,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "Spinbox" => extra_controls::paint_spinbox(
+            rect,
+            label,
+            font_size,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "TabRow" => extra_controls::paint_tab_row(rect, label, font_size, text_col, theme, &mut dl),
         "ProgressBar" => paint_progress_bar(rect, label, is_rtl, theme, &mut dl),
         "TextField" => paint_text_field(
             TextFieldPaintCtx {
