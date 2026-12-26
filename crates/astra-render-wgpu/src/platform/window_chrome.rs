@@ -152,7 +152,21 @@ fn install_macos_vibrancy_inner(window: &Window) {
             return;
         }
 
-        let bounds = msg_bounds(content_view, sel_registerName(c"bounds".as_ptr()));
+        let superview = msg_id_0(content_view, sel_registerName(c"superview".as_ptr()));
+        let (host, bounds, relative_to) = if !superview.is_null() {
+            (
+                superview,
+                msg_bounds(content_view, sel_registerName(c"frame".as_ptr())),
+                content_view,
+            )
+        } else {
+            // Fallback when there is no frame superview (unlikely on macOS AppKit windows).
+            (
+                content_view,
+                msg_bounds(content_view, sel_registerName(c"bounds".as_ptr())),
+                std::ptr::null_mut(),
+            )
+        };
         let effect = msg_init_frame(
             msg_id_0(effect_cls, sel_registerName(c"alloc".as_ptr())),
             sel_registerName(c"initWithFrame:".as_ptr()),
@@ -187,13 +201,13 @@ fn install_macos_vibrancy_inner(window: &Window) {
         if !layer.is_null() {
             msg_set_bool(layer, sel_registerName(c"setOpaque:".as_ptr()), false);
         }
-        // Insert directly behind the content view's existing subviews (NSWindowBelow = -1).
+        // Insert strictly BELOW `contentView` inside `NSThemeFrame` so `CAMetalLayer` renders on top.
         msg_add_subview(
-            content_view,
+            host,
             sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
             effect,
             -1,
-            std::ptr::null_mut(),
+            relative_to,
         );
     }
 }
