@@ -55,6 +55,10 @@ pub struct ScrollState2D {
     #[serde(skip)]
     gesture_active: bool,
     #[serde(skip)]
+    ignoring_momentum_tail: bool,
+    #[serde(skip)]
+    last_bounce_ended_secs: Option<f64>,
+    #[serde(skip)]
     last_activity_secs: Option<f64>,
     /// Content size measured from the laid-out children, `(width, height)`. Clamping and thumb
     /// metrics use the larger of this and the caller's declared content size, so a scroll view
@@ -79,6 +83,8 @@ impl ScrollState2D {
             overscroll_vy: 0.0,
             locked_axis: None,
             gesture_active: false,
+            ignoring_momentum_tail: false,
+            last_bounce_ended_secs: None,
             last_activity_secs: None,
             measured_content: (0.0, 0.0),
         }
@@ -160,6 +166,66 @@ impl ScrollState2D {
     #[must_use]
     pub const fn is_gesture_active(&self) -> bool {
         self.gesture_active
+    }
+
+    /// Starts a platform wheel/trackpad gesture at `now_secs`.
+    ///
+    /// Returns `false` if this `Started` event arrives within `220ms` of a bounce release
+    /// (filtering out winit's fake `TouchPhase::Started` emitted for macOS
+    /// `NSEvent::momentumPhase::Began`), keeping [`Self::is_ignoring_momentum_tail`] `true`.
+    pub fn begin_wheel_gesture(&mut self, now_secs: f64) -> bool {
+        if let Some(ended) = self.last_bounce_ended_secs {
+            if now_secs.is_finite() && now_secs - ended < 0.22 {
+                self.ignoring_momentum_tail = true;
+                return false;
+            }
+        }
+        self.ignoring_momentum_tail = false;
+        self.last_bounce_ended_secs = None;
+        self.begin_gesture();
+        true
+    }
+
+    /// Ends a platform wheel/trackpad gesture at `now_secs`.
+    ///
+    /// Returns `true` if the view was overscrolled (so callers should wake the spring loop
+    /// immediately and ignore the trailing momentum stream until the next real touch).
+    pub fn end_wheel_gesture(&mut self, now_secs: f64) -> bool {
+        let overscrolled = self.overscroll_x != 0.0 || self.overscroll_y != 0.0;
+        if overscrolled {
+            self.ignoring_momentum_tail = true;
+            self.last_bounce_ended_secs = now_secs.is_finite().then_some(now_secs);
+        } else {
+            self.ignoring_momentum_tail = false;
+        }
+        self.end_gesture();
+        overscrolled
+    }
+
+    /// Returns `true` while trailing post-bounce momentum events should be ignored.
+    #[must_use]
+    pub const fn is_ignoring_momentum_tail(&self) -> bool {
+        self.ignoring_momentum_tail
+    }
+
+    /// Advances ONLY the overdamped overscroll rebound spring without re-clamping `offset_x`/`offset_y`.
+    ///
+    /// Safe for callers that manage their own content bounds; returns `false` once settled.
+    pub fn tick_bounce(&mut self, dt_secs: f32) -> bool {
+        if !dt_secs.is_finite() || dt_secs <= 0.0 {
+            return self.overscroll_x != 0.0 || self.overscroll_y != 0.0;
+        }
+        if self.physics == ScrollPhysics::Bouncing {
+            let dt = dt_secs.min(1.0 / 30.0);
+            step_critical_spring(&mut self.overscroll_x, &mut self.overscroll_vx, dt);
+            step_critical_spring(&mut self.overscroll_y, &mut self.overscroll_vy, dt);
+        } else {
+            self.overscroll_x = 0.0;
+            self.overscroll_y = 0.0;
+            self.overscroll_vx = 0.0;
+            self.overscroll_vy = 0.0;
+        }
+        self.overscroll_x != 0.0 || self.overscroll_y != 0.0
     }
 
     /// Returns the axis currently locked for the active gesture, if any.
@@ -609,6 +675,40 @@ mod tests {
         let before = s.overscroll_y;
         s.scroll_by(0.0, -10.0, vp, content);
         assert!((s.overscroll_y - (before - 10.0)).abs() < 1e-4);
+        assert_eq!(s.offset_y, 600.0);
+    }
+
+    #[test]
+    fn wheel_gesture_suppresses_appkit_momentum_tail_and_tick_bounce_preserves_offset() {
+        let mut s = ScrollState2D::new().with_physics(ScrollPhysics::Bouncing);
+        let vp = (400.0, 300.0);
+        let content = (400.0, 900.0);
+
+        assert!(s.begin_wheel_gesture(1.0));
+        s.scroll_by(0.0, 700.0, vp, content);
+        assert_eq!(s.offset_y, 600.0);
+        assert!(s.overscroll_y > 0.0);
+
+        // Ending while overscrolled signals spring wakeup & starts ignoring momentum tail.
+        assert!(s.end_wheel_gesture(1.2));
+        assert!(s.is_ignoring_momentum_tail());
+
+        // Fake TouchPhase::Started arriving 50ms later (AppKit momentumPhase::Began) is suppressed.
+        assert!(!s.begin_wheel_gesture(1.25));
+        assert!(s.is_ignoring_momentum_tail());
+
+        // Real new gesture after 220ms is accepted.
+        assert!(s.begin_wheel_gesture(1.50));
+        assert!(!s.is_ignoring_momentum_tail());
+
+        // `tick_bounce` settles overscroll without ever re-clamping `offset_y`.
+        s.end_wheel_gesture(1.6);
+        let mut steps = 0;
+        while s.tick_bounce(1.0 / 60.0) {
+            steps += 1;
+            assert!(steps < 360, "tick_bounce failed to settle");
+        }
+        assert_eq!(s.overscroll_y, 0.0);
         assert_eq!(s.offset_y, 600.0);
     }
 }
