@@ -19,6 +19,10 @@ pub use crate::ui::{
 pub use crate::ui_widgets::canvas_paint::{
     canvas_view, clear_canvas_painters, register_canvas_painter,
 };
+pub use crate::ui_widgets::extra_ui::{
+    badge, badge_count, badge_dot, chip, circular_progress, drag_value, dropdown_select,
+    filter_chip, knob, range_slider, segmented_control, skeleton, spinbox, tab_row,
+};
 pub use crate::ui_widgets::gradient::{
     linear_gradient, radial_glow, scroll_edge_fade_bottom, scroll_edge_fade_top, Gradient,
 };
