@@ -7,7 +7,155 @@
 use crate::events::EventOutcome;
 use crate::AstraApp;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlDragKind {
+    RangeLower,
+    RangeUpper,
+    Knob,
+    DragValue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ControlDrag {
+    node_id: u64,
+    kind: ControlDragKind,
+    anchor_x: f32,
+    anchor_y: f32,
+    start_val: f64,
+}
+
 impl AstraApp {
+    /// Captures a pointer drag for `RangeSlider`, `Knob`, or `DragValue` when pressed.
+    pub(crate) fn begin_control_drag(&mut self, node_id: u64, x: f32, y: f32) {
+        let Some(rect) = self.layout.rect(node_id) else {
+            return;
+        };
+        let is_rtl = self.layout.effective_rtl(node_id);
+        let Some(node) = self.nodes.get(&node_id) else {
+            return;
+        };
+        if node.modifiers.enabled == Some(false) {
+            return;
+        }
+        let drag = match node.kind.as_str() {
+            "RangeSlider" => {
+                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
+                let (lo, hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+                let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                let target = if is_rtl { 1.0 - frac } else { frac };
+                let kind = if (target - lo).abs() <= (target - hi).abs() {
+                    ControlDragKind::RangeLower
+                } else {
+                    ControlDragKind::RangeUpper
+                };
+                ControlDrag {
+                    node_id,
+                    kind,
+                    anchor_x: x,
+                    anchor_y: y,
+                    start_val: if kind == ControlDragKind::RangeLower {
+                        f64::from(lo)
+                    } else {
+                        f64::from(hi)
+                    },
+                }
+            }
+            "Knob" => {
+                let cur = node
+                    .label
+                    .as_deref()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.5);
+                ControlDrag {
+                    node_id,
+                    kind: ControlDragKind::Knob,
+                    anchor_x: x,
+                    anchor_y: y,
+                    start_val: cur,
+                }
+            }
+            "DragValue" => {
+                let (cur, _, _, _, _) =
+                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
+                ControlDrag {
+                    node_id,
+                    kind: ControlDragKind::DragValue,
+                    anchor_x: x,
+                    anchor_y: y,
+                    start_val: cur,
+                }
+            }
+            _ => return,
+        };
+        self.dragging_control = Some(drag);
+    }
+
+    /// Updates an active `RangeSlider`, `Knob`, or `DragValue` pointer drag.
+    pub(crate) fn drag_control(&mut self, x: f32, y: f32) -> (bool, Option<String>) {
+        let Some(drag) = self.dragging_control else {
+            return (false, None);
+        };
+        let Some(rect) = self.layout.rect(drag.node_id) else {
+            return (false, None);
+        };
+        let is_rtl = self.layout.effective_rtl(drag.node_id);
+        let Some(node) = self.nodes.get_mut(&drag.node_id) else {
+            return (false, None);
+        };
+        let base_action = node.modifiers.on_click.clone();
+        match drag.kind {
+            ControlDragKind::RangeLower | ControlDragKind::RangeUpper => {
+                let raw = node.label.as_deref().unwrap_or("0.0..1.0");
+                let (mut lo, mut hi) = astra_widgets::RangeSlider::decode_fractions(raw);
+                let frac = ((x - rect.x) / rect.width.max(1.0)).clamp(0.0, 1.0);
+                let target = if is_rtl { 1.0 - frac } else { frac };
+                if drag.kind == ControlDragKind::RangeLower {
+                    lo = target.min(hi);
+                } else {
+                    hi = target.max(lo);
+                }
+                node.label = Some(format!("{lo:.4}..{hi:.4}").into());
+                self.render.mark_paint_dirty(drag.node_id);
+                let action = format!(
+                    "{}:{lo:.2}..{hi:.2}",
+                    base_action.unwrap_or_else(|| format!("range:{}", drag.node_id))
+                );
+                (true, Some(action))
+            }
+            ControlDragKind::Knob => {
+                // Upward vertical drag increases knob value (matches `Knob::apply_drag`).
+                let dy = drag.anchor_y - y;
+                let next = (drag.start_val + f64::from(dy) * 0.005).clamp(0.0, 1.0);
+                node.label = Some(format!("{next:.4}").into());
+                self.render.mark_paint_dirty(drag.node_id);
+                let action = format!(
+                    "{}:{next:.2}",
+                    base_action.unwrap_or_else(|| format!("knob:{}", drag.node_id))
+                );
+                (true, Some(action))
+            }
+            ControlDragKind::DragValue => {
+                let (_, mn, mx, speed, suf) =
+                    astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
+                let dx = f64::from(x - drag.anchor_x);
+                let next = (drag.start_val + dx * speed * 0.25).clamp(mn, mx);
+                node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}").into());
+                self.render.mark_paint_dirty(drag.node_id);
+                let action = format!(
+                    "{}:{}",
+                    base_action.unwrap_or_else(|| format!("drag_value:{}", drag.node_id)),
+                    format_num(next)
+                );
+                (true, Some(action))
+            }
+        }
+    }
+
+    /// Releases any active control drag capture.
+    pub(crate) fn end_control_drag(&mut self) -> bool {
+        self.dragging_control.take().is_some()
+    }
+
     /// Applies control-specific primary click selection/toggling on `node_id` at `(x, y)`.
     /// Returns the refined action identifier when the click updated control state.
     pub(crate) fn handle_control_pointer_click(
@@ -529,5 +677,72 @@ mod tests {
             y: rr.y + rr.height * 0.5,
         });
         assert_eq!(rout.action.as_deref(), Some(format!("range:{range_id}:0.10..0.80").as_str()));
+    }
+
+    #[test]
+    fn drag_scrubbing_updates_range_slider_knob_and_drag_value() {
+        use crate::ui_widgets::extra_ui::{drag_value, knob, range_slider};
+        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+        let mut next_id = 1;
+        let tree = VStack::new(8.0)
+            .push(range_slider(0.2, 0.8, 0.0, 1.0))
+            .push(knob(50.0, 0.0, 100.0))
+            .push(drag_value(10.0, 0.0, 100.0, 1.0));
+        app.mount_view_node(
+            tree.into_node(&mut next_id),
+            Constraints {
+                max_width: 400.0,
+                max_height: 400.0,
+            },
+        );
+        let ids: Vec<(u64, String)> = app
+            .nodes
+            .iter()
+            .map(|(id, n)| (*id, n.kind.to_string()))
+            .collect();
+        let find = |kind: &str| ids.iter().find(|(_, k)| k == kind).unwrap().0;
+
+        // Scrub Knob upward by 40px -> +0.20 (0.50 -> 0.70)
+        let knob_id = find("Knob");
+        let kr = app.layout.rect(knob_id).unwrap();
+        let cy = kr.y + kr.height * 0.5;
+        app.dispatch_event(UiEvent::PointerDown {
+            x: kr.x + kr.width * 0.5,
+            y: cy,
+        });
+        let mv = app.dispatch_event(UiEvent::PointerMove {
+            x: kr.x + kr.width * 0.5,
+            y: cy - 40.0,
+        });
+        assert_eq!(mv.action.as_deref(), Some(format!("knob:{knob_id}:0.70").as_str()));
+        app.dispatch_event(UiEvent::PointerUp);
+
+        // Scrub DragValue right by 20px -> +5 (speed 1.0 * 0.25 = 0.25/px)
+        let dv_id = find("DragValue");
+        let dr = app.layout.rect(dv_id).unwrap();
+        app.dispatch_event(UiEvent::PointerDown {
+            x: dr.x + dr.width * 0.5,
+            y: dr.y + dr.height * 0.5,
+        });
+        let mv = app.dispatch_event(UiEvent::PointerMove {
+            x: dr.x + dr.width * 0.5 + 20.0,
+            y: dr.y + dr.height * 0.5,
+        });
+        assert_eq!(mv.action.as_deref(), Some(format!("drag_value:{dv_id}:15").as_str()));
+        app.dispatch_event(UiEvent::PointerUp);
+
+        // Drag RangeSlider upper thumb from 0.8 to ~0.9
+        let rs_id = find("RangeSlider");
+        let rr = app.layout.rect(rs_id).unwrap();
+        app.dispatch_event(UiEvent::PointerDown {
+            x: rr.x + rr.width * 0.8,
+            y: rr.y + rr.height * 0.5,
+        });
+        let mv = app.dispatch_event(UiEvent::PointerMove {
+            x: rr.x + rr.width * 0.9,
+            y: rr.y + rr.height * 0.5,
+        });
+        assert_eq!(mv.action.as_deref(), Some(format!("range:{rs_id}:0.20..0.90").as_str()));
+        app.dispatch_event(UiEvent::PointerUp);
     }
 }

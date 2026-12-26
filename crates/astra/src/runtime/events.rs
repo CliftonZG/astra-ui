@@ -122,6 +122,14 @@ impl AstraApp {
                         handled: true,
                     };
                 }
+                if self.dragging_control.is_some() {
+                    let (changed, action) = self.drag_control(x, y);
+                    return EventOutcome {
+                        action,
+                        needs_redraw: changed,
+                        handled: true,
+                    };
+                }
                 if self.dragging_tab.is_some() {
                     let changed = self.drag_tab(x, y);
                     return EventOutcome {
@@ -163,8 +171,16 @@ impl AstraApp {
                 if self.dragging_split_id.is_none() {
                     self.begin_tab_drag(x, y);
                 }
+                if self.dragging_split_id.is_none() && self.dragging_tab.is_none() {
+                    if let Some(fid) = self.hit_targets.focused_id() {
+                        self.begin_control_drag(fid, x, y);
+                    }
+                }
                 self.dragging_text_id =
-                    if self.dragging_split_id.is_some() || self.dragging_tab.is_some() {
+                    if self.dragging_split_id.is_some()
+                        || self.dragging_tab.is_some()
+                        || self.dragging_control.is_some()
+                    {
                         None
                     } else {
                         self.hit_targets
@@ -176,7 +192,8 @@ impl AstraApp {
                     || focus_changed
                     || self.dragging_text_id.is_some()
                     || self.dragging_split_id.is_some()
-                    || self.dragging_tab.is_some();
+                    || self.dragging_tab.is_some()
+                    || self.dragging_control.is_some();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
@@ -238,11 +255,16 @@ impl AstraApp {
                 let was_tab_drag = tab_action.is_some();
                 let was_text_drag = self.dragging_text_id.take().is_some();
                 let was_split_drag = self.dragging_split_id.take().is_some();
+                let was_ctrl_drag = self.end_control_drag();
                 self.split_drag_origin = None;
                 EventOutcome {
                     action: tab_action,
-                    needs_redraw: was_tab_drag || was_sb_drag,
-                    handled: was_text_drag || was_split_drag || was_tab_drag || was_sb_drag,
+                    needs_redraw: was_tab_drag || was_sb_drag || was_ctrl_drag,
+                    handled: was_text_drag
+                        || was_split_drag
+                        || was_tab_drag
+                        || was_sb_drag
+                        || was_ctrl_drag,
                 }
             }
             UiEvent::PointerButtonUp { .. } => EventOutcome::default(),

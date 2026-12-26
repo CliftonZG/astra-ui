@@ -46,6 +46,7 @@ impl AstraApp {
             self.dragging_split_id = None;
             self.split_drag_origin = None;
             self.dragging_tab = None;
+            self.dragging_control = None;
             self.hovered_scrollbar = None;
             self.dragging_scrollbar = None;
             self.reactive_bindings.clear();
