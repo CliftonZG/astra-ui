@@ -1,5 +1,8 @@
 pub(crate) mod commands;
+pub(crate) mod control_drag;
 pub(crate) mod control_input;
+#[cfg(test)]
+mod control_input_tests;
 pub mod data;
 pub mod dnd;
 pub mod error_boundary;
@@ -10,6 +13,7 @@ pub mod globals;
 pub mod hit_test;
 pub mod host;
 pub mod id_map;
+pub(crate) mod interaction;
 pub mod reactive_bind;
 pub(crate) mod rect_map;
 pub(crate) mod resource_runtime;

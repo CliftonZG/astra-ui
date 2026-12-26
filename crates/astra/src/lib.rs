@@ -112,7 +112,7 @@ pub struct AstraApp {
     /// App-owned custom `Canvas` draw callbacks (drained from staging on mount, zero global bleed).
     pub(crate) canvas_painters: ui_widgets::canvas_paint::CanvasPainterMap,
     /// Grouped transient drag & modifier interaction state.
-    pub(crate) interaction: runtime::control_input::InteractionState,
+    pub(crate) interaction: runtime::interaction::InteractionState,
     pub(crate) nodes: runtime::id_map::IdMap<ViewNode>,
     pub(crate) last_rects: runtime::rect_map::RectMap,
     pub(crate) scratch_rects: runtime::rect_map::RectMap,
@@ -188,7 +188,7 @@ impl AstraApp {
             control_states: runtime::id_map::IdMap::default(),
             callbacks: astra_widgets::CallbackBus::new(),
             canvas_painters: std::collections::HashMap::new(),
-            interaction: runtime::control_input::InteractionState::default(),
+            interaction: runtime::interaction::InteractionState::default(),
             nodes: runtime::id_map::IdMap::default(),
             last_rects: runtime::rect_map::RectMap::new(),
             scratch_rects: runtime::rect_map::RectMap::new(),

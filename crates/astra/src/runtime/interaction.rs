@@ -1,0 +1,87 @@
+//! Grouped transient pointer drag and modifier interaction state on [`crate::AstraApp`].
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlDragKind {
+    RangeLower,
+    RangeUpper,
+    Knob,
+    DragValue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ControlDrag {
+    pub(crate) node_id: u64,
+    pub(crate) kind: ControlDragKind,
+    pub(crate) anchor_x: f32,
+    pub(crate) anchor_y: f32,
+    pub(crate) start_val: f64,
+}
+
+/// Grouped transient pointer/modifier interaction state on [`crate::AstraApp`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InteractionState {
+    pub(crate) dragging_control: Option<ControlDrag>,
+    pub(crate) dragging_text_id: Option<u64>,
+    pub(crate) dragging_split_id: Option<u64>,
+    /// Pointer start `(x, y)` and pre-drag ratio captured when a divider drag begins.
+    pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
+    /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
+    pub(crate) dragging_tab: Option<crate::layout::dock_input::DragTab>,
+    pub(crate) shift_held: bool,
+}
+
+impl InteractionState {
+    pub(crate) fn clear_drags(&mut self) {
+        self.dragging_control = None;
+        self.dragging_text_id = None;
+        self.dragging_split_id = None;
+        self.split_drag_origin = None;
+        self.dragging_tab = None;
+    }
+
+    pub(crate) fn clear_node(&mut self, id: u64) {
+        if self.dragging_text_id == Some(id) {
+            self.dragging_text_id = None;
+        }
+        if self.dragging_split_id == Some(id) {
+            self.dragging_split_id = None;
+            self.split_drag_origin = None;
+        }
+        if self
+            .dragging_tab
+            .as_ref()
+            .is_some_and(|d| d.tab_node_id == id)
+        {
+            self.dragging_tab = None;
+        }
+        if self
+            .dragging_control
+            .as_ref()
+            .is_some_and(|d| d.node_id == id)
+        {
+            self.dragging_control = None;
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_dragging_split(&self) -> bool {
+        self.dragging_split_id.is_some() || self.split_drag_origin.is_some()
+    }
+
+    #[must_use]
+    pub(crate) fn has_active_drag(&self) -> bool {
+        self.dragging_text_id.is_some()
+            || self.dragging_split_id.is_some()
+            || self.dragging_tab.is_some()
+            || self.dragging_control.is_some()
+    }
+
+    #[must_use]
+    pub(crate) const fn precision_scale(&self) -> f64 {
+        if self.shift_held {
+            0.2
+        } else {
+            1.0
+        }
+    }
+}
