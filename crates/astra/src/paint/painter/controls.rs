@@ -445,7 +445,7 @@ pub(super) fn paint_badge(
     }
 }
 
-/// Paints a rounded pill [`astra_widgets::Chip`] with hover highlight and hairline border.
+/// Paints a rounded pill [`astra_widgets::Chip`] with selected, hover, and border states.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_chip(
     rect: Rect,
@@ -453,11 +453,16 @@ pub(super) fn paint_chip(
     font_size: f32,
     explicit_bg: Option<ColorRgba>,
     text_col: ColorRgba,
+    selected: bool,
     hovered: bool,
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
-    let base = explicit_bg.unwrap_or_else(|| blend(to_rgba(theme.surface), text_col, 0.08));
+    let base = if selected {
+        with_alpha(to_rgba(theme.accent), 0.18)
+    } else {
+        explicit_bg.unwrap_or_else(|| blend(to_rgba(theme.surface), text_col, 0.08))
+    };
     let fill = if hovered {
         blend(base, to_rgba(theme.accent), 0.14)
     } else {
@@ -473,7 +478,7 @@ pub(super) fn paint_chip(
         rect,
         radius: r,
         width: 1.0,
-        color: if hovered {
+        color: if selected || hovered {
             to_rgba(theme.accent)
         } else {
             with_alpha(text_col, 0.24)
@@ -484,9 +489,17 @@ pub(super) fn paint_chip(
             rect,
             text: label.to_owned(),
             font_size: font_size.clamp(9.5, 14.0),
-            style: TextWeightStyle::Sans,
+            style: if selected {
+                TextWeightStyle::SansBold
+            } else {
+                TextWeightStyle::Sans
+            },
             align: TextAlign::Center,
-            color: text_col,
+            color: if selected {
+                to_rgba(theme.accent)
+            } else {
+                text_col
+            },
         });
     }
 }

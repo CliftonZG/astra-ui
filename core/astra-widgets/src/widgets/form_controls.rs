@@ -392,7 +392,14 @@ impl View for CircularProgress {
             || "indeterminate".into(),
             |p| format!("{:.2}", p.clamp(0.0, 1.0)),
         );
-        leaf_node(next_id, "CircularProgress", Some(label), self.modifiers)
+        let mut modifiers = self.modifiers;
+        if modifiers.width.is_none() {
+            modifiers.width = Some(self.size_px.max(12.0));
+        }
+        if modifiers.height.is_none() {
+            modifiers.height = Some(self.size_px.max(12.0));
+        }
+        leaf_node(next_id, "CircularProgress", Some(label), modifiers)
     }
 }
 
@@ -449,7 +456,10 @@ impl Chip {
 
 impl View for Chip {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
-        let modifiers = with_enabled(self.modifiers, self.enabled);
+        let mut modifiers = with_enabled(self.modifiers, self.enabled);
+        if self.selected {
+            modifiers.selected = Some(true);
+        }
         leaf_node(next_id, "Chip", Some(self.label), modifiers)
     }
 }

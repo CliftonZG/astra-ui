@@ -480,6 +480,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             font_size,
             explicit_bg,
             text_col,
+            node.modifiers.selected.unwrap_or(false),
             flags.hovered || flags.focus_visible,
             theme,
             &mut dl,
