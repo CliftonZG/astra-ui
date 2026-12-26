@@ -184,6 +184,13 @@ impl AstraApp {
                 );
             }
         }
+        if let Some(cs) = astra_widgets::ControlState::from_node_parts(
+            &node.kind,
+            node.label.as_deref().unwrap_or(""),
+            node.modifiers.selected,
+        ) {
+            self.control_states.insert(drag.node_id, cs);
+        }
         self.render.mark_paint_dirty(drag.node_id);
         Some(EventOutcome {
             action: None,

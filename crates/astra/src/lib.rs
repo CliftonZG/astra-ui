@@ -111,6 +111,10 @@ pub struct AstraApp {
     pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
     /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
     pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
+    /// Typed per-node runtime state for interactive controls (single source of truth).
+    pub(crate) control_states: runtime::id_map::IdMap<astra_widgets::ControlState>,
+    /// App-owned custom `Canvas` draw callbacks (drained from staging on mount, zero global bleed).
+    pub(crate) canvas_painters: ui_widgets::canvas_paint::CanvasPainterMap,
     /// Active pointer scrub capture for `RangeSlider`, `Knob`, or `DragValue`.
     pub(crate) dragging_control: Option<runtime::control_input::ControlDrag>,
     /// Tracks whether `Shift` is held for fine-precision drag scrubbing (`0.2x`).
@@ -191,6 +195,8 @@ impl AstraApp {
             dragging_split_id: None,
             split_drag_origin: None,
             dragging_tab: None,
+            control_states: runtime::id_map::IdMap::default(),
+            canvas_painters: std::collections::HashMap::new(),
             dragging_control: None,
             shift_held: false,
             nodes: runtime::id_map::IdMap::default(),
@@ -392,6 +398,7 @@ impl AstraApp {
         let clock_secs = self.clock_secs;
         let text_engine = &mut self.text_engine;
         let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
+        let canvas_painters = &self.canvas_painters;
         let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
             // Skip shaping/painting nodes completely outside the viewport; any scroll or resize
             // that brings them on-screen updates their bounds and marks them dirty again.
@@ -428,6 +435,7 @@ impl AstraApp {
                         is_rtl,
                         now_secs: clock_secs,
                     }),
+                    Some(canvas_painters),
                 )
             } else {
                 DisplayList::new()
@@ -544,6 +552,23 @@ impl AstraApp {
     /// Resolve an `on_right_click` action at `(x, y)` without moving focus (for context menus).
     pub fn pointer_right_click(&mut self, x: f32, y: f32) -> Option<String> {
         self.hit_targets.dispatch_right_click(x, y)
+    }
+
+    /// Registers a per-app custom [`Canvas`](astra_widgets::Canvas) draw callback owned directly
+    /// by this [`AstraApp`] (no cross-window `thread_local!` bleed).
+    pub fn register_canvas_painter(
+        &mut self,
+        name: impl Into<String>,
+        paint: impl Fn(Rect, &mut DisplayList) + 'static,
+    ) {
+        self.canvas_painters
+            .insert(name.into(), std::rc::Rc::new(paint));
+    }
+
+    /// Returns the typed [`astra_widgets::ControlState`] for `node_id`, if any.
+    #[must_use]
+    pub fn control_state(&self, node_id: u64) -> Option<&astra_widgets::ControlState> {
+        self.control_states.get(&node_id)
     }
 
     pub fn pointer_click(&mut self, x: f32, y: f32) -> Option<String> {

@@ -89,7 +89,7 @@ pub struct PaintContext<'a> {
 /// Lowers a single [`ViewNode`] into real backend-agnostic [`DrawCommand`]s inside `rect`.
 #[must_use]
 pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> DisplayList {
-    paint_view_node_with_scrollbar(node, rect, ctx, None)
+    paint_view_node_with_scrollbar(node, rect, ctx, None, None)
 }
 
 #[must_use]
@@ -98,6 +98,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
     rect: Rect,
     ctx: PaintContext<'_>,
     scrollbar: Option<ScrollbarPaintState<'_>>,
+    canvas_painters: Option<&crate::ui_widgets::canvas_paint::CanvasPainterMap>,
 ) -> DisplayList {
     let PaintContext {
         style,
@@ -195,7 +196,12 @@ pub(crate) fn paint_view_node_with_scrollbar(
             });
         }
         "Canvas" => {
-            crate::ui_widgets::canvas_paint::paint_canvas(label, rect, &mut dl);
+            crate::ui_widgets::canvas_paint::paint_canvas_with_registry(
+                label,
+                rect,
+                canvas_painters,
+                &mut dl,
+            );
         }
         "Gradient" => {
             if let Some(cmd) = crate::ui_widgets::gradient::decode_gradient_command(label, rect, radius) {

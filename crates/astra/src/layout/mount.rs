@@ -28,6 +28,10 @@ impl AstraApp {
         mut incoming: ViewNode,
         constraints: Constraints,
     ) -> FrameProfile {
+        let staged_canvases = crate::ui_widgets::canvas_paint::drain_staged_painters();
+        if !staged_canvases.is_empty() {
+            self.canvas_painters.extend(staged_canvases);
+        }
         let pending_lazy = crate::scroll_runtime::extract_lazy_pending_offsets(&mut incoming);
         stamp_optical_icon_font_sizes(&mut incoming);
         let fields = self.take_named_fields();
@@ -47,6 +51,8 @@ impl AstraApp {
             self.split_drag_origin = None;
             self.dragging_tab = None;
             self.dragging_control = None;
+            self.control_states.clear();
+            self.canvas_painters.clear();
             self.hovered_scrollbar = None;
             self.dragging_scrollbar = None;
             self.reactive_bindings.clear();
@@ -141,6 +147,13 @@ impl AstraApp {
                 state.offset_x = x;
                 state.offset_y = y;
             }
+        }
+        if let Some(cs) = astra_widgets::ControlState::from_node_parts(
+            &node.kind,
+            node.label.as_deref().unwrap_or(""),
+            node.modifiers.selected,
+        ) {
+            self.control_states.insert(node.id.0, cs);
         }
         self.nodes.insert(node.id.0, clone_for_map(node));
     }

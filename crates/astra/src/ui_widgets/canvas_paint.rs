@@ -9,7 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-type PainterFn = Rc<dyn Fn(Rect, &mut DisplayList)>;
+pub(crate) type PainterFn = Rc<dyn Fn(Rect, &mut DisplayList)>;
+pub(crate) type CanvasPainterMap = HashMap<String, PainterFn>;
 
 thread_local! {
     static CANVAS_PAINTERS: RefCell<HashMap<String, PainterFn>> = RefCell::new(HashMap::new());
@@ -44,10 +45,22 @@ pub fn canvas_view(
     Canvas::new(name, width, height)
 }
 
-/// Paints a named [`Canvas`] into `dl`, clipped cleanly to its laid-out `rect`.
-/// Returns `true` if a painter was registered and invoked.
-pub(crate) fn paint_canvas(name: &str, rect: Rect, dl: &mut DisplayList) -> bool {
-    let painter = CANVAS_PAINTERS.with(|map| map.borrow().get(name).cloned());
+/// Drains any staged thread-local painters registered via [`canvas_view`] into an app-owned map.
+pub(crate) fn drain_staged_painters() -> HashMap<String, PainterFn> {
+    CANVAS_PAINTERS.with(|map| std::mem::take(&mut *map.borrow_mut()))
+}
+
+/// Paints a named [`Canvas`] into `dl` using the app-owned registry first, falling back to any
+/// staged closure, and wrapping custom commands cleanly in `PushClip`/`PopClip`.
+pub(crate) fn paint_canvas_with_registry(
+    name: &str,
+    rect: Rect,
+    registry: Option<&CanvasPainterMap>,
+    dl: &mut DisplayList,
+) -> bool {
+    let painter = registry
+        .and_then(|map| map.get(name).cloned())
+        .or_else(|| CANVAS_PAINTERS.with(|map| map.borrow().get(name).cloned()));
     let Some(painter) = painter else {
         return false;
     };
