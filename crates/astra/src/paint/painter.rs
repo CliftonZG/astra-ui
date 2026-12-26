@@ -8,7 +8,7 @@ mod extra_controls;
 mod text_field;
 
 pub(crate) use controls::button_colors;
-pub(crate) use extra_controls::compose_open_dropdown_overlays;
+pub(crate) use extra_controls::{anchored_dropdown_popup_rect, compose_open_dropdown_overlays};
 use controls::{
     paint_badge, paint_checkbox, paint_chip, paint_focus_ring, paint_progress_bar,
     paint_segmented_control, paint_slider, paint_split_divider, paint_switch,

@@ -25,6 +25,20 @@ pub(crate) struct ControlDrag {
 }
 
 impl AstraApp {
+    /// Synchronizes `self.control_states[node_id]` from the live `ViewNode` in `self.nodes` so
+    /// [`AstraApp::control_state`] never drifts after clicks, drags, or keyboard updates.
+    fn sync_control_state(&mut self, node_id: u64) {
+        if let Some(node) = self.nodes.get(&node_id) {
+            if let Some(cs) = astra_widgets::ControlState::from_node_parts(
+                &node.kind,
+                node.label.as_deref().unwrap_or(""),
+                node.modifiers.selected,
+            ) {
+                self.control_states.insert(node_id, cs);
+            }
+        }
+    }
+
     /// Captures a pointer drag for `RangeSlider`, `Knob`, or `DragValue` when pressed.
     pub(crate) fn begin_control_drag(&mut self, node_id: u64, x: f32, y: f32) {
         let Some(rect) = self.layout.rect(node_id) else {
@@ -120,6 +134,7 @@ impl AstraApp {
                     "{}:{lo:.2}..{hi:.2}",
                     base_action.unwrap_or_else(|| format!("range:{}", drag.node_id))
                 );
+                self.sync_control_state(drag.node_id);
                 (true, Some(action))
             }
             ControlDragKind::Knob => {
@@ -133,6 +148,7 @@ impl AstraApp {
                     "{}:{next:.2}",
                     base_action.unwrap_or_else(|| format!("knob:{}", drag.node_id))
                 );
+                self.sync_control_state(drag.node_id);
                 (true, Some(action))
             }
             ControlDragKind::DragValue => {
@@ -148,6 +164,7 @@ impl AstraApp {
                     base_action.unwrap_or_else(|| format!("drag_value:{}", drag.node_id)),
                     format_num(next)
                 );
+                self.sync_control_state(drag.node_id);
                 (true, Some(action))
             }
         }
@@ -202,6 +219,18 @@ impl AstraApp {
     /// Applies control-specific primary click selection/toggling on `node_id` at `(x, y)`.
     /// Returns the refined action identifier when the click updated control state.
     pub(crate) fn handle_control_pointer_click(
+        &mut self,
+        node_id: u64,
+        x: f32,
+        y: f32,
+        base_action: Option<String>,
+    ) -> Option<String> {
+        let res = self.handle_control_pointer_click_inner(node_id, x, y, base_action);
+        self.sync_control_state(node_id);
+        res
+    }
+
+    fn handle_control_pointer_click_inner(
         &mut self,
         node_id: u64,
         x: f32,
@@ -345,6 +374,18 @@ impl AstraApp {
     /// Handles roving keyboard navigation (`Arrow*`, `Home`, `End`, `Enter`/`Space`) for
     /// focused native controls.
     pub(crate) fn handle_control_key_down(
+        &mut self,
+        node_id: u64,
+        key: &str,
+    ) -> Option<EventOutcome> {
+        let out = self.handle_control_key_down_inner(node_id, key);
+        if out.is_some() {
+            self.sync_control_state(node_id);
+        }
+        out
+    }
+
+    fn handle_control_key_down_inner(
         &mut self,
         node_id: u64,
         key: &str,
@@ -540,13 +581,13 @@ fn dropdown_hit_rect(
     open: bool,
     option_count: usize,
 ) -> astra_render::Rect {
-    let extra_h = if open && option_count > 0 {
-        let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
-        option_count.min(8) as f32 * row_h + 12.0
-    } else {
-        0.0
-    };
-    astra_render::Rect::new(rect.x, rect.y, rect.width, rect.height + extra_h)
+    let trigger = astra_render::Rect::new(rect.x, rect.y, rect.width, rect.height);
+    if !open || option_count == 0 {
+        return trigger;
+    }
+    let viewport = astra_render::Rect::new(0.0, 0.0, f32::INFINITY, f32::INFINITY);
+    let (menu, _) = crate::painter::anchored_dropdown_popup_rect(trigger, viewport, option_count);
+    trigger.union(menu)
 }
 
 fn format_num(v: f64) -> String {

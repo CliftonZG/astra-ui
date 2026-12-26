@@ -177,6 +177,30 @@ pub(super) fn paint_dropdown_select(
     }
 }
 
+/// Shared geometry helper returning `(menu_rect, flipped_above)` for an open `DropdownSelect`
+/// popup, clamping horizontally inside `viewport` and flipping above `trigger` when near the
+/// bottom edge. Used by both overlay painting and pointer hit-testing so pixels match clicks.
+pub(crate) fn anchored_dropdown_popup_rect(
+    trigger: Rect,
+    viewport: Rect,
+    option_count: usize,
+) -> (Rect, bool) {
+    let row_h = (trigger.height - 4.0).clamp(24.0, 30.0);
+    let menu_h = option_count.min(8) as f32 * row_h + 8.0;
+    let below_y = trigger.y + trigger.height + 4.0;
+    let flipped = below_y + menu_h > viewport.y + viewport.height
+        && trigger.y - 4.0 - menu_h >= viewport.y;
+    let menu_y = if flipped {
+        trigger.y - 4.0 - menu_h
+    } else {
+        below_y
+    };
+    let menu_x = trigger
+        .x
+        .clamp(viewport.x, (viewport.x + viewport.width - trigger.width).max(viewport.x));
+    (Rect::new(menu_x, menu_y, trigger.width, menu_h), flipped)
+}
+
 /// Composes open [`astra_widgets::DropdownSelect`] popup menus in the top overlay pass so they
 /// escape ancestor `ScrollView` clips, win z-order over siblings, and flip above the trigger
 /// when near the bottom edge of `viewport`.
@@ -202,19 +226,7 @@ pub(crate) fn compose_open_dropdown_overlays(
         }
         let r = 6.0;
         let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
-        let menu_h = options.len().min(8) as f32 * row_h + 8.0;
-        let below_y = rect.y + rect.height + 4.0;
-        let menu_y = if below_y + menu_h > viewport.y + viewport.height
-            && rect.y - 4.0 - menu_h >= viewport.y
-        {
-            rect.y - 4.0 - menu_h
-        } else {
-            below_y
-        };
-        let menu_x = rect
-            .x
-            .clamp(viewport.x, (viewport.x + viewport.width - rect.width).max(viewport.x));
-        let menu = Rect::new(menu_x, menu_y, rect.width, menu_h);
+        let (menu, _) = anchored_dropdown_popup_rect(*rect, viewport, options.len());
         dl.push(DrawCommand::Shadow {
             rect: menu,
             radius: r,
