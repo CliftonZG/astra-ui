@@ -47,6 +47,10 @@ pub struct ScrollState2D {
     #[serde(skip)]
     pub overscroll_y: f32,
     #[serde(skip)]
+    overscroll_vx: f32,
+    #[serde(skip)]
+    overscroll_vy: f32,
+    #[serde(skip)]
     locked_axis: Option<ScrollAxis>,
     #[serde(skip)]
     gesture_active: bool,
@@ -71,6 +75,8 @@ impl ScrollState2D {
             physics: ScrollPhysics::Clamp,
             overscroll_x: 0.0,
             overscroll_y: 0.0,
+            overscroll_vx: 0.0,
+            overscroll_vy: 0.0,
             locked_axis: None,
             gesture_active: false,
             last_activity_secs: None,
@@ -140,6 +146,8 @@ impl ScrollState2D {
         self.gesture_active = true;
         self.velocity_x = 0.0;
         self.velocity_y = 0.0;
+        self.overscroll_vx = 0.0;
+        self.overscroll_vy = 0.0;
     }
 
     /// Clears any axis lock and releases the gesture so elastic spring-back can engage.
@@ -379,23 +387,15 @@ impl ScrollState2D {
             self.velocity_y = 0.0;
         }
         if self.physics == ScrollPhysics::Bouncing {
-            // Soft NSScrollView-style critically-damped settle (~0.60s to rest).
-            let spring = (-5.0 * dt_secs).exp();
-            if self.overscroll_x != 0.0 {
-                self.overscroll_x *= spring;
-                if self.overscroll_x.abs() < 0.25 {
-                    self.overscroll_x = 0.0;
-                }
-            }
-            if self.overscroll_y != 0.0 {
-                self.overscroll_y *= spring;
-                if self.overscroll_y.abs() < 0.25 {
-                    self.overscroll_y = 0.0;
-                }
-            }
+            // Critically-damped spring starts at v=0 (no frame-1 snap/jumpscare) and glides to 0.
+            let dt = dt_secs.min(1.0 / 30.0);
+            step_critical_spring(&mut self.overscroll_x, &mut self.overscroll_vx, dt);
+            step_critical_spring(&mut self.overscroll_y, &mut self.overscroll_vy, dt);
         } else {
             self.overscroll_x = 0.0;
             self.overscroll_y = 0.0;
+            self.overscroll_vx = 0.0;
+            self.overscroll_vy = 0.0;
         }
         self.velocity_x != 0.0
             || self.velocity_y != 0.0
@@ -427,6 +427,21 @@ fn inverse_rubber_band(visual: f32, dimension: f32) -> f32 {
     }
     let raw = (abs * d) / (RUBBER_BAND_C * (d - abs));
     raw.copysign(visual)
+}
+
+/// Advances a critically-damped spring toward `0.0` (zeta = 1.0, zero overshoot, zero frame-1 jerk).
+fn step_critical_spring(pos: &mut f32, vel: &mut f32, dt: f32) {
+    if *pos == 0.0 && *vel == 0.0 {
+        return;
+    }
+    const OMEGA: f32 = 9.0;
+    let accel = -OMEGA * OMEGA * *pos - 2.0 * OMEGA * *vel;
+    *vel += accel * dt;
+    *pos += *vel * dt;
+    if pos.abs() < 0.2 && vel.abs() < 1.0 {
+        *pos = 0.0;
+        *vel = 0.0;
+    }
 }
 
 /// Applies one axis of scroll delta using Apple's closed-form rubber-band equation.
