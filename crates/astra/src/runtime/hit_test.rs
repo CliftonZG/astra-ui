@@ -64,6 +64,13 @@ impl HitTestTree {
         }
     }
 
+    /// Updates a live target's hit rect in place (used when a `DropdownSelect` opens/closes).
+    pub(crate) fn set_target_rect(&mut self, id: u64, rect: Rect) {
+        if let Some(target) = self.targets.iter_mut().find(|t| t.id == id) {
+            target.rect = rect;
+        }
+    }
+
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -316,9 +323,25 @@ fn collect_targets(
         || kind_focusable
         || role_interactive;
     if interactive || scrollable {
-        if let Some(rect) = rect_for(node.id.0).and_then(|rect| match clip {
-            Some(clip) => rect.intersect(clip),
-            None => Some(rect),
+        if let Some(rect) = rect_for(node.id.0).and_then(|rect| {
+            let expanded = if node.kind == "DropdownSelect" {
+                let (open, _, _, options) = astra_widgets::DropdownSelect::decode_label(
+                    node.label.as_deref().unwrap_or(""),
+                );
+                if open && !options.is_empty() {
+                    let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
+                    let menu_h = options.len().min(8) as f32 * row_h + 12.0;
+                    Rect::new(rect.x, rect.y, rect.width, rect.height + menu_h)
+                } else {
+                    rect
+                }
+            } else {
+                rect
+            };
+            match clip {
+                Some(clip) => expanded.intersect(clip),
+                None => Some(expanded),
+            }
         }) {
             if rect.width > 0.0 && rect.height > 0.0 {
                 if let (true, Some(parent)) = (scrollable, scroll_parent) {

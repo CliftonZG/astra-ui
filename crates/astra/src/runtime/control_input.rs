@@ -279,17 +279,38 @@ impl AstraApp {
                 let (open, sel, placeholder, options) = astra_widgets::DropdownSelect::decode_label(
                     node.label.as_deref().unwrap_or(""),
                 );
-                let next_open = if open { "0" } else { "1" };
+                if open && !options.is_empty() && y > rect.y + rect.height {
+                    let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
+                    let menu_top = rect.y + rect.height + 8.0;
+                    let idx = ((y - menu_top).max(0.0) / row_h) as usize;
+                    let idx = idx.min(options.len().min(8) - 1);
+                    node.label = Some(
+                        format!("0\x1f{idx}\x1f{placeholder}\x1f{}", options.join("\x1f")).into(),
+                    );
+                    self.hit_targets
+                        .set_target_rect(node_id, dropdown_hit_rect(rect, false, 0));
+                    self.render.mark_paint_dirty(node_id);
+                    return Some(indexed_action(base_action, "dropdown", node_id, idx));
+                }
+                let next_is_open = !open;
+                let next_open = if next_is_open { "1" } else { "0" };
                 let sel_s = sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
+                let option_count = options.len();
                 node.label = Some(
                     format!("{next_open}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f"))
                         .into(),
                 );
+                self.hit_targets.set_target_rect(
+                    node_id,
+                    dropdown_hit_rect(rect, next_is_open, option_count),
+                );
                 self.render.mark_paint_dirty(node_id);
-                Some(
-                    base_action
-                        .unwrap_or_else(|| format!("dropdown:{node_id}:{}", if open { "close" } else { "open" })),
-                )
+                Some(base_action.unwrap_or_else(|| {
+                    format!(
+                        "dropdown:{node_id}:{}",
+                        if open { "close" } else { "open" }
+                    )
+                }))
             }
             "RangeSlider" => {
                 let raw = node.label.as_deref().unwrap_or("0.0..1.0");
@@ -460,9 +481,14 @@ impl AstraApp {
                 };
                 let open_s = if next_open { "1" } else { "0" };
                 let sel_s = next_sel.map_or_else(|| "-".to_owned(), |i| i.to_string());
+                let option_count = options.len();
                 node.label = Some(
                     format!("{open_s}\x1f{sel_s}\x1f{placeholder}\x1f{}", options.join("\x1f")).into(),
                 );
+                if let Some(rect) = self.layout.rect(node_id) {
+                    self.hit_targets
+                        .set_target_rect(node_id, dropdown_hit_rect(rect, next_open, option_count));
+                }
                 self.render.mark_paint_dirty(node_id);
                 Some(EventOutcome {
                     action: Some(format!(
@@ -498,6 +524,20 @@ impl AstraApp {
             _ => None,
         }
     }
+}
+
+fn dropdown_hit_rect(
+    rect: astra_style_layout::LayoutRect,
+    open: bool,
+    option_count: usize,
+) -> astra_render::Rect {
+    let extra_h = if open && option_count > 0 {
+        let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
+        option_count.min(8) as f32 * row_h + 12.0
+    } else {
+        0.0
+    };
+    astra_render::Rect::new(rect.x, rect.y, rect.width, rect.height + extra_h)
 }
 
 fn format_num(v: f64) -> String {
@@ -801,5 +841,54 @@ mod tests {
             app.nodes.get(&knob_id).unwrap().label.as_deref(),
             Some("0.7000")
         );
+    }
+
+    #[test]
+    fn dropdown_select_opens_picks_option_from_popup_and_closes() {
+        use crate::ui_widgets::extra_ui::dropdown_select;
+        let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
+        let mut next_id = 1;
+        let tree = VStack::new(8.0).push(dropdown_select(["Low", "Medium", "High"], Some(0), "Level"));
+        app.mount_view_node(
+            tree.into_node(&mut next_id),
+            Constraints {
+                max_width: 400.0,
+                max_height: 400.0,
+            },
+        );
+        let dd_id = *app
+            .nodes
+            .iter()
+            .find(|(_, n)| n.kind == "DropdownSelect")
+            .unwrap()
+            .0;
+        let dr = app.layout.rect(dd_id).unwrap();
+
+        // Click trigger to open popup.
+        let open_out = app.dispatch_event(UiEvent::PointerDown {
+            x: dr.x + dr.width * 0.5,
+            y: dr.y + dr.height * 0.5,
+        });
+        assert_eq!(
+            open_out.action.as_deref(),
+            Some(format!("dropdown:{dd_id}:open").as_str())
+        );
+
+        // Verify clicking option 2 ("High") inside the open popup selects index 2 and closes it.
+        let row_h = (dr.height - 4.0).clamp(24.0, 30.0);
+        let opt2_y = dr.y + dr.height + 8.0 + row_h * 2.5;
+        let pick_out = app.dispatch_event(UiEvent::PointerDown {
+            x: dr.x + dr.width * 0.5,
+            y: opt2_y,
+        });
+        assert_eq!(
+            pick_out.action.as_deref(),
+            Some(format!("dropdown:{dd_id}:2").as_str())
+        );
+        let (open, sel, _, _) = astra_widgets::DropdownSelect::decode_label(
+            app.nodes.get(&dd_id).unwrap().label.as_deref().unwrap(),
+        );
+        assert!(!open);
+        assert_eq!(sel, Some(2));
     }
 }
