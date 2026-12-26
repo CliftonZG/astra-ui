@@ -435,7 +435,7 @@ fn step_critical_spring(pos: &mut f32, vel: &mut f32, dt: f32) {
     if *pos == 0.0 && *vel == 0.0 {
         return;
     }
-    const OMEGA: f32 = 6.5;
+    const OMEGA: f32 = 8.5;
     const ZETA: f32 = 2.4;
     let accel = -OMEGA * OMEGA * *pos - 2.0 * ZETA * OMEGA * *vel;
     *vel += accel * dt;
