@@ -67,6 +67,118 @@ pub fn apply_unified_titlebar(attrs: WindowAttributes) -> WindowAttributes {
     }
 }
 
+/// Installs a native AppKit `NSVisualEffectView` (`BehindWindow` blending, follows window active
+/// state) behind the window's content subviews so translucent glass/clear-alpha surfaces reveal
+/// real OS desktop vibrancy. No-op on non-macOS targets.
+pub fn install_macos_vibrancy(window: &Window) {
+    #[cfg(target_os = "macos")]
+    install_macos_vibrancy_inner(window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos_vibrancy_inner(window: &Window) {
+    use std::ffi::{c_char, c_void};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return;
+    };
+    let ns_view = appkit.ns_view.as_ptr().cast::<c_void>();
+    if ns_view.is_null() {
+        return;
+    }
+
+    type Id = *mut c_void;
+    type Sel = *mut c_void;
+    type Cls = *mut c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSPoint {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSSize {
+        w: f64,
+        h: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSRect {
+        origin: NSPoint,
+        size: NSSize,
+    }
+
+    #[link(name = "objc", kind = "dylib")]
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Cls;
+        fn sel_registerName(name: *const c_char) -> Sel;
+        fn objc_msgSend();
+    }
+
+    unsafe {
+        let msg_id_0: extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+        let msg_init_frame: extern "C" fn(Id, Sel, NSRect) -> Id =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_set_isize: extern "C" fn(Id, Sel, isize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_set_usize: extern "C" fn(Id, Sel, usize) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_set_bool: extern "C" fn(Id, Sel, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_bounds: extern "C" fn(Id, Sel) -> NSRect =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_add_subview: extern "C" fn(Id, Sel, Id, isize, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+
+        let effect_cls = objc_getClass(c"NSVisualEffectView".as_ptr());
+        if effect_cls.is_null() {
+            return;
+        }
+        let ns_window = msg_id_0(ns_view, sel_registerName(c"window".as_ptr()));
+        if ns_window.is_null() {
+            return;
+        }
+        let content_view = msg_id_0(ns_window, sel_registerName(c"contentView".as_ptr()));
+        if content_view.is_null() {
+            return;
+        }
+
+        let bounds = msg_bounds(content_view, sel_registerName(c"bounds".as_ptr()));
+        let effect = msg_init_frame(
+            msg_id_0(effect_cls, sel_registerName(c"alloc".as_ptr())),
+            sel_registerName(c"initWithFrame:".as_ptr()),
+            bounds,
+        );
+        if effect.is_null() {
+            return;
+        }
+        // NSVisualEffectMaterialUnderWindowBackground (21), BehindWindow (0), FollowsWindowActiveState (0).
+        msg_set_isize(effect, sel_registerName(c"setMaterial:".as_ptr()), 21);
+        msg_set_isize(effect, sel_registerName(c"setBlendingMode:".as_ptr()), 0);
+        msg_set_isize(effect, sel_registerName(c"setState:".as_ptr()), 0);
+        // NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18.
+        msg_set_usize(effect, sel_registerName(c"setAutoresizingMask:".as_ptr()), 18);
+        msg_set_bool(ns_window, sel_registerName(c"setOpaque:".as_ptr()), false);
+        // Insert directly behind the content view's existing subviews (NSWindowBelow = -1).
+        msg_add_subview(
+            content_view,
+            sel_registerName(c"addSubview:positioned:relativeTo:".as_ptr()),
+            effect,
+            -1,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
 /// Applies a cursor style to the given `winit` window.
 pub fn apply_cursor_style(window: &Window, cursor: impl Into<CursorIcon>) {
     window.set_cursor(cursor.into());

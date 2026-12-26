@@ -41,7 +41,7 @@ pub use tessellator::{
 };
 pub use window_chrome::{
     apply_cursor_style, apply_unified_titlebar, install_fullscreen_transition_observer,
-    is_in_fullscreen_transition, ChromeCursor,
+    install_macos_vibrancy, is_in_fullscreen_transition, ChromeCursor,
 };
 
 #[cfg(test)]
