@@ -46,10 +46,6 @@ impl AstraApp {
             self.semantics = astra_platform::SemanticsTree::new();
             self.hit_targets.clear();
             self.extent_caches.clear();
-            self.dragging_text_id = None;
-            self.dragging_split_id = None;
-            self.split_drag_origin = None;
-            self.dragging_tab = None;
             self.interaction.clear_drags();
             self.control_states.clear();
             self.canvas_painters.clear();

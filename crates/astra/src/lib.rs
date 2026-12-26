@@ -105,19 +105,13 @@ pub struct AstraApp {
     pub(crate) overlay_hit_targets: Vec<overlays::OverlayHitTarget>,
     pub(crate) overlay_focused_idx: Option<usize>,
     pub reactive_bindings: ReactiveBindings,
-    dragging_text_id: Option<u64>,
-    pub(crate) dragging_split_id: Option<u64>,
-    /// Pointer start `(x, y)` and pre-drag ratio captured when a divider drag begins.
-    pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
-    /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
-    pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
     /// Typed per-node runtime state for interactive controls (single source of truth).
     pub(crate) control_states: runtime::id_map::IdMap<astra_widgets::ControlState>,
     /// App-owned callback bus for isolated per-app click, slider, and text closures.
     pub callbacks: astra_widgets::CallbackBus,
     /// App-owned custom `Canvas` draw callbacks (drained from staging on mount, zero global bleed).
     pub(crate) canvas_painters: ui_widgets::canvas_paint::CanvasPainterMap,
-    /// Grouped transient control drag & modifier interaction state.
+    /// Grouped transient drag & modifier interaction state.
     pub(crate) interaction: runtime::control_input::InteractionState,
     pub(crate) nodes: runtime::id_map::IdMap<ViewNode>,
     pub(crate) last_rects: runtime::rect_map::RectMap,
@@ -191,10 +185,6 @@ impl AstraApp {
             overlay_hit_targets: Vec::new(),
             overlay_focused_idx: None,
             reactive_bindings: ReactiveBindings::new(),
-            dragging_text_id: None,
-            dragging_split_id: None,
-            split_drag_origin: None,
-            dragging_tab: None,
             control_states: runtime::id_map::IdMap::default(),
             callbacks: astra_widgets::CallbackBus::new(),
             canvas_painters: std::collections::HashMap::new(),
@@ -251,10 +241,7 @@ impl AstraApp {
         self.overlay_hit_targets.clear();
         self.overlay_focused_idx = None;
         self.reactive_bindings = ReactiveBindings::new();
-        self.dragging_text_id = None;
-        self.dragging_split_id = None;
-        self.split_drag_origin = None;
-        self.dragging_tab = None;
+        self.interaction.clear_drags();
         self.nodes.clear();
         self.last_rects.clear();
         self.scratch_rects.clear();
@@ -656,13 +643,13 @@ impl AstraApp {
     /// unmount).
     #[must_use]
     pub fn is_dragging_split(&self) -> bool {
-        self.dragging_split_id.is_some() || self.split_drag_origin.is_some()
+        self.interaction.is_dragging_split()
     }
 
     /// Whether a tab pointer drag is currently captured. Exposed for drag-capture lifecycle tests.
     #[must_use]
     pub fn is_dragging_tab(&self) -> bool {
-        self.dragging_tab.is_some()
+        self.interaction.dragging_tab.is_some()
     }
 
     /// Sets the default boundary physics applied to scroll views created in this host.

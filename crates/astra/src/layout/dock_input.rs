@@ -113,12 +113,13 @@ impl AstraApp {
 
     /// Pointer-move handler for a dock divider drag. Returns `(needs_redraw, action)`.
     pub(crate) fn drag_dock_divider(&mut self, x: f32, y: f32) -> (bool, Option<String>) {
-        let Some(divider_id) = self.dragging_split_id else {
+        let Some(divider_id) = self.interaction.dragging_split_id else {
             return (false, None);
         };
-        let (Some((start_x, start_y, start_ratio)), Some(spec)) =
-            (self.split_drag_origin, self.dock_divider_spec(divider_id))
-        else {
+        let (Some((start_x, start_y, start_ratio)), Some(spec)) = (
+            self.interaction.split_drag_origin,
+            self.dock_divider_spec(divider_id),
+        ) else {
             return (false, None);
         };
         // The pixel delta along the moving axis. `H` axis = vertical dividing line = horizontal
@@ -231,7 +232,7 @@ impl AstraApp {
         let Some((pane, key)) = self.dock_tab_identity(fid) else {
             return false;
         };
-        self.dragging_tab = Some(DragTab {
+        self.interaction.dragging_tab = Some(DragTab {
             tab_node_id: fid,
             origin: (x, y),
             source_pane: pane,
@@ -265,7 +266,7 @@ impl AstraApp {
     /// Drives a tab drag on pointer-move. Marks the drag "moved" once past the threshold so a
     /// sub-threshold press still resolves as a click/activation. Returns `needs_redraw`.
     pub(crate) fn drag_tab(&mut self, x: f32, y: f32) -> bool {
-        let Some(drag) = self.dragging_tab.as_mut() else {
+        let Some(drag) = self.interaction.dragging_tab.as_mut() else {
             return false;
         };
         drag.current = (x, y);
@@ -281,7 +282,7 @@ impl AstraApp {
     /// past the threshold and landed on a drop target. A sub-threshold press returns `None` so the
     /// earlier click/activation stands.
     pub(crate) fn commit_tab_drag(&mut self) -> Option<String> {
-        let drag = self.dragging_tab.take()?;
+        let drag = self.interaction.dragging_tab.take()?;
         if !drag.moved {
             return None;
         }
@@ -338,7 +339,7 @@ impl AstraApp {
 
     /// Cancels an in-progress tab drag. Returns an outcome when a drag was active.
     pub(crate) fn cancel_tab_drag(&mut self) -> Option<EventOutcome> {
-        self.dragging_tab.take().map(|_| EventOutcome {
+        self.interaction.dragging_tab.take().map(|_| EventOutcome {
             action: None,
             needs_redraw: false,
             handled: true,
@@ -402,10 +403,13 @@ impl AstraApp {
 
     /// Cancels an in-progress dock-divider drag, restoring the pre-drag ratio.
     pub(crate) fn cancel_dock_divider_drag(&mut self) -> Option<EventOutcome> {
-        let (divider_id, (_, _, origin_ratio)) = (self.dragging_split_id?, self.split_drag_origin?);
+        let (divider_id, (_, _, origin_ratio)) = (
+            self.interaction.dragging_split_id?,
+            self.interaction.split_drag_origin?,
+        );
         let changed = self.set_dock_divider_ratio(divider_id, origin_ratio);
-        self.dragging_split_id = None;
-        self.split_drag_origin = None;
+        self.interaction.dragging_split_id = None;
+        self.interaction.split_drag_origin = None;
         Some(EventOutcome {
             action: None,
             needs_redraw: changed,

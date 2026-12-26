@@ -184,13 +184,13 @@ impl AstraApp {
 
     /// Handles a pointer-move during an active divider drag. Returns `(needs_redraw, action)`.
     pub(crate) fn drag_split(&mut self, x: f32, y: f32) -> (bool, Option<String>) {
-        let Some(split_id) = self.dragging_split_id else {
+        let Some(split_id) = self.interaction.dragging_split_id else {
             return (false, None);
         };
         if self.is_dock_divider(split_id) {
             return self.drag_dock_divider(x, y);
         }
-        let Some((start_x, start_y, start_ratio)) = self.split_drag_origin else {
+        let Some((start_x, start_y, start_ratio)) = self.interaction.split_drag_origin else {
             return (false, None);
         };
         let Some(spec) = self.split_spec(split_id) else {
@@ -281,8 +281,8 @@ impl AstraApp {
         // A dock divider is captured by its own id (its owner is a `"Dock"`, not a `"SplitPane"`).
         if self.is_dock_divider(fid) {
             if let Some(ratio) = self.dock_divider_ratio(fid) {
-                self.dragging_split_id = Some(fid);
-                self.split_drag_origin = Some((x, y, ratio));
+                self.interaction.dragging_split_id = Some(fid);
+                self.interaction.split_drag_origin = Some((x, y, ratio));
                 return true;
             }
             return false;
@@ -290,8 +290,8 @@ impl AstraApp {
         let Some((split_id, spec)) = self.split_for_divider(fid) else {
             return false;
         };
-        self.dragging_split_id = Some(split_id);
-        self.split_drag_origin = Some((x, y, spec.ratio));
+        self.interaction.dragging_split_id = Some(split_id);
+        self.interaction.split_drag_origin = Some((x, y, spec.ratio));
         true
     }
 
@@ -307,14 +307,17 @@ impl AstraApp {
     /// Cancels an in-progress divider drag, restoring the pre-drag ratio. Returns an outcome when
     /// a drag was active so the caller can short-circuit `Escape` handling.
     pub(crate) fn cancel_split_drag(&mut self) -> Option<EventOutcome> {
-        let split_id = self.dragging_split_id?;
+        let split_id = self.interaction.dragging_split_id?;
         if self.is_dock_divider(split_id) {
             return self.cancel_dock_divider_drag();
         }
-        let (split_id, (_, _, origin_ratio)) = (self.dragging_split_id?, self.split_drag_origin?);
+        let (split_id, (_, _, origin_ratio)) = (
+            self.interaction.dragging_split_id?,
+            self.interaction.split_drag_origin?,
+        );
         let changed = self.set_split_ratio(split_id, origin_ratio);
-        self.dragging_split_id = None;
-        self.split_drag_origin = None;
+        self.interaction.dragging_split_id = None;
+        self.interaction.split_drag_origin = None;
         Some(EventOutcome {
             action: None,
             needs_redraw: changed,

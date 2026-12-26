@@ -97,20 +97,7 @@ impl AstraApp {
         self.extent_caches.remove(&id);
         self.named_fields.retain(|_, value| *value != id);
         self.reactive_bindings.unbind(id);
-        if self.dragging_text_id == Some(id) {
-            self.dragging_text_id = None;
-        }
-        if self.dragging_split_id == Some(id) {
-            self.dragging_split_id = None;
-            self.split_drag_origin = None;
-        }
-        if self
-            .dragging_tab
-            .as_ref()
-            .is_some_and(|d| d.tab_node_id == id)
-        {
-            self.dragging_tab = None;
-        }
+        self.interaction.clear_node(id);
         self.hit_targets.forget(id);
     }
 }

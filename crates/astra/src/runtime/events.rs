@@ -114,7 +114,7 @@ impl AstraApp {
                         handled: true,
                     };
                 }
-                if self.dragging_split_id.is_some() {
+                if self.interaction.dragging_split_id.is_some() {
                     let (changed, action) = self.drag_split(x, y);
                     return EventOutcome {
                         action,
@@ -130,7 +130,7 @@ impl AstraApp {
                         handled: true,
                     };
                 }
-                if self.dragging_tab.is_some() {
+                if self.interaction.dragging_tab.is_some() {
                     let changed = self.drag_tab(x, y);
                     return EventOutcome {
                         action: None,
@@ -138,7 +138,7 @@ impl AstraApp {
                         handled: true,
                     };
                 }
-                if let Some(drag_id) = self.dragging_text_id {
+                if let Some(drag_id) = self.interaction.dragging_text_id {
                     let changed = self.drag_select_text(drag_id, x);
                     return EventOutcome {
                         action: None,
@@ -168,32 +168,29 @@ impl AstraApp {
                 // Capture a divider drag before any text-field selection drag.
                 self.begin_split_drag(x, y);
                 // Then a tab drag (a sub-threshold press still resolves the click action above).
-                if self.dragging_split_id.is_none() {
+                if self.interaction.dragging_split_id.is_none() {
                     self.begin_tab_drag(x, y);
                 }
-                if self.dragging_split_id.is_none() && self.dragging_tab.is_none() {
+                if self.interaction.dragging_split_id.is_none()
+                    && self.interaction.dragging_tab.is_none()
+                {
                     if let Some(fid) = self.hit_targets.focused_id() {
                         self.begin_control_drag(fid, x, y);
                     }
                 }
-                self.dragging_text_id =
-                    if self.dragging_split_id.is_some()
-                        || self.dragging_tab.is_some()
-                        || self.interaction.dragging_control.is_some()
-                    {
-                        None
-                    } else {
-                        self.hit_targets
-                            .focused_id()
-                            .filter(|&id| self.is_text_field_node(id))
-                    };
+                self.interaction.dragging_text_id = if self.interaction.dragging_split_id.is_some()
+                    || self.interaction.dragging_tab.is_some()
+                    || self.interaction.dragging_control.is_some()
+                {
+                    None
+                } else {
+                    self.hit_targets
+                        .focused_id()
+                        .filter(|&id| self.is_text_field_node(id))
+                };
                 let focus_changed = self.hit_targets.focused_id() != prev_focus;
-                let handled = action.is_some()
-                    || focus_changed
-                    || self.dragging_text_id.is_some()
-                    || self.dragging_split_id.is_some()
-                    || self.dragging_tab.is_some()
-                    || self.interaction.dragging_control.is_some();
+                let handled =
+                    action.is_some() || focus_changed || self.interaction.has_active_drag();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
@@ -218,7 +215,7 @@ impl AstraApp {
             }
             UiEvent::PointerMultiClick { x, y, count } => {
                 let action = self.pointer_click(x, y);
-                self.dragging_text_id = None;
+                self.interaction.dragging_text_id = None;
                 let mut selected = false;
                 if let Some(fid) = self
                     .hit_targets
@@ -253,10 +250,10 @@ impl AstraApp {
                 let was_sb_drag = self.end_scrollbar_drag();
                 let tab_action = self.commit_tab_drag();
                 let was_tab_drag = tab_action.is_some();
-                let was_text_drag = self.dragging_text_id.take().is_some();
-                let was_split_drag = self.dragging_split_id.take().is_some();
+                let was_text_drag = self.interaction.dragging_text_id.take().is_some();
+                let was_split_drag = self.interaction.dragging_split_id.take().is_some();
                 let was_ctrl_drag = self.end_control_drag();
-                self.split_drag_origin = None;
+                self.interaction.split_drag_origin = None;
                 EventOutcome {
                     action: tab_action,
                     needs_redraw: was_tab_drag || was_sb_drag || was_ctrl_drag,
