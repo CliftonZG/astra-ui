@@ -297,13 +297,14 @@ fn encode_command(
             push_metal_quad(out, Rect::new(rect.x + rect.width - w, rect.y, w, rect.height), vp, c, 0.0);
         }
         DrawCommand::Shadow { rect, radius, blur, color } => {
-            let b = blur.max(1.0);
-            let out = plan.quads(scissor);
-            for (spread, weight) in [(1.0_f32, 0.25_f32), (0.65, 0.35), (0.3, 0.45)] {
-                let pad = b * spread;
-                let r = Rect::new(rect.x - pad, rect.y - pad, rect.width + pad * 2.0, rect.height + pad * 2.0);
-                push_metal_quad(out, r, vp, color_to_linear(*color, opacity * weight), radius + pad);
-            }
+            crate::encoders::draw::push_metal_quad_shadow(
+                plan.quads(scissor),
+                *rect,
+                vp,
+                color_to_linear(*color, opacity),
+                *radius,
+                *blur,
+            );
         }
         DrawCommand::Hairline { x0, y0, x1, y1, color } => {
             push_metal_hairline(plan.quads(scissor), (*x0, *y0), (*x1, *y1), vp, dpi, color_to_linear(*color, opacity));

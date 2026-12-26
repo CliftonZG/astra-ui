@@ -42,6 +42,27 @@ pub fn push_metal_quad_styled(
     });
 }
 
+/// Appends 1 analytic Gaussian rounded-box drop-shadow quad (`border_width = -sigma`) with a soft Y-offset.
+pub fn push_metal_quad_shadow(
+    out: &mut Vec<MetalQuadInstance>,
+    rect: Rect,
+    viewport: (f32, f32),
+    color: ColorRgba,
+    radius: f32,
+    blur: f32,
+) {
+    let sigma = (blur.max(1.0) * 0.45).max(0.5);
+    let pad = sigma * 3.0;
+    let offset_y = (blur * 0.25).clamp(0.0, 12.0);
+    let shadow_rect = Rect::new(
+        rect.x - pad,
+        rect.y + offset_y - pad,
+        rect.width + pad * 2.0,
+        rect.height + pad * 2.0,
+    );
+    push_metal_quad_styled(out, shadow_rect, viewport, color, radius.max(0.0) + pad, -sigma);
+}
+
 /// Tessellates supported [`DrawCommand`] entries from `list` into [`MetalQuadInstance`] entries.
 #[must_use]
 pub fn tessellate_quads(list: &DisplayList, viewport: (f32, f32)) -> Vec<MetalQuadInstance> {

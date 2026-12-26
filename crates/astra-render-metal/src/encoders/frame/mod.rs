@@ -168,12 +168,14 @@ pub fn build_scissored_quad_batches(
             }
             DrawCommand::Shadow { rect, radius, blur, color } => {
                 if clips.active_scissor(scale_factor, drawable_size.0, drawable_size.1).is_some() {
-                    let b = blur.max(1.0);
-                    for (spread, weight) in [(1.0_f32, 0.25_f32), (0.65, 0.35), (0.3, 0.45)] {
-                        let pad = b * spread;
-                        let r = Rect::new(rect.x - pad, rect.y - pad, rect.width + pad * 2.0, rect.height + pad * 2.0);
-                        push_metal_quad(&mut current, r, viewport, color_to_linear(color, opacity * weight), radius + pad);
-                    }
+                    crate::encoders::draw::push_metal_quad_shadow(
+                        &mut current,
+                        rect,
+                        viewport,
+                        color_to_linear(color, opacity),
+                        radius,
+                        blur,
+                    );
                 }
             }
             DrawCommand::Hairline { x0, y0, x1, y1, color }
