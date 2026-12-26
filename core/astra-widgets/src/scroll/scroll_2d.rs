@@ -379,8 +379,8 @@ impl ScrollState2D {
             self.velocity_y = 0.0;
         }
         if self.physics == ScrollPhysics::Bouncing {
-            // Soft NSScrollView-style critically-damped settle (~0.40s to rest).
-            let spring = (-7.5 * dt_secs).exp();
+            // Soft NSScrollView-style critically-damped settle (~0.50s to rest).
+            let spring = (-6.0 * dt_secs).exp();
             if self.overscroll_x != 0.0 {
                 self.overscroll_x *= spring;
                 if self.overscroll_x.abs() < 0.25 {
