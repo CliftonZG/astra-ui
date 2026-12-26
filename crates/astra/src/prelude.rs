@@ -16,6 +16,9 @@ pub use crate::ui::{
     spacer, switch, text, text_field, vertical_divider, vstack, zstack, Container, Divider, Dot,
     Icon, Spacer,
 };
+pub use crate::ui_widgets::gradient::{
+    linear_gradient, radial_glow, scroll_edge_fade_bottom, scroll_edge_fade_top, Gradient,
+};
 pub use crate::ui_widgets::bindings::{
     checkbox_bind, slider_bind, switch_bind, text_field_bind, text_field_bind_id,
 };

@@ -79,7 +79,7 @@ fn paints_box_background(
             let (bg, _, _) = button_colors(preset, theme, hovered);
             bg.a > 0.0
         }
-        "Spacer" | "Divider" | "VDivider" | "Icon" | "Image" | "Switch" | "Checkbox" | "Slider"
+        "Spacer" | "Divider" | "VDivider" | "Icon" | "Gradient" | "Image" | "Switch" | "Checkbox" | "Slider"
         | "ProgressBar" => false,
         _ => true,
     }

@@ -176,6 +176,11 @@ pub(crate) fn paint_view_node_with_scrollbar(
             name: label.to_owned(),
             color: text_col,
         }),
+        "Gradient" => {
+            if let Some(cmd) = crate::ui_widgets::gradient::decode_gradient_command(label, rect, radius) {
+                dl.push(cmd);
+            }
+        }
         "Dot" => dl.push(DrawCommand::RoundedRect {
             rect,
             radius: rect.width.min(rect.height) * 0.5,
