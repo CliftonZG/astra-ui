@@ -1,15 +1,14 @@
 //! Incremental property updates shared by same-topology and keyed structural edits.
 use crate::measure::measure_view_node_with_env;
 use crate::reconcile::{
-    build_layout, build_style, collect_nodes, diff_same_topology, parse_dir_override,
-    semantics_label_for_node, semantics_role_for_node, NodePatch, ReconcileStats,
+    build_layout, build_style, diff_same_topology, parse_dir_override, semantics_label_for_node,
+    semantics_role_for_node, NodePatch, ReconcileStats,
 };
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
 use astra_platform::SemanticsNode;
 use astra_style_layout::{Constraints, SelectorState};
 use astra_widgets::{View, ViewNode};
-use std::collections::BTreeMap;
 
 impl AstraApp {
     /// Patch changed properties in place. Keyed trees also retain compatible nodes
@@ -46,10 +45,24 @@ impl AstraApp {
             };
         };
         let root_id = incoming.id.0;
-        let mut nodes = BTreeMap::new();
-        collect_nodes(&incoming, &mut nodes);
-        for patch in &patches {
-            self.apply_node_patch(nodes[&patch.id], patch);
+        let mut hit_targets_dirty = false;
+        if !patches.is_empty() {
+            let mut wanted = crate::runtime::id_map::IdMap::default();
+            wanted.reserve(patches.len());
+            for patch in &patches {
+                wanted.insert(patch.id, None);
+            }
+            collect_selected_nodes(&incoming, &mut wanted);
+            for patch in &patches {
+                let node = wanted[&patch.id];
+                let Some(node) = node else {
+                    continue;
+                };
+                if !hit_targets_dirty && node_hit_target_changed(self.nodes.get(&patch.id), node, patch) {
+                    hit_targets_dirty = true;
+                }
+                self.apply_node_patch(node, patch);
+            }
         }
         self.apply_lazy_pending_offsets(pending_lazy);
         self.last_reconcile = ReconcileStats {
@@ -58,8 +71,10 @@ impl AstraApp {
             remounted: false,
         };
         if !patches.is_empty() {
-            self.hit_targets
-                .rebuild_from_rects(&incoming, &self.last_rects);
+            if hit_targets_dirty {
+                self.hit_targets
+                    .rebuild_from_rects(&incoming, &self.last_rects);
+            }
             self.widgets.mount_validated(incoming);
         }
         self.render_frame(root_id, constraints)
@@ -117,4 +132,35 @@ impl AstraApp {
             self.mark_subtree_paint_dirty(child);
         }
     }
+}
+
+fn collect_selected_nodes<'a>(
+    node: &'a ViewNode,
+    wanted: &mut crate::runtime::id_map::IdMap<Option<&'a ViewNode>>,
+) {
+    if let Some(slot) = wanted.get_mut(&node.id.0) {
+        *slot = Some(node);
+    }
+    for child in &node.children {
+        collect_selected_nodes(child, wanted);
+    }
+}
+
+fn node_hit_target_changed(prev: Option<&ViewNode>, next: &ViewNode, patch: &NodePatch) -> bool {
+    if patch.layout_changed {
+        return true;
+    }
+    let Some(prev) = prev else {
+        return true;
+    };
+    let (pm, nm) = (&prev.modifiers, &next.modifiers);
+    pm.clip != nm.clip
+        || pm.on_click != nm.on_click
+        || pm.on_hover != nm.on_hover
+        || pm.on_right_click != nm.on_right_click
+        || pm.on_middle_click != nm.on_middle_click
+        || pm.on_double_click != nm.on_double_click
+        || pm.cursor != nm.cursor
+        || pm.role != nm.role
+        || pm.enabled != nm.enabled
 }
