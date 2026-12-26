@@ -420,6 +420,19 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                 );
                 self.render_now();
             }
+            WindowEvent::CursorLeft { .. } => {
+                if self.last_cursor_icon != winit::window::CursorIcon::Default {
+                    self.last_cursor_icon = winit::window::CursorIcon::Default;
+                    if let Some(ref w) = self.window {
+                        w.set_cursor(winit::window::CursorIcon::Default);
+                    }
+                }
+                if self.astra.clear_hover() {
+                    if let Some(ref w) = self.window {
+                        w.request_redraw();
+                    }
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let x = position.x as f32 / self.scale_factor as f32;
                 let y = position.y as f32 / self.scale_factor as f32;

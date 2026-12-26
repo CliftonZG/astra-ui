@@ -517,6 +517,16 @@ impl AstraApp {
         self.hit_targets.hovered_id()
     }
 
+    /// Clears pointer hover state (e.g. on `WindowEvent::CursorLeft`) and marks the previously
+    /// hovered node paint-dirty so highlights never stick outside the window.
+    pub fn clear_hover(&mut self) -> bool {
+        if let Some(prev) = self.hit_targets.clear_hover() {
+            self.render.mark_paint_dirty(prev);
+            return true;
+        }
+        false
+    }
+
     /// Dispatches a primary click at `(x, y)`, updating focus and placing `TextField` caret.
     /// Resolve an `on_right_click` action at `(x, y)` without moving focus (for context menus).
     pub fn pointer_right_click(&mut self, x: f32, y: f32) -> Option<String> {

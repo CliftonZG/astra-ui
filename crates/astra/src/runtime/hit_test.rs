@@ -242,6 +242,11 @@ impl HitTestTree {
             .and_then(|t| t.on_right_click.clone())
     }
 
+    /// Clears hover state when the pointer leaves the window, returning the previous id if any.
+    pub fn clear_hover(&mut self) -> Option<u64> {
+        self.hovered_id.take()
+    }
+
     #[must_use]
     pub fn hovered_id(&self) -> Option<u64> {
         self.hovered_id

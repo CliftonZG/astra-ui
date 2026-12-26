@@ -162,7 +162,24 @@ impl AstraApp {
         if let Some(node) = self.nodes.get(&target.id) {
             match node.kind.as_str() {
                 "TextField" | "TextEditor" | "TextArea" => return Some("text"),
-                "SplitDivider" => return Some("col-resize"),
+                "SplitDivider" => {
+                    let is_vertical = self.nodes.values().any(|parent| {
+                        parent.kind == "SplitPane"
+                            && parent.children.iter().any(|c| c.id.0 == target.id)
+                            && parent
+                                .label
+                                .as_deref()
+                                .and_then(astra_widgets::SplitSpec::decode)
+                                .is_some_and(|spec| {
+                                    spec.orientation == astra_widgets::SplitOrientation::Vertical
+                                })
+                    });
+                    return Some(if is_vertical {
+                        "row-resize"
+                    } else {
+                        "col-resize"
+                    });
+                }
                 "Button" | "DockTab" | "Switch" | "Checkbox" => return Some("pointer"),
                 _ => {}
             }

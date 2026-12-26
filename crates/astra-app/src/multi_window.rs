@@ -226,6 +226,15 @@ impl ApplicationHandler for MultiWindowRunner {
                 );
                 win.render_now();
             }
+            WindowEvent::CursorLeft { .. } => {
+                if win.last_cursor_icon != winit::window::CursorIcon::Default {
+                    win.last_cursor_icon = winit::window::CursorIcon::Default;
+                    win.window.set_cursor(winit::window::CursorIcon::Default);
+                }
+                if win.astra.clear_hover() {
+                    win.window.request_redraw();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let x = position.x as f32 / win.scale_factor as f32;
                 let y = position.y as f32 / win.scale_factor as f32;
