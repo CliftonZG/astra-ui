@@ -407,7 +407,9 @@ impl AstraApp {
                         .filter(|a| astra_widgets::is_text_action(a))
                     {
                         let value = self.text_field_value(fid).unwrap_or_default().to_owned();
-                        astra_widgets::invoke_text_handler(&action, &value);
+                        if !self.callbacks.invoke_text(&action, &value) {
+                            astra_widgets::invoke_text_handler(&action, &value);
+                        }
                         return EventOutcome {
                             action: Some(action),
                             needs_redraw: true,

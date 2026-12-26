@@ -56,11 +56,11 @@ impl CallbackBus {
     pub fn register_click(&mut self, handler: impl FnMut() + 'static) -> String {
         let key = self.inner.next_key(Location::caller());
         self.inner.handlers.insert(key, Box::new(handler));
-        format!("{CB_PREFIX}{}_{}", key.0, key.1)
+        format_key(CB_PREFIX, key)
     }
 
     pub fn invoke_click(&mut self, action_id: &str) -> bool {
-        let Some(key) = parse_key(CB_PREFIX, action_id) else {
+        let Some(key) = parse_key(action_id, CB_PREFIX) else {
             return false;
         };
         let Some(mut handler) = self.inner.handlers.remove(&key) else {
@@ -75,17 +75,17 @@ impl CallbackBus {
     pub fn register_slider(&mut self, handler: impl FnMut(f32) + 'static) -> String {
         let key = self.inner.next_key(Location::caller());
         self.inner.sliders.insert(key, Box::new(handler));
-        format!("{SLIDER_PREFIX}{}_{}", key.0, key.1)
+        format_key(SLIDER_PREFIX, key)
     }
 
     pub fn invoke_slider(&mut self, action_id: &str, value: f32) -> bool {
-        let Some(key) = parse_key(SLIDER_PREFIX, action_id) else {
+        let Some(key) = parse_key(action_id, SLIDER_PREFIX) else {
             return false;
         };
         let Some(mut handler) = self.inner.sliders.remove(&key) else {
             return false;
         };
-        handler(value);
+        handler(value.clamp(0.0, 1.0));
         self.inner.sliders.entry(key).or_insert(handler);
         true
     }
@@ -94,11 +94,11 @@ impl CallbackBus {
     pub fn register_text(&mut self, handler: impl FnMut(String) + 'static) -> String {
         let key = self.inner.next_key(Location::caller());
         self.inner.texts.insert(key, Box::new(handler));
-        format!("{TEXT_PREFIX}{}_{}", key.0, key.1)
+        format_key(TEXT_PREFIX, key)
     }
 
     pub fn invoke_text(&mut self, action_id: &str, value: &str) -> bool {
-        let Some(key) = parse_key(TEXT_PREFIX, action_id) else {
+        let Some(key) = parse_key(action_id, TEXT_PREFIX) else {
             return false;
         };
         let Some(mut handler) = self.inner.texts.remove(&key) else {
@@ -499,5 +499,39 @@ mod tests {
         assert_eq!(a_hits.get(), 1);
         assert_eq!(b_hits.get(), 0);
         set_active_callback_window("default");
+    }
+
+    #[test]
+    fn callback_bus_roundtrips_click_slider_text_and_clear() {
+        let mut bus = CallbackBus::new();
+        let clicks = Rc::new(Cell::new(0));
+        let c = Rc::clone(&clicks);
+        let click_id = bus.register_click(move || c.set(c.get() + 1));
+
+        let last_slider = Rc::new(Cell::new(-1.0_f32));
+        let s = Rc::clone(&last_slider);
+        let slider_id = bus.register_slider(move |v| s.set(v));
+
+        let last_text = Rc::new(RefCell::new(String::new()));
+        let t = Rc::clone(&last_text);
+        let text_id = bus.register_text(move |v| *t.borrow_mut() = v);
+
+        assert!(bus.invoke_click(&click_id));
+        assert!(bus.invoke_click(&click_id));
+        assert_eq!(clicks.get(), 2);
+        assert!(!bus.invoke_click("not_a_callback"));
+
+        assert!(bus.invoke_slider(&slider_id, 1.5));
+        assert_eq!(last_slider.get(), 1.0);
+        assert!(bus.invoke_slider(&slider_id, 0.4));
+        assert!((last_slider.get() - 0.4).abs() < 1e-6);
+
+        assert!(bus.invoke_text(&text_id, "swee"));
+        assert_eq!(last_text.borrow().as_str(), "swee");
+
+        bus.clear();
+        assert!(!bus.invoke_click(&click_id));
+        assert!(!bus.invoke_slider(&slider_id, 0.5));
+        assert!(!bus.invoke_text(&text_id, "after"));
     }
 }

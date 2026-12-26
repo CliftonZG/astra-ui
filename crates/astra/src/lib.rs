@@ -573,7 +573,7 @@ impl AstraApp {
                 self.render.mark_paint_dirty(id);
             }
         }
-        if let Some(fid) = self.hit_targets.focused_id() {
+        let action = if let Some(fid) = self.hit_targets.focused_id() {
             if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
                 if node.kind == "TextField" {
                     let host_rtl = self.layout.effective_rtl(fid);
@@ -584,9 +584,14 @@ impl AstraApp {
                     self.render.mark_paint_dirty(fid);
                 }
             }
-            return self.handle_control_pointer_click(fid, x, y, outcome.action);
+            self.handle_control_pointer_click(fid, x, y, outcome.action)
+        } else {
+            outcome.action
+        };
+        if let Some(ref act) = action {
+            self.callbacks.invoke_click(act);
         }
-        outcome.action
+        action
     }
 
     /// Dispatches a [`TextInputEvent`] to the currently focused `TextField` or `TextEditor`,

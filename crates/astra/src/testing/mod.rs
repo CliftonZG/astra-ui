@@ -264,7 +264,8 @@ impl TestScene {
     /// state writes take effect. Returns whether a handler was found. Exposed for tests that
     /// already hold an action id and want to drive its handler without a synthetic pointer event.
     pub fn invoke_action(&mut self, action: &str) -> bool {
-        let ran = astra_widgets::invoke_click_handler(action);
+        let ran = self.host.app_mut().callbacks.invoke_click(action)
+            || astra_widgets::invoke_click_handler(action);
         if ran {
             self.host.refresh(self.constraints);
         }
