@@ -15,7 +15,7 @@ pub(crate) fn resolve_line_height(font_size: f32, line_height: Option<f32>) -> f
     match line_height {
         Some(lh) if lh > 0.0 && lh <= 4.0 => font_size * lh,
         Some(lh) if lh > 4.0 => lh,
-        _ => font_size * 1.4,
+        _ => font_size * 1.28,
     }
 }
 
