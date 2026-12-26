@@ -49,6 +49,8 @@ pub struct ScrollState2D {
     #[serde(skip)]
     locked_axis: Option<ScrollAxis>,
     #[serde(skip)]
+    gesture_active: bool,
+    #[serde(skip)]
     last_activity_secs: Option<f64>,
     /// Content size measured from the laid-out children, `(width, height)`. Clamping and thumb
     /// metrics use the larger of this and the caller's declared content size, so a scroll view
@@ -70,6 +72,7 @@ impl ScrollState2D {
             overscroll_x: 0.0,
             overscroll_y: 0.0,
             locked_axis: None,
+            gesture_active: false,
             last_activity_secs: None,
             measured_content: (0.0, 0.0),
         }
@@ -131,14 +134,24 @@ impl ScrollState2D {
         self.last_activity_secs
     }
 
-    /// Clears any axis lock at the start of a new scroll gesture.
+    /// Clears any axis lock and marks an active drag/wheel gesture so spring-back pauses.
     pub fn begin_gesture(&mut self) {
         self.locked_axis = None;
+        self.gesture_active = true;
+        self.velocity_x = 0.0;
+        self.velocity_y = 0.0;
     }
 
-    /// Clears any axis lock when a scroll gesture ends or is cancelled.
+    /// Clears any axis lock and releases the gesture so elastic spring-back can engage.
     pub fn end_gesture(&mut self) {
         self.locked_axis = None;
+        self.gesture_active = false;
+    }
+
+    /// Returns `true` while a pointer/trackpad scroll gesture is actively held.
+    #[must_use]
+    pub const fn is_gesture_active(&self) -> bool {
+        self.gesture_active
     }
 
     /// Returns the axis currently locked for the active gesture, if any.
@@ -390,7 +403,30 @@ impl ScrollState2D {
     }
 }
 
-/// Applies one axis of scroll delta with `NSScrollView` / `BouncingScrollPhysics`-style resistance.
+/// Apple `UIScrollView` / `NSScrollView` rubber-band constant (WWDC 2018 *Designing Fluid Interfaces*).
+const RUBBER_BAND_C: f32 = 0.55;
+
+/// Maps an unbounded pull distance `raw` (in logical px) to a damped visual overscroll distance.
+/// Closed-form so `10 × 10px` equals `1 × 100px`.
+fn rubber_band(raw: f32, dimension: f32) -> f32 {
+    let d = dimension.max(1.0);
+    let abs = raw.abs();
+    let damped = (1.0 - (1.0 / ((abs * RUBBER_BAND_C / d) + 1.0))) * d;
+    damped.copysign(raw)
+}
+
+/// Exact inverse of [`rubber_band`], recovering the unbounded pull distance from visual overscroll.
+fn inverse_rubber_band(visual: f32, dimension: f32) -> f32 {
+    let d = dimension.max(1.0);
+    let abs = visual.abs().min(d * 0.99);
+    if abs <= f32::EPSILON {
+        return 0.0;
+    }
+    let raw = (abs * d) / (RUBBER_BAND_C * (d - abs));
+    raw.copysign(visual)
+}
+
+/// Applies one axis of scroll delta using Apple's closed-form rubber-band equation.
 fn apply_bouncing_axis(
     offset: &mut f32,
     overscroll: &mut f32,
@@ -416,12 +452,8 @@ fn apply_bouncing_axis(
     let excess = unclamped - clamped;
     if excess != 0.0 {
         let extent = viewport_len.max(1.0);
-        // Tight native macOS resistance: responsive initial give, steep quadratic slowdown past ~40px,
-        // and a firm cap around 32..96px instead of half the viewport.
-        let norm = overscroll.abs() / 42.0;
-        let damped = excess * 0.32 / (1.0 + norm * norm * 2.0);
-        let max_over = (extent * 0.16).clamp(32.0, 96.0);
-        *overscroll = (*overscroll + damped).clamp(-max_over, max_over);
+        let raw_next = inverse_rubber_band(*overscroll, extent) + excess;
+        *overscroll = rubber_band(raw_next, extent);
     }
 }
 
