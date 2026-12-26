@@ -24,11 +24,11 @@ pub use crate::ui_widgets::bindings::{
 };
 pub use crate::{col, component, row, txt, AstraApp};
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
-pub use astra_render::TextAlign;
+pub use astra_render::{GradientDirection, TextAlign};
 pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};
 pub use astra_widgets::{
-    clear_click_handlers, dock_titled, dock_view as dock, invoke_click_handler,
+    clear_click_handlers, dock_titled, dock_view as dock, either_view, invoke_click_handler,
     register_click_handler, Button, ButtonStyle, CrossAlign, DividerStyle, DockLayout, DockPanel,
-    DockView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect,
+    DockView, EitherView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect,
     SemanticsRoleTag, SplitAxis, Text, TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
 };

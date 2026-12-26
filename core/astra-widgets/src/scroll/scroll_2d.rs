@@ -179,6 +179,9 @@ impl ScrollState2D {
     /// Returns `false` if this `Started` event arrives within `220ms` of a bounce release
     /// (filtering out winit's fake `TouchPhase::Started` emitted for macOS
     /// `NSEvent::momentumPhase::Began`), keeping [`Self::is_ignoring_momentum_tail`] `true`.
+    ///
+    /// When the platform exposes exact momentum phase (e.g. AppKit `NSEvent::momentumPhase`),
+    /// prefer [`Self::begin_wheel_gesture_with_momentum`].
     pub fn begin_wheel_gesture(&mut self, now_secs: f64) -> bool {
         if let Some(ended) = self.last_bounce_ended_secs {
             if now_secs.is_finite() && now_secs - ended < 0.22 {
@@ -188,9 +191,30 @@ impl ScrollState2D {
         }
         // A second `Started` arriving shortly after a normal `Ended` (where overscroll was 0)
         // is macOS AppKit's `NSEvent::momentumPhase::Began`, NOT a new finger touch.
-        self.in_momentum_phase = self
+        let inferred_momentum = self
             .last_gesture_ended_secs
             .is_some_and(|ended| now_secs.is_finite() && now_secs - ended < 0.22);
+        self.begin_wheel_gesture_with_momentum(now_secs, inferred_momentum)
+    }
+
+    /// Starts a platform wheel/trackpad gesture using exact OS momentum information.
+    ///
+    /// On macOS, pass `astra_render_wgpu::platform::window_chrome::macos_current_event_is_momentum()`
+    /// (or `astra_app::input::is_scroll_momentum_event()`) to distinguish real finger drags from
+    /// AppKit `NSEvent::momentumPhase::Began` without relying on the `220ms` timing heuristic.
+    pub fn begin_wheel_gesture_with_momentum(&mut self, now_secs: f64, is_momentum: bool) -> bool {
+        if is_momentum && self.ignoring_momentum_tail {
+            return false;
+        }
+        if is_momentum {
+            if let Some(ended) = self.last_bounce_ended_secs {
+                if now_secs.is_finite() && now_secs - ended < 0.22 {
+                    self.ignoring_momentum_tail = true;
+                    return false;
+                }
+            }
+        }
+        self.in_momentum_phase = is_momentum;
         self.ignoring_momentum_tail = false;
         self.last_bounce_ended_secs = None;
         self.begin_gesture();
@@ -447,12 +471,20 @@ impl ScrollState2D {
 
     /// Advances inertial momentum and elastic spring-back by `dt_secs`.
     /// Returns `false` once settled (zero idle wakeups).
+    ///
+    /// If `self.effective_content(content)` is `(0.0, 0.0)`, delegates to [`Self::tick_bounce`]
+    /// instead of silently clamping `offset_x`/`offset_y` to `0.0`. Call [`Self::tick_bounce`]
+    /// directly when you manage your own content bounds.
     pub fn tick_momentum(
         &mut self,
         dt_secs: f32,
         viewport: (f32, f32),
         content: (f32, f32),
     ) -> bool {
+        let effective = self.effective_content(content);
+        if effective.0 <= 0.0 && effective.1 <= 0.0 {
+            return self.tick_bounce(dt_secs);
+        }
         if !dt_secs.is_finite() || dt_secs <= 0.0 {
             return self.velocity_x.abs() > 1.0
                 || self.velocity_y.abs() > 1.0

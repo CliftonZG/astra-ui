@@ -145,6 +145,35 @@ pub enum TextAlign {
     End,
 }
 
+/// Ergonomic direction for [`DrawCommand::LinearGradient`] without memorizing CSS angle degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum GradientDirection {
+    /// Left → right (`0°`).
+    Horizontal,
+    /// Top → bottom (`90°`).
+    Vertical,
+    /// Right → left (`180°`).
+    ReverseHorizontal,
+    /// Bottom → top (`270°`).
+    ReverseVertical,
+    /// Explicit CSS angle in degrees (`0°` = left→right, `90°` = top→bottom).
+    Angle(f32),
+}
+
+impl GradientDirection {
+    /// Converts this direction into degrees for [`DrawCommand::LinearGradient`].
+    #[must_use]
+    pub const fn angle_deg(self) -> f32 {
+        match self {
+            Self::Horizontal => 0.0,
+            Self::Vertical => 90.0,
+            Self::ReverseHorizontal => 180.0,
+            Self::ReverseVertical => 270.0,
+            Self::Angle(deg) => deg,
+        }
+    }
+}
+
 /// Backend-agnostic 2D draw command recorded into a retained [`DisplayList`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum DrawCommand {
@@ -158,6 +187,7 @@ pub enum DrawCommand {
         color: ColorRgba,
     },
     /// Smooth rounded linear gradient from `start_color` to `end_color` along `angle_deg` (`0°` = left→right, `90°` = top→bottom).
+    /// Prefer [`DrawCommand::linear_gradient`] with [`GradientDirection`] to avoid raw angles.
     LinearGradient {
         rect: Rect,
         radius: f32,
@@ -330,6 +360,27 @@ impl DisplayList {
 
     pub fn clear(&mut self) {
         self.commands.clear();
+    }
+}
+
+impl DrawCommand {
+    /// Constructs a [`DrawCommand::LinearGradient`] using a semantic [`GradientDirection`]
+    /// instead of raw degree angles.
+    #[must_use]
+    pub const fn linear_gradient(
+        rect: Rect,
+        radius: f32,
+        direction: GradientDirection,
+        start_color: ColorRgba,
+        end_color: ColorRgba,
+    ) -> Self {
+        Self::LinearGradient {
+            rect,
+            radius,
+            angle_deg: direction.angle_deg(),
+            start_color,
+            end_color,
+        }
     }
 }
 

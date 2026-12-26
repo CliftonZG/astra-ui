@@ -44,8 +44,8 @@ pub use tree_sys::{damage, resources, tree};
 pub use backend::{HeadlessBackend, RenderBackend};
 pub use damage::{DamageRegion, FramePlan, LayerId};
 pub use display_list::{
-    hairline_width, ColorRgba, DisplayList, DrawCommand, PaintNode, Rect, TextAlign,
-    TextWeightStyle,
+    hairline_width, ColorRgba, DisplayList, DrawCommand, GradientDirection, PaintNode, Rect,
+    TextAlign, TextWeightStyle,
 };
 pub use rich_text::{
     resolve_rich_segments, ResolvedRichSegment, RichSpan, SharedText, TextDecoration,

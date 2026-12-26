@@ -26,8 +26,8 @@ pub use windows::{WindowEntry, WindowManager};
 
 #[cfg(feature = "accesskit")]
 pub mod a11y;
+pub mod input;
 mod clipboard;
-mod input;
 mod wake;
 pub use wake::{frame_time, request_animation_frame, set_app_theme, wake, window_size};
 /// Font slots for [`AppConfig::font`].

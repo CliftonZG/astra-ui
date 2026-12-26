@@ -337,6 +337,59 @@ fn install_fullscreen_observer_inner(on_finish: Box<dyn Fn() + Send + Sync + 'st
 #[cfg(not(target_os = "macos"))]
 fn install_fullscreen_observer_inner(_on_finish: Box<dyn Fn() + Send + Sync + 'static>) {}
 
+/// Returns `true` when AppKit's current event is a trackpad scroll momentum event
+/// (`NSEvent.momentumPhase != NSEventPhaseNone`), letting scroll hosts distinguish real finger
+/// drags from post-release inertia despite `winit-0.30` collapsing both into `TouchPhase::Started`.
+///
+/// Always returns `false` on non-macOS targets or when there is no active scroll event.
+#[must_use]
+pub fn macos_current_event_is_momentum() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void};
+
+        type Id = *mut c_void;
+        type Sel = *mut c_void;
+        type Cls = *mut c_void;
+
+        #[link(name = "objc", kind = "dylib")]
+        #[link(name = "AppKit", kind = "framework")]
+        extern "C" {
+            fn objc_getClass(name: *const c_char) -> Cls;
+            fn sel_registerName(name: *const c_char) -> Sel;
+            fn objc_msgSend();
+        }
+
+        unsafe {
+            let msg_id_0: extern "C" fn(Id, Sel) -> Id =
+                std::mem::transmute(objc_msgSend as *const ());
+            let msg_usize_0: extern "C" fn(Id, Sel) -> usize =
+                std::mem::transmute(objc_msgSend as *const ());
+            let app_cls = objc_getClass(c"NSApplication".as_ptr());
+            if app_cls.is_null() {
+                return false;
+            }
+            let ns_app = msg_id_0(app_cls, sel_registerName(c"sharedApplication".as_ptr()));
+            if ns_app.is_null() {
+                return false;
+            }
+            let event = msg_id_0(ns_app, sel_registerName(c"currentEvent".as_ptr()));
+            if event.is_null() {
+                return false;
+            }
+            // NSEventTypeScrollWheel == 22
+            if msg_usize_0(event, sel_registerName(c"type".as_ptr())) != 22 {
+                return false;
+            }
+            msg_usize_0(event, sel_registerName(c"momentumPhase".as_ptr())) != 0
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,7 +10,7 @@ const LINE_HEIGHT: f32 = 40.0;
 
 /// The key name `UiEvent::KeyDown` expects, or `None` for keys Astra does not use. Printable keys
 /// use the produced `text` (which honors Shift and the keyboard layout); shortcuts use the key.
-pub(crate) fn key_name(key: &Key, text: Option<&str>, mods: KeyMods) -> Option<String> {
+pub fn key_name(key: &Key, text: Option<&str>, mods: KeyMods) -> Option<String> {
     let named = match key {
         Key::Named(named) => named,
         Key::Character(c) if mods.primary => return Some(c.to_string()),
@@ -40,7 +40,7 @@ pub(crate) fn key_name(key: &Key, text: Option<&str>, mods: KeyMods) -> Option<S
 }
 
 /// Wheel movement in logical pixels, positive meaning "scroll toward later content".
-pub(crate) fn scroll_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32) {
+pub fn scroll_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32) {
     match delta {
         MouseScrollDelta::LineDelta(x, y) => (-x * LINE_HEIGHT, -y * LINE_HEIGHT),
         MouseScrollDelta::PixelDelta(p) => (-(p.x / scale) as f32, -(p.y / scale) as f32),
@@ -48,7 +48,7 @@ pub(crate) fn scroll_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32) {
 }
 
 /// A plain mouse wheel only reports `Moved`, which Astra treats as a one-shot gesture.
-pub(crate) fn scroll_phase(phase: TouchPhase) -> ScrollPhase {
+pub fn scroll_phase(phase: TouchPhase) -> ScrollPhase {
     match phase {
         TouchPhase::Started => ScrollPhase::Started,
         TouchPhase::Moved => ScrollPhase::Moved,
@@ -58,7 +58,7 @@ pub(crate) fn scroll_phase(phase: TouchPhase) -> ScrollPhase {
 }
 
 /// Maps an Astra cursor token (`"pointer"`, `"text"`, `"col-resize"`, …) to a native `CursorIcon`.
-pub(crate) fn cursor_icon(token: Option<&str>) -> CursorIcon {
+pub fn cursor_icon(token: Option<&str>) -> CursorIcon {
     match token {
         Some("pointer") => CursorIcon::Pointer,
         Some("text") => CursorIcon::Text,
@@ -71,6 +71,14 @@ pub(crate) fn cursor_icon(token: Option<&str>) -> CursorIcon {
         Some("not-allowed") => CursorIcon::NotAllowed,
         _ => CursorIcon::Default,
     }
+}
+
+/// Returns `true` when the current OS scroll event is post-release inertia/momentum.
+///
+/// Uses AppKit's `NSEvent.momentumPhase` on macOS and returns `false` elsewhere.
+#[must_use]
+pub fn is_scroll_momentum_event() -> bool {
+    astra_render_wgpu::platform::window_chrome::macos_current_event_is_momentum()
 }
 
 #[cfg(test)]

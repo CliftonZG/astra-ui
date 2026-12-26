@@ -35,6 +35,7 @@ pub use core::{
     callbacks, keymap, modifier_types, modifiers, pseudoclass, semantics, shared_string, shortcuts,
     view,
 };
+pub use modifiers::{either_view, EitherView};
 pub use dock::{
     dock as dock_view, dock_titled, BoundaryAxis, DockBoundary, DockLayout, DockPaneRect,
     DockPanel, DockSpec, DockView,
