@@ -8,8 +8,8 @@ mod text_field;
 
 pub(crate) use controls::button_colors;
 use controls::{
-    paint_checkbox, paint_focus_ring, paint_progress_bar, paint_slider, paint_split_divider,
-    paint_switch,
+    paint_badge, paint_checkbox, paint_chip, paint_focus_ring, paint_progress_bar,
+    paint_segmented_control, paint_slider, paint_split_divider, paint_switch,
 };
 use text_field::{paint_text_field, TextFieldPaintCtx};
 
@@ -468,6 +468,26 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             flags.hovered || flags.focus_visible,
             is_rtl,
+            theme,
+            &mut dl,
+        ),
+        "Badge" => paint_badge(rect, label, font_size, explicit_bg, text_col, theme, &mut dl),
+        "Chip" => paint_chip(
+            rect,
+            label,
+            font_size,
+            explicit_bg,
+            text_col,
+            flags.hovered || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
+        "SegmentedControl" => paint_segmented_control(
+            rect,
+            label,
+            font_size,
+            text_col,
+            flags.hovered || flags.focus_visible,
             theme,
             &mut dl,
         ),

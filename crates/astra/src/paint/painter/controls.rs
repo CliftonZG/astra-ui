@@ -406,3 +406,137 @@ pub(super) fn paint_split_divider(rect: Rect, label: &str, color: ColorRgba, dl:
         }
     }
 }
+
+/// Paints a pill or dot [`astra_widgets::Badge`].
+pub(super) fn paint_badge(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    explicit_bg: Option<ColorRgba>,
+    text_col: ColorRgba,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let fill = explicit_bg.unwrap_or_else(|| to_rgba(theme.accent));
+    let r = (rect.width.min(rect.height) * 0.5).max(0.0);
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: fill,
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect,
+            text: label.to_owned(),
+            font_size: font_size.clamp(9.0, 13.0),
+            style: TextWeightStyle::SansBold,
+            align: TextAlign::Center,
+            color: if explicit_bg.is_some() {
+                text_col
+            } else {
+                ColorRgba {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                }
+            },
+        });
+    }
+}
+
+/// Paints a rounded pill [`astra_widgets::Chip`] with hover highlight and hairline border.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_chip(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    explicit_bg: Option<ColorRgba>,
+    text_col: ColorRgba,
+    hovered: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let base = explicit_bg.unwrap_or_else(|| blend(to_rgba(theme.surface), text_col, 0.08));
+    let fill = if hovered {
+        blend(base, to_rgba(theme.accent), 0.14)
+    } else {
+        base
+    };
+    let r = (rect.height * 0.5).max(4.0);
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: fill,
+    });
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius: r,
+        width: 1.0,
+        color: if hovered {
+            to_rgba(theme.accent)
+        } else {
+            with_alpha(text_col, 0.24)
+        },
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect,
+            text: label.to_owned(),
+            font_size: font_size.clamp(9.5, 14.0),
+            style: TextWeightStyle::Sans,
+            align: TextAlign::Center,
+            color: text_col,
+        });
+    }
+}
+
+/// Paints a rounded track and active pill for [`astra_widgets::SegmentedControl`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_segmented_control(
+    rect: Rect,
+    label: &str,
+    font_size: f32,
+    text_col: ColorRgba,
+    hovered: bool,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let r = 6.0;
+    dl.push(DrawCommand::RoundedRect {
+        rect,
+        radius: r,
+        color: blend(to_rgba(theme.surface), text_col, 0.08),
+    });
+    dl.push(DrawCommand::RoundedBorder {
+        rect,
+        radius: r,
+        width: 1.0,
+        color: with_alpha(text_col, 0.20),
+    });
+    let pill = Rect::new(
+        rect.x + 2.0,
+        rect.y + 2.0,
+        (rect.width - 4.0).max(0.0),
+        (rect.height - 4.0).max(0.0),
+    );
+    dl.push(DrawCommand::RoundedRect {
+        rect: pill,
+        radius: (r - 2.0).max(2.0),
+        color: if hovered {
+            blend(to_rgba(theme.surface), to_rgba(theme.accent), 0.16)
+        } else {
+            to_rgba(theme.surface)
+        },
+    });
+    if !label.is_empty() {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect: pill,
+            text: label.to_owned(),
+            font_size: font_size.clamp(10.0, 14.0),
+            style: TextWeightStyle::SansBold,
+            align: TextAlign::Center,
+            color: text_col,
+        });
+    }
+}
