@@ -24,6 +24,28 @@ pub(crate) struct ControlDrag {
     start_val: f64,
 }
 
+/// Grouped transient pointer/modifier interaction state on [`AstraApp`].
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct InteractionState {
+    pub(crate) dragging_control: Option<ControlDrag>,
+    pub(crate) shift_held: bool,
+}
+
+impl InteractionState {
+    pub(crate) fn clear_drags(&mut self) {
+        self.dragging_control = None;
+    }
+
+    #[must_use]
+    pub(crate) const fn precision_scale(&self) -> f64 {
+        if self.shift_held {
+            0.2
+        } else {
+            1.0
+        }
+    }
+}
+
 impl AstraApp {
     /// Synchronizes `self.control_states[node_id]` from the live `ViewNode` in `self.nodes` so
     /// [`AstraApp::control_state`] never drifts after clicks, drags, or keyboard updates.
@@ -101,12 +123,12 @@ impl AstraApp {
             }
             _ => return,
         };
-        self.dragging_control = Some(drag);
+        self.interaction.dragging_control = Some(drag);
     }
 
     /// Updates an active `RangeSlider`, `Knob`, or `DragValue` pointer drag.
     pub(crate) fn drag_control(&mut self, x: f32, y: f32) -> (bool, Option<String>) {
-        let Some(drag) = self.dragging_control else {
+        let Some(drag) = self.interaction.dragging_control else {
             return (false, None);
         };
         let Some(rect) = self.layout.rect(drag.node_id) else {
@@ -139,7 +161,7 @@ impl AstraApp {
             }
             ControlDragKind::Knob => {
                 // Upward vertical drag increases knob value (Shift = 0.2x fine precision).
-                let precision = if self.shift_held { 0.2 } else { 1.0 };
+                let precision = self.interaction.precision_scale();
                 let dy = drag.anchor_y - y;
                 let next = (drag.start_val + f64::from(dy) * 0.005 * precision).clamp(0.0, 1.0);
                 node.label = Some(format!("{next:.4}").into());
@@ -152,7 +174,7 @@ impl AstraApp {
                 (true, Some(action))
             }
             ControlDragKind::DragValue => {
-                let precision = if self.shift_held { 0.2 } else { 1.0 };
+                let precision = self.interaction.precision_scale();
                 let (_, mn, mx, speed, suf) =
                     astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
                 let dx = f64::from(x - drag.anchor_x);
@@ -172,12 +194,12 @@ impl AstraApp {
 
     /// Releases any active control drag capture.
     pub(crate) fn end_control_drag(&mut self) -> bool {
-        self.dragging_control.take().is_some()
+        self.interaction.dragging_control.take().is_some()
     }
 
     /// Cancels an active control drag on `Escape`, restoring its pre-drag value.
     pub(crate) fn cancel_control_drag(&mut self) -> Option<EventOutcome> {
-        let drag = self.dragging_control.take()?;
+        let drag = self.interaction.dragging_control.take()?;
         let node = self.nodes.get_mut(&drag.node_id)?;
         match drag.kind {
             ControlDragKind::RangeLower | ControlDragKind::RangeUpper => {

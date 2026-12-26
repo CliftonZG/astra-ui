@@ -122,7 +122,7 @@ impl AstraApp {
                         handled: true,
                     };
                 }
-                if self.dragging_control.is_some() {
+                if self.interaction.dragging_control.is_some() {
                     let (changed, action) = self.drag_control(x, y);
                     return EventOutcome {
                         action,
@@ -179,7 +179,7 @@ impl AstraApp {
                 self.dragging_text_id =
                     if self.dragging_split_id.is_some()
                         || self.dragging_tab.is_some()
-                        || self.dragging_control.is_some()
+                        || self.interaction.dragging_control.is_some()
                     {
                         None
                     } else {
@@ -193,7 +193,7 @@ impl AstraApp {
                     || self.dragging_text_id.is_some()
                     || self.dragging_split_id.is_some()
                     || self.dragging_tab.is_some()
-                    || self.dragging_control.is_some();
+                    || self.interaction.dragging_control.is_some();
                 EventOutcome {
                     action,
                     needs_redraw: handled,
@@ -295,7 +295,7 @@ impl AstraApp {
     }
 
     fn dispatch_key_down(&mut self, key: &str, mods: KeyMods) -> EventOutcome {
-        self.shift_held = mods.shift;
+        self.interaction.shift_held = mods.shift;
         if let Some(out) = self.dispatch_overlay_key_down(key, mods) {
             return out;
         }
