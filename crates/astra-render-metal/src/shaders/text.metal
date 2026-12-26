@@ -28,8 +28,12 @@ fragment float4 fs_text(
     sampler samp [[sampler(0)]]
 ) {
     float cov = clamp(atlas.sample(samp, in.uv).r, 0.0, 1.0);
-    // Perceptual BGRA8Unorm sRGB blending needs no linear-luminance stem darkening hack;
-    // skipping pow(cov, gamma) keeps colored text stroke weights uniform and avoids
-    // fattening light vector icons or thinning dark icons.
-    return float4(in.color.rgb, in.color.a * cov);
+    // CoreText-style stem darkening tuned for BGRA8Unorm sRGB values:
+    // uses peak-channel brightness so saturated syntax colors (blue/red/green)
+    // get the same stroke weight lift as white text on dark themes, while dark
+    // ink on light themes stays crisp.
+    float v = max(in.color.r, max(in.color.g, in.color.b));
+    float gamma = mix(1.04, 0.82, smoothstep(0.25, 0.60, v));
+    float cov_corr = pow(cov, gamma);
+    return float4(in.color.rgb, in.color.a * cov_corr);
 }
