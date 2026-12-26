@@ -429,13 +429,15 @@ fn inverse_rubber_band(visual: f32, dimension: f32) -> f32 {
     raw.copysign(visual)
 }
 
-/// Advances a critically-damped spring toward `0.0` (zeta = 1.0, zero overshoot, zero frame-1 jerk).
+/// Advances an overdamped viscous spring toward `0.0` (`zeta = 1.65`) so overscroll oozes
+/// smoothly back to rest without snapping or bouncing.
 fn step_critical_spring(pos: &mut f32, vel: &mut f32, dt: f32) {
     if *pos == 0.0 && *vel == 0.0 {
         return;
     }
-    const OMEGA: f32 = 5.5;
-    let accel = -OMEGA * OMEGA * *pos - 2.0 * OMEGA * *vel;
+    const OMEGA: f32 = 6.5;
+    const ZETA: f32 = 1.65;
+    let accel = -OMEGA * OMEGA * *pos - 2.0 * ZETA * OMEGA * *vel;
     *vel += accel * dt;
     *pos += *vel * dt;
     if pos.abs() < 0.2 && vel.abs() < 1.0 {
