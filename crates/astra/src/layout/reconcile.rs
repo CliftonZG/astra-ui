@@ -140,8 +140,9 @@ pub(crate) fn apply_layout_modifiers(node: &ViewNode, mut ln: LayoutNode) -> Lay
 
 /// The same layout inputs are used for both a first mount and a retained edit.
 pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode {
-    let layout = match node.kind.as_str() {
-        "ScrollView" => {
+    use astra_widgets::WidgetKind as K;
+    let layout = match node.typed_kind() {
+        K::ScrollView => {
             let direction = node
                 .label
                 .as_deref()
@@ -155,10 +156,10 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
                 });
             LayoutNode::flex(node.id.0, direction, node.spacing)
         }
-        "LazyColumn" | "LazyRow" => LayoutNode::stack(node.id.0),
-        "VStack" => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
-        "HStack" => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
-        "Grid" => {
+        K::LazyColumn | K::LazyRow => LayoutNode::stack(node.id.0),
+        K::VStack => LayoutNode::flex(node.id.0, FlexDirection::Column, node.spacing),
+        K::HStack => LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing),
+        K::Grid => {
             let columns = node
                 .label
                 .as_deref()
@@ -166,13 +167,14 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
                 .unwrap_or(1);
             LayoutNode::grid(node.id.0, columns, node.spacing)
         }
-        "ZStack" | "Container" | "Box" | "SplitPane" => LayoutNode::stack(node.id.0),
-        "Dock" | "DockPane" => LayoutNode::stack(node.id.0),
+        K::ZStack | K::Container | K::Box | K::SplitPane | K::Dock | K::DockPane => {
+            LayoutNode::stack(node.id.0)
+        }
         // A tab bar lays its items in a row; each item is a row of [tab, close].
-        "DockTabBar" | "DockTabItem" => {
+        K::DockTabBar | K::DockTabItem => {
             LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing)
         }
-        "Text" if node.modifiers.ellipsis || node.modifiers.max_lines.is_some() => {
+        K::Text if node.modifiers.ellipsis || node.modifiers.max_lines.is_some() => {
             // Ellipsized or line-capped text shrinks automatically inside bounded HStacks
             // so callers do not need manual `max_size(parent_w - padding, ...)` math.
             LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1).with_flex_shrink(1.0)
@@ -196,7 +198,7 @@ pub(crate) fn semantics_state_for(
     previous: astra_platform::SemanticsState,
 ) -> astra_platform::SemanticsState {
     let mut state = previous;
-    if node.kind == "SplitDivider" {
+    if node.typed_kind() == astra_widgets::WidgetKind::SplitDivider {
         if let Some(ratio) = node
             .label
             .as_deref()
@@ -254,18 +256,19 @@ pub(crate) fn semantics_label_for_node(node: &ViewNode, env: &ResourceEnv) -> St
 }
 
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
-    match kind {
-        "Text" | "RichText" | "Badge" => SemanticsRole::Text,
-        "Button" | "Chip" | "DropdownSelect" | "SegmentedControl" => SemanticsRole::Button,
-        "TextField" | "TextEditor" | "TextArea" => SemanticsRole::TextField,
-        "Checkbox" | "RadioGroup" => SemanticsRole::Checkbox,
-        "Switch" => SemanticsRole::Switch,
-        "Slider" | "RangeSlider" | "Knob" | "DragValue" | "Spinbox" => SemanticsRole::Slider,
-        "LazyColumn" | "LazyRow" | "NavigationRail" | "NavigationDrawer" => SemanticsRole::List,
-        "DockTabBar" | "TabRow" => SemanticsRole::TabList,
-        "DockTab" => SemanticsRole::Tab,
-        "SplitDivider" => SemanticsRole::Splitter,
-        "Dialog" | "AlertDialog" | "ModalBottomSheet" => SemanticsRole::Dialog,
+    use astra_widgets::WidgetKind as K;
+    match K::parse(kind) {
+        K::Text | K::RichText | K::Badge => SemanticsRole::Text,
+        K::Button | K::Chip | K::DropdownSelect | K::SegmentedControl => SemanticsRole::Button,
+        K::TextField | K::TextEditor | K::TextArea => SemanticsRole::TextField,
+        K::Checkbox | K::RadioGroup => SemanticsRole::Checkbox,
+        K::Switch => SemanticsRole::Switch,
+        K::Slider | K::RangeSlider | K::Knob | K::DragValue | K::Spinbox => SemanticsRole::Slider,
+        K::LazyColumn | K::LazyRow | K::NavigationRail | K::NavigationDrawer => SemanticsRole::List,
+        K::DockTabBar | K::TabRow => SemanticsRole::TabList,
+        K::DockTab => SemanticsRole::Tab,
+        K::SplitDivider => SemanticsRole::Splitter,
+        K::Dialog | K::AlertDialog | K::ModalBottomSheet => SemanticsRole::Dialog,
         _ => SemanticsRole::Group,
     }
 }
@@ -357,7 +360,11 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
         || prev.modifiers.max_lines != incoming.modifiers.max_lines
         || prev.modifiers.wrap != incoming.modifiers.wrap
         || prev.modifiers.width_fill != incoming.modifiers.width_fill
-        || (label_changed && prev.kind != "Slider" && prev.kind != "ProgressBar");
+        || (label_changed
+            && !matches!(
+                prev.typed_kind(),
+                astra_widgets::WidgetKind::Slider | astra_widgets::WidgetKind::ProgressBar
+            ));
     let paint_changed = label_changed || prev.modifiers != incoming.modifiers;
     let semantics_changed = label_changed
         || prev.modifiers.resource_key != incoming.modifiers.resource_key

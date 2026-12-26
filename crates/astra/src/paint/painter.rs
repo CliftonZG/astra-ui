@@ -153,9 +153,11 @@ pub(crate) fn paint_view_node_with_scrollbar(
         &mut dl,
     );
 
-    match node.kind.as_str() {
-        "Spacer" | "DragWindowArea" | "DragResizeWindowArea" => {}
-        "Divider" => {
+    use astra_widgets::WidgetKind as K;
+    let kind = node.typed_kind();
+    match &kind {
+        K::Spacer | K::DragWindowArea | K::DragResizeWindowArea => {}
+        K::Divider => {
             let y = rect.y + 0.5;
             dl.push(DrawCommand::Hairline {
                 x0: rect.x,
@@ -165,7 +167,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 color: text_col,
             });
         }
-        "VDivider" => {
+        K::VDivider => {
             let x = rect.x + 0.5;
             dl.push(DrawCommand::Hairline {
                 x0: x,
@@ -175,8 +177,8 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 color: text_col,
             });
         }
-        "SplitDivider" => paint_split_divider(rect, label, text_col, &mut dl),
-        "Icon" => {
+        K::SplitDivider => paint_split_divider(rect, label, text_col, &mut dl),
+        K::Icon => {
             let icon_rect = match (node.modifiers.font_size, text_engine.as_deref()) {
                 (Some(paired_size), Some(engine)) => {
                     let fm = engine.font_metrics(font_style, paired_size.max(8.0));
@@ -195,7 +197,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 color: text_col,
             });
         }
-        "Canvas" => {
+        K::Canvas => {
             crate::ui_widgets::canvas_paint::paint_canvas_with_registry(
                 label,
                 rect,
@@ -203,17 +205,17 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 &mut dl,
             );
         }
-        "Gradient" => {
+        K::Gradient => {
             if let Some(cmd) = crate::ui_widgets::gradient::decode_gradient_command(label, rect, radius) {
                 dl.push(cmd);
             }
         }
-        "Dot" => dl.push(DrawCommand::RoundedRect {
+        K::Dot => dl.push(DrawCommand::RoundedRect {
             rect,
             radius: rect.width.min(rect.height) * 0.5,
             color: explicit_bg.unwrap_or(text_col),
         }),
-        "ScrollView" | "LazyColumn" | "LazyRow" => {
+        K::ScrollView | K::LazyColumn | K::LazyRow => {
             if let Some(spec) = ScrollSpec::decode(label) {
                 let default_state = ScrollState2D::new();
                 let st = scroll_state.unwrap_or(&default_state);
@@ -259,7 +261,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 dl.push(DrawCommand::PopClip);
             }
         }
-        "Image" => {
+        K::Image => {
             if let Some((texture_id, src_w, src_h, fit)) = decode_image_spec(label) {
                 let dst = fit.fit_rect(src_w, src_h, rect);
                 let clip = matches!(fit, ImageFit::Cover);
@@ -286,16 +288,16 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 }
             }
         }
-        "ContextMenu" | "Popover" | "Tooltip" | "Dialog" | "AlertDialog" => {
+        K::ContextMenu | K::Popover | K::Tooltip | K::Dialog | K::AlertDialog => {
             crate::paint::overlay_render::paint_overlay_widget(
                 rect, label, font_size, text_col, theme, &mut dl,
             );
         }
-        "TextEditor" => {
+        K::TextEditor => {
             let (_, _, placeholder) = decode_editor_spec(label);
             paint_text_editor(rect, placeholder, text_state, flags.focused, theme, &mut dl);
         }
-        "TextArea" => {
+        K::TextArea => {
             crate::text_area::paint_text_area(
                 crate::text_area::TextAreaPaintCtx {
                     node,
@@ -312,9 +314,20 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 &mut dl,
             );
         }
-        "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" | "Dock" | "DockPane"
-        | "Scaffold" | "NavigationRail" | "NavigationDrawer" | "ModalBottomSheet"
-        | "DockTabBar" | "DockTabItem" => {
+        K::Container
+        | K::Box
+        | K::VStack
+        | K::HStack
+        | K::ZStack
+        | K::Grid
+        | K::Dock
+        | K::DockPane
+        | K::Scaffold
+        | K::NavigationRail
+        | K::NavigationDrawer
+        | K::ModalBottomSheet
+        | K::DockTabBar
+        | K::DockTabItem => {
             let hover_bg = node
                 .modifiers
                 .hover_background
@@ -343,7 +356,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 }
             }
         }
-        "Text" => {
+        K::Text => {
             let pad = crate::reconcile::node_padding_for_dir(node, is_rtl);
             let inner = Rect::new(
                 rect.x + pad.left,
@@ -408,7 +421,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 });
             }
         }
-        "RichText" => {
+        K::RichText => {
             let pad = crate::reconcile::node_padding_for_dir(node, is_rtl);
             let inner = Rect::new(
                 rect.x + pad.left,
@@ -418,7 +431,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             );
             crate::ui_widgets::rich_text::paint_rich_text(label, inner, text_col, &mut dl);
         }
-        "Button" | "DockTab" => {
+        K::Button | K::DockTab => {
             let preset = node
                 .modifiers
                 .button_style
@@ -452,7 +465,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 paint_focus_ring(rect, radius, theme, &mut dl);
             }
         }
-        "Switch" => paint_switch(
+        K::Switch => paint_switch(
             rect,
             label,
             font_size,
@@ -462,7 +475,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Checkbox" => paint_checkbox(
+        K::Checkbox => paint_checkbox(
             rect,
             label,
             font_size,
@@ -472,7 +485,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Slider" => paint_slider(
+        K::Slider => paint_slider(
             rect,
             label,
             flags.hovered || flags.focus_visible,
@@ -480,8 +493,8 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Badge" => paint_badge(rect, label, font_size, explicit_bg, text_col, theme, &mut dl),
-        "Chip" => paint_chip(
+        K::Badge => paint_badge(rect, label, font_size, explicit_bg, text_col, theme, &mut dl),
+        K::Chip => paint_chip(
             rect,
             label,
             font_size,
@@ -492,7 +505,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "SegmentedControl" => paint_segmented_control(
+        K::SegmentedControl => paint_segmented_control(
             rect,
             label,
             font_size,
@@ -501,7 +514,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "RadioGroup" => extra_controls::paint_radio_group(
+        K::RadioGroup => extra_controls::paint_radio_group(
             rect,
             label,
             font_size,
@@ -510,10 +523,10 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "CircularProgress" => {
+        K::CircularProgress => {
             extra_controls::paint_circular_progress(rect, label, text_col, theme, &mut dl)
         }
-        "DropdownSelect" => extra_controls::paint_dropdown_select(
+        K::DropdownSelect => extra_controls::paint_dropdown_select(
             rect,
             label,
             font_size,
@@ -523,8 +536,8 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Skeleton" => extra_controls::paint_skeleton(rect, radius, text_col, theme, &mut dl),
-        "DragValue" => extra_controls::paint_drag_value(
+        K::Skeleton => extra_controls::paint_skeleton(rect, radius, text_col, theme, &mut dl),
+        K::DragValue => extra_controls::paint_drag_value(
             rect,
             label,
             font_size,
@@ -533,7 +546,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "RangeSlider" => extra_controls::paint_range_slider(
+        K::RangeSlider => extra_controls::paint_range_slider(
             rect,
             label,
             text_col,
@@ -541,7 +554,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Knob" => extra_controls::paint_knob(
+        K::Knob => extra_controls::paint_knob(
             rect,
             label,
             text_col,
@@ -549,7 +562,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "Spinbox" => extra_controls::paint_spinbox(
+        K::Spinbox => extra_controls::paint_spinbox(
             rect,
             label,
             font_size,
@@ -558,9 +571,9 @@ pub(crate) fn paint_view_node_with_scrollbar(
             theme,
             &mut dl,
         ),
-        "TabRow" => extra_controls::paint_tab_row(rect, label, font_size, text_col, theme, &mut dl),
-        "ProgressBar" => paint_progress_bar(rect, label, is_rtl, theme, &mut dl),
-        "TextField" => paint_text_field(
+        K::TabRow => extra_controls::paint_tab_row(rect, label, font_size, text_col, theme, &mut dl),
+        K::ProgressBar => paint_progress_bar(rect, label, is_rtl, theme, &mut dl),
+        K::TextField => paint_text_field(
             TextFieldPaintCtx {
                 node,
                 rect,
@@ -590,26 +603,14 @@ pub(crate) fn paint_view_node_with_scrollbar(
     }
     if flags.focus_visible
         && !matches!(
-            node.kind.as_str(),
-            "Button" | "DockTab" | "TextField" | "TextEditor" | "TextArea"
+            kind,
+            K::Button | K::DockTab | K::TextField | K::TextEditor | K::TextArea | K::SplitDivider
         )
-        && (matches!(
-            node.kind.as_str(),
-            "Switch"
-                | "Checkbox"
-                | "RadioGroup"
-                | "Slider"
-                | "RangeSlider"
-                | "Chip"
-                | "SegmentedControl"
-                | "DropdownSelect"
-                | "DragValue"
-                | "Knob"
-                | "Spinbox"
-        ) || node
-            .modifiers
-            .role
-            .is_some_and(astra_widgets::SemanticsRoleTag::is_interactive))
+        && (kind.is_focusable_control()
+            || node
+                .modifiers
+                .role
+                .is_some_and(astra_widgets::SemanticsRoleTag::is_interactive))
     {
         paint_focus_ring(rect, radius, theme, &mut dl);
     }

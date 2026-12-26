@@ -95,9 +95,11 @@ fn measure_view_node_inner(
     let pad = node_padding_for_dir(node, is_rtl);
     let resolved = env.map(|e| resolve_node_label(node, e));
     let raw_label = resolved.as_deref().or(node.label.as_deref()).unwrap_or("");
-    let display_label = match node.kind.as_str() {
-        "Switch" => split_bool_suffix(raw_label).0,
-        "Checkbox" => split_checkbox_state(raw_label).0,
+    use astra_widgets::WidgetKind as K;
+    let kind = node.typed_kind();
+    let display_label = match kind {
+        K::Switch => split_bool_suffix(raw_label).0,
+        K::Checkbox => split_checkbox_state(raw_label).0,
         _ => raw_label,
     };
     let (font_style, _) = resolve_font_style(
@@ -112,8 +114,8 @@ fn measure_view_node_inner(
         text_engine.as_deref_mut(),
     );
 
-    let (w, h) = match node.kind.as_str() {
-        "Text" => {
+    let (w, h) = match kind {
+        K::Text => {
             let wrap_w = node
                 .modifiers
                 .width
@@ -150,16 +152,16 @@ fn measure_view_node_inner(
                 (text_w.max(1.0), line_h)
             }
         }
-        "RichText" => crate::ui_widgets::rich_text::measure_rich_text(
+        K::RichText => crate::ui_widgets::rich_text::measure_rich_text(
             raw_label,
             node.modifiers.line_height,
             text_engine,
         ),
-        "Button" => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
-        "DockTab" => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
-        "Switch" => ((text_w + 58.0).max(52.0), 28.0),
-        "Checkbox" => ((text_w + 34.0).max(28.0), 24.0),
-        "RadioGroup" => {
+        K::Button => ((text_w + 32.0).max(72.0), (line_h + 18.0).max(36.0)),
+        K::DockTab => ((text_w + 20.0).max(40.0), (line_h + 8.0).max(24.0)),
+        K::Switch => ((text_w + 58.0).max(52.0), 28.0),
+        K::Checkbox => ((text_w + 34.0).max(28.0), 24.0),
+        K::RadioGroup => {
             let (_, opts) = astra_widgets::RadioGroup::decode_label(raw_label);
             let max_w = opts
                 .iter()
@@ -170,15 +172,15 @@ fn measure_view_node_inner(
             let h = (opts.len().max(1) as f32) * 24.0;
             (max_w, h)
         }
-        "Badge" => {
+        K::Badge => {
             if display_label.is_empty() {
                 (8.0, 8.0)
             } else {
                 ((text_w + 14.0).max(20.0), (line_h + 6.0).max(18.0))
             }
         }
-        "Chip" => ((text_w + 24.0).max(48.0), (line_h + 10.0).max(26.0)),
-        "SegmentedControl" => {
+        K::Chip => ((text_w + 24.0).max(48.0), (line_h + 10.0).max(26.0)),
+        K::SegmentedControl => {
             let (_, segments) = astra_widgets::SegmentedControl::decode_label(raw_label);
             let total_w: f32 = segments
                 .iter()
@@ -189,7 +191,7 @@ fn measure_view_node_inner(
                 .sum();
             (total_w.max(88.0), (line_h + 12.0).max(30.0))
         }
-        "DropdownSelect" => {
+        K::DropdownSelect => {
             let (_, selected, placeholder, options) =
                 astra_widgets::DropdownSelect::decode_label(raw_label);
             let shown = selected
@@ -198,26 +200,26 @@ fn measure_view_node_inner(
             let w = measure_label_width(shown, font_style, font_size, text_engine.as_deref_mut());
             ((w + 42.0).max(120.0), (line_h + 14.0).max(32.0))
         }
-        "DragValue" => {
+        K::DragValue => {
             let (v, _, _, _, suf) = astra_widgets::DragValue::decode_label(raw_label);
             let shown = format!("{v:.2}{suf}");
             let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
             ((w + 22.0).max(56.0), (line_h + 10.0).max(26.0))
         }
-        "RangeSlider" => (220.0, 24.0),
-        "CircularProgress" => (28.0, 28.0),
-        "Knob" => (44.0, 44.0),
-        "Spinbox" => {
+        K::RangeSlider | K::Slider => (220.0, 24.0),
+        K::CircularProgress => (28.0, 28.0),
+        K::Knob => (44.0, 44.0),
+        K::Spinbox => {
             let (v, _, _, _) = astra_widgets::Spinbox::decode_label(raw_label);
             let shown = astra_widgets::Spinbox::format_value(v);
             let w = measure_label_width(&shown, font_style, font_size, text_engine.as_deref_mut());
             ((w + 64.0).max(96.0), (line_h + 12.0).max(30.0))
         }
-        "Skeleton" => (
+        K::Skeleton => (
             node.modifiers.width.unwrap_or(120.0),
             node.modifiers.height.unwrap_or(16.0),
         ),
-        "TabRow" => {
+        K::TabRow => {
             let (_, tabs) = astra_widgets::TabRow::decode_label(raw_label);
             let total_w: f32 = tabs
                 .iter()
@@ -227,35 +229,34 @@ fn measure_view_node_inner(
                 .sum();
             (total_w.max(120.0), (line_h + 16.0).max(34.0))
         }
-        "Slider" => (220.0, 24.0),
-        "ProgressBar" => (220.0, 12.0),
-        "TextField" => (260.0, 38.0),
-        "TextEditor" => {
+        K::ProgressBar => (220.0, 12.0),
+        K::TextField => (260.0, 38.0),
+        K::TextEditor => {
             let (ew, eh, _) = decode_editor_spec(raw_label);
             (ew.max(1.0), eh.max(1.0))
         }
-        "TextArea" => {
+        K::TextArea => {
             let (ew, eh, _, _, _) = crate::text_area::decode_textarea_spec(raw_label);
             (ew.max(1.0), eh.max(1.0))
         }
-        "Image" => decode_image_spec(raw_label)
+        K::Image => decode_image_spec(raw_label)
             .map_or((64.0, 64.0), |(_, iw, ih, _)| (iw.max(1.0), ih.max(1.0))),
-        "Spacer" => (0.0, 0.0),
-        "Divider" => (0.0, 1.0),
-        "VDivider" => (1.0, 0.0),
-        "Icon" | "Dot" => {
+        K::Spacer => (0.0, 0.0),
+        K::Divider => (0.0, 1.0),
+        K::VDivider => (1.0, 0.0),
+        K::Icon | K::Dot => {
             let s = node.spacing.max(2.0);
             (s, s)
         }
-        "Gradient" => (
+        K::Gradient => (
             node.modifiers.width.unwrap_or(0.0),
             node.modifiers.height.unwrap_or(0.0),
         ),
-        "Canvas" => (
+        K::Canvas => (
             node.modifiers.width.unwrap_or(100.0),
             node.modifiers.height.unwrap_or(60.0),
         ),
-        "ScrollView" | "LazyColumn" | "LazyRow" => {
+        K::ScrollView | K::LazyColumn | K::LazyRow => {
             ScrollSpec::decode(raw_label).map_or((300.0, 200.0), |s| s.viewport_size())
         }
         _ => (0.0, 0.0),
