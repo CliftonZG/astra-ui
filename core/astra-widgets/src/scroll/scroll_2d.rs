@@ -429,14 +429,14 @@ fn inverse_rubber_band(visual: f32, dimension: f32) -> f32 {
     raw.copysign(visual)
 }
 
-/// Advances an overdamped viscous spring toward `0.0` (`zeta = 1.65`) so overscroll oozes
+/// Advances an overdamped viscous spring toward `0.0` (`zeta = 2.4`) so overscroll oozes
 /// smoothly back to rest without snapping or bouncing.
 fn step_critical_spring(pos: &mut f32, vel: &mut f32, dt: f32) {
     if *pos == 0.0 && *vel == 0.0 {
         return;
     }
     const OMEGA: f32 = 6.5;
-    const ZETA: f32 = 1.65;
+    const ZETA: f32 = 2.4;
     let accel = -OMEGA * OMEGA * *pos - 2.0 * ZETA * OMEGA * *vel;
     *vel += accel * dt;
     *pos += *vel * dt;
@@ -596,7 +596,7 @@ mod tests {
         let mut steps = 0;
         while s.tick_momentum(1.0 / 60.0, vp, content) {
             steps += 1;
-            assert!(steps < 180, "bouncing overscroll failed to settle");
+            assert!(steps < 360, "bouncing overscroll failed to settle");
         }
         assert_eq!(s.overscroll_y, 0.0);
         assert_eq!(s.offset_y, 0.0);
