@@ -349,6 +349,9 @@ impl AstraApp {
                 }
             }
             if !mods.primary && !mods.alt {
+                if let Some(outcome) = self.handle_control_key_down(fid, key) {
+                    return outcome;
+                }
                 if let Some(outcome) = self.handle_tab_roving_key(fid, key) {
                     return outcome;
                 }

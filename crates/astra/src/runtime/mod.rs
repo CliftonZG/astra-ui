@@ -1,4 +1,5 @@
 pub(crate) mod commands;
+pub(crate) mod control_input;
 pub mod data;
 pub mod dnd;
 pub mod error_boundary;

@@ -559,6 +559,7 @@ impl AstraApp {
                     self.render.mark_paint_dirty(fid);
                 }
             }
+            return self.handle_control_pointer_click(fid, x, y, outcome.action);
         }
         outcome.action
     }
