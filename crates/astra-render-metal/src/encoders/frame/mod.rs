@@ -32,14 +32,15 @@ pub fn srgb_to_linear(c: f32) -> f32 {
     }
 }
 
-/// Converts an sRGB [`ColorRgba`] with a layer `opacity` multiplier into linear space.
+/// Applies a layer `opacity` multiplier in perceptual sRGB space for `BGRA8Unorm` drawables
+/// (matching SwiftUI/CoreGraphics/AppKit alpha compositing 1:1).
 #[inline]
 #[must_use]
 pub fn color_to_linear(color: ColorRgba, opacity: f32) -> ColorRgba {
     ColorRgba {
-        r: srgb_to_linear(color.r),
-        g: srgb_to_linear(color.g),
-        b: srgb_to_linear(color.b),
+        r: color.r.clamp(0.0, 1.0),
+        g: color.g.clamp(0.0, 1.0),
+        b: color.b.clamp(0.0, 1.0),
         a: (color.a * opacity).clamp(0.0, 1.0),
     }
 }

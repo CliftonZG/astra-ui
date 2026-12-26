@@ -27,6 +27,7 @@ pub mod native {
             layer.set_presents_with_transaction(false);
             layer.set_opaque(false);
             layer.set_maximum_drawable_count(2);
+            set_layer_srgb_colorspace(&layer);
             let w = width.max(1);
             let h = height.max(1);
             layer.set_drawable_size(CGSize::new(f64::from(w), f64::from(h)));
@@ -129,6 +130,30 @@ pub mod native {
                 cmd.commit();
                 Some(cmd.to_owned())
             })
+        }
+    }
+
+    /// Explicitly tags `CAMetalLayer.colorspace` as sRGB so AppKit/CoreAnimation color-manages
+    /// `BGRA8Unorm` drawables consistently on wide-gamut (Display P3) displays.
+    fn set_layer_srgb_colorspace(layer: &MetalLayer) {
+        use core::ffi::c_void;
+        use metal::foreign_types::ForeignType;
+        use objc::{msg_send, sel, sel_impl};
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            static kCGColorSpaceSRGB: *const c_void;
+            fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
+            fn CGColorSpaceRelease(space: *mut c_void);
+        }
+
+        unsafe {
+            let cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            if !cs.is_null() {
+                let obj: *mut objc::runtime::Object = layer.as_ptr().cast();
+                let _: () = msg_send![obj, setColorspace: cs];
+                CGColorSpaceRelease(cs);
+            }
         }
     }
 

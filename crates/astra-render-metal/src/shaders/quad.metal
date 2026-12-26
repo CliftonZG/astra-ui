@@ -38,9 +38,10 @@ fragment float4 fs_quad(Varying in [[stage_in]]) {
     float r = min(in.radius, min(in.half_size.x, in.half_size.y));
     float2 q = abs(p) - in.half_size + r;
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    float outer = 1.0 - smoothstep(-0.75, 0.75, dist);
+    float aa = max(fwidth(dist), 0.001);
+    float outer = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);
     if (in.border_width > 0.0) {
-        float inner = 1.0 - smoothstep(-0.75, 0.75, dist + in.border_width);
+        float inner = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist + in.border_width);
         return float4(in.color.rgb, in.color.a * max(outer - inner, 0.0));
     }
     return float4(in.color.rgb, in.color.a * outer);

@@ -23,7 +23,7 @@ pub mod native {
     use super::MetalFrameStats;
     use crate::encoders::draw::native::{encode_quad_draw_ring, MetalBufferRing};
     use crate::encoders::frame::{
-        build_unified_frame_plan, srgb_to_linear, OrderedDrawBatch, UnifiedFrameConfig,
+        build_unified_frame_plan, OrderedDrawBatch, UnifiedFrameConfig,
         UnifiedFramePlan,
     };
     use crate::encoders::text::native::{encode_text_draw_ring, upload_atlas_r8_dirty};
@@ -87,7 +87,7 @@ pub mod native {
             text_engine: TextEngine,
         ) -> Result<Self, String> {
             let backend = MetalBackend::new_headless().map_err(|e| e.to_string())?;
-            let fmt = MTLPixelFormat::BGRA8Unorm_sRGB;
+            let fmt = MTLPixelFormat::BGRA8Unorm;
             let w = width.max(1);
             let h = height.max(1);
             let surface = MetalSurface::new(backend.device(), w, h, fmt);
@@ -372,11 +372,13 @@ pub mod native {
         }
 
         pub(crate) fn clear_mtl_color(&self) -> MTLClearColor {
+            // `BGRA8Unorm` blends in perceptual sRGB space; premultiply straight RGB by alpha.
+            let a = self.clear_srgb.3.clamp(0.0, 1.0);
             MTLClearColor::new(
-                f64::from(srgb_to_linear(self.clear_srgb.0 as f32)),
-                f64::from(srgb_to_linear(self.clear_srgb.1 as f32)),
-                f64::from(srgb_to_linear(self.clear_srgb.2 as f32)),
-                self.clear_srgb.3,
+                self.clear_srgb.0.clamp(0.0, 1.0) * a,
+                self.clear_srgb.1.clamp(0.0, 1.0) * a,
+                self.clear_srgb.2.clamp(0.0, 1.0) * a,
+                a,
             )
         }
 

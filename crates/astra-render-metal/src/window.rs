@@ -7,7 +7,7 @@ pub mod native {
     use crate::encoders::frame::native::{
         encode_display_list_unified_ring, UnifiedFrameParams, UnifiedPipelines,
     };
-    use crate::encoders::frame::{srgb_to_linear, UnifiedFrameConfig};
+    use crate::encoders::frame::UnifiedFrameConfig;
     use crate::encoders::text::native::upload_atlas_r8;
     use crate::pipelines::gradient::native::GradientPipeline;
     use crate::pipelines::image::native::ImagePipeline;
@@ -46,7 +46,7 @@ pub mod native {
         /// Initializes all native Metal pipelines and a `CAMetalLayer` sized to `(width, height)`.
         pub fn new(width: u32, height: u32) -> Result<Self, String> {
             let backend = MetalBackend::new_headless().map_err(|e| e.to_string())?;
-            let fmt = MTLPixelFormat::BGRA8Unorm_sRGB;
+            let fmt = MTLPixelFormat::BGRA8Unorm;
             let surface = MetalSurface::new(backend.device(), width, height, fmt);
             let quads = QuadPipeline::new(backend.device(), fmt)?;
             let gradients = GradientPipeline::new(backend.device(), fmt)?;
@@ -166,11 +166,12 @@ pub mod native {
             }
             let atlas_tex = self.atlas_tex.as_ref().expect("atlas texture");
 
+            let a = self.clear_srgb.3.clamp(0.0, 1.0);
             let clear = MTLClearColor::new(
-                f64::from(srgb_to_linear(self.clear_srgb.0 as f32)),
-                f64::from(srgb_to_linear(self.clear_srgb.1 as f32)),
-                f64::from(srgb_to_linear(self.clear_srgb.2 as f32)),
-                self.clear_srgb.3,
+                self.clear_srgb.0.clamp(0.0, 1.0) * a,
+                self.clear_srgb.1.clamp(0.0, 1.0) * a,
+                self.clear_srgb.2.clamp(0.0, 1.0) * a,
+                a,
             );
             let drawable = self.surface.drawable_size();
             let cfg = UnifiedFrameConfig {

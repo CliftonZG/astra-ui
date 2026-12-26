@@ -49,6 +49,7 @@ fragment float4 fs_grad(Varying in [[stage_in]]) {
     float r = min(r_raw, min(in.half_size.x, in.half_size.y));
     float2 q = abs(p) - in.half_size + r;
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    float alpha = 1.0 - smoothstep(-0.75, 0.75, dist);
+    float aa = max(fwidth(dist), 0.001);
+    float alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, dist);
     return float4(color.rgb, color.a * alpha);
 }
