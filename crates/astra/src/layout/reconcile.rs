@@ -255,16 +255,17 @@ pub(crate) fn semantics_label_for_node(node: &ViewNode, env: &ResourceEnv) -> St
 
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
     match kind {
-        "Text" | "RichText" => SemanticsRole::Text,
-        "Button" => SemanticsRole::Button,
+        "Text" | "RichText" | "Badge" => SemanticsRole::Text,
+        "Button" | "Chip" | "DropdownSelect" | "SegmentedControl" => SemanticsRole::Button,
         "TextField" | "TextEditor" | "TextArea" => SemanticsRole::TextField,
-        "Checkbox" => SemanticsRole::Checkbox,
+        "Checkbox" | "RadioGroup" => SemanticsRole::Checkbox,
         "Switch" => SemanticsRole::Switch,
-        "Slider" => SemanticsRole::Slider,
-        "LazyColumn" | "LazyRow" => SemanticsRole::List,
-        "DockTabBar" => SemanticsRole::TabList,
-        "DockTab" => SemanticsRole::ListItem,
+        "Slider" | "RangeSlider" | "Knob" | "DragValue" | "Spinbox" => SemanticsRole::Slider,
+        "LazyColumn" | "LazyRow" | "NavigationRail" | "NavigationDrawer" => SemanticsRole::List,
+        "DockTabBar" | "TabRow" => SemanticsRole::TabList,
+        "DockTab" => SemanticsRole::Tab,
         "SplitDivider" => SemanticsRole::Splitter,
+        "Dialog" | "AlertDialog" | "ModalBottomSheet" => SemanticsRole::Dialog,
         _ => SemanticsRole::Group,
     }
 }

@@ -152,7 +152,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
     );
 
     match node.kind.as_str() {
-        "Spacer" => {}
+        "Spacer" | "DragWindowArea" | "DragResizeWindowArea" => {}
         "Divider" => {
             let y = rect.y + 0.5;
             dl.push(DrawCommand::Hairline {
@@ -306,6 +306,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             );
         }
         "Container" | "Box" | "VStack" | "HStack" | "ZStack" | "Grid" | "Dock" | "DockPane"
+        | "Scaffold" | "NavigationRail" | "NavigationDrawer" | "ModalBottomSheet"
         | "DockTabBar" | "DockTabItem" => {
             let hover_bg = node
                 .modifiers
