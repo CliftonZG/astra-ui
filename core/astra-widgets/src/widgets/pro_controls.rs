@@ -52,7 +52,7 @@ impl View for Knob {
         ViewNode {
             id,
             kind: "Knob".into(),
-            label: Some(format!("{:.2}", self.value).into()),
+            label: Some(format!("{:.4}", self.normalized()).into()),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),

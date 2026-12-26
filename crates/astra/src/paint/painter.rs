@@ -527,6 +527,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         ),
         "RangeSlider" => extra_controls::paint_range_slider(
             rect,
+            label,
             text_col,
             flags.hovered || flags.focus_visible,
             theme,

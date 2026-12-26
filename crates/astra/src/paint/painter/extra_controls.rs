@@ -219,9 +219,11 @@ pub(super) fn paint_drag_value(
     }
 }
 
-/// Paints a dual-thumb range track for [`astra_widgets::RangeSlider`].
+/// Paints a dual-thumb range track for [`astra_widgets::RangeSlider`] using real normalized
+/// fractions decoded from `label`.
 pub(super) fn paint_range_slider(
     rect: Rect,
+    label: &str,
     text_col: ColorRgba,
     highlighted: bool,
     theme: &ThemeTokens,
@@ -235,8 +237,9 @@ pub(super) fn paint_range_slider(
         radius: 2.0,
         color: blend(to_rgba(theme.surface), text_col, 0.16),
     });
-    let x0 = rect.x + rect.width * 0.25;
-    let x1 = rect.x + rect.width * 0.75;
+    let (lo, hi) = astra_widgets::RangeSlider::decode_fractions(label);
+    let x0 = rect.x + rect.width * lo;
+    let x1 = rect.x + rect.width * hi;
     dl.push(DrawCommand::RoundedRect {
         rect: Rect::new(x0, track.y, (x1 - x0).max(0.0), track_h),
         radius: 2.0,
@@ -434,7 +437,7 @@ mod tests {
         paint_dropdown_select(rect, "Select…", 12.0, fg, false, false, &theme, &mut dl);
         paint_skeleton(rect, 6.0, fg, &theme, &mut dl);
         paint_drag_value(rect, "42.0", 12.0, fg, true, &theme, &mut dl);
-        paint_range_slider(rect, fg, false, &theme, &mut dl);
+        paint_range_slider(rect, "0.2..0.8", fg, false, &theme, &mut dl);
         paint_knob(Rect::new(0.0, 0.0, 36.0, 36.0), "0.7", fg, true, &theme, &mut dl);
         paint_spinbox(rect, "10", 12.0, fg, false, &theme, &mut dl);
         paint_tab_row(rect, "General", 12.0, fg, &theme, &mut dl);

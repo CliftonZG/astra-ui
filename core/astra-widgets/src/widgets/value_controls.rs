@@ -146,16 +146,29 @@ impl RangeSlider {
         let span = (self.max - self.min).max(1e-6);
         ((self.low - self.min) / span, (self.high - self.min) / span)
     }
+    /// Decodes normalized `(low_frac, high_frac)` from [`ViewNode::label`].
+    #[must_use]
+    pub fn decode_fractions(raw: &str) -> (f32, f32) {
+        if let Some((a, b)) = raw.split_once("..") {
+            if let (Ok(lo), Ok(hi)) = (a.parse::<f32>(), b.parse::<f32>()) {
+                let lo = lo.clamp(0.0, 1.0);
+                let hi = hi.clamp(lo, 1.0);
+                return (lo, hi);
+            }
+        }
+        (0.0, 1.0)
+    }
 }
 
 impl View for RangeSlider {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let id = ViewId(*next_id);
         *next_id += 1;
+        let (lo, hi) = self.fractions();
         ViewNode {
             id,
             kind: "RangeSlider".into(),
-            label: Some(format!("{:.2}..{:.2}", self.low, self.high).into()),
+            label: Some(format!("{:.4}..{:.4}", lo.clamp(0.0, 1.0), hi.clamp(0.0, 1.0)).into()),
             spacing: 0.0,
             modifiers: self.modifiers,
             children: Vec::new(),
