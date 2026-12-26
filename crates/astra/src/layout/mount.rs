@@ -28,10 +28,6 @@ impl AstraApp {
         mut incoming: ViewNode,
         constraints: Constraints,
     ) -> FrameProfile {
-        let staged_canvases = crate::ui_widgets::canvas_paint::drain_staged_painters();
-        if !staged_canvases.is_empty() {
-            self.canvas_painters.extend(staged_canvases);
-        }
         let pending_lazy = crate::scroll_runtime::extract_lazy_pending_offsets(&mut incoming);
         stamp_optical_icon_font_sizes(&mut incoming);
         let fields = self.take_named_fields();
@@ -52,6 +48,11 @@ impl AstraApp {
             self.hovered_scrollbar = None;
             self.dragging_scrollbar = None;
             self.reactive_bindings.clear();
+        }
+        // Drain newly staged `canvas_view` painters AFTER clearing the previous mount's map.
+        let staged_canvases = crate::ui_widgets::canvas_paint::drain_staged_painters();
+        if !staged_canvases.is_empty() {
+            self.canvas_painters.extend(staged_canvases);
         }
         let root_rtl = self.resource_env.is_rtl();
         self.layout.set_rtl(root_rtl);

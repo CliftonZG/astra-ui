@@ -28,15 +28,15 @@ impl AstraApp {
         if keyed {
             self.widgets.assign_retained_ids(&mut incoming);
         }
-        let staged_canvases = crate::ui_widgets::canvas_paint::drain_staged_painters();
-        if !staged_canvases.is_empty() {
-            self.canvas_painters.extend(staged_canvases);
-        }
         let pending_lazy = crate::scroll_runtime::extract_lazy_pending_offsets(&mut incoming);
         crate::mount::stamp_optical_icon_font_sizes(&mut incoming);
         let mut patches = Vec::new();
         let Some(unchanged) = diff_same_topology(&incoming, &self.nodes, &mut patches) else {
             return if keyed {
+                let staged = crate::ui_widgets::canvas_paint::drain_staged_painters();
+                if !staged.is_empty() {
+                    self.canvas_painters.extend(staged);
+                }
                 self.reconcile_structure_with_offsets(incoming, pending_lazy, constraints)
             } else {
                 let profile = self.mount_view_node_validated(incoming, constraints);
@@ -49,6 +49,10 @@ impl AstraApp {
                 profile
             };
         };
+        let staged = crate::ui_widgets::canvas_paint::drain_staged_painters();
+        if !staged.is_empty() {
+            self.canvas_painters.extend(staged);
+        }
         let root_id = incoming.id.0;
         let mut hit_targets_dirty = false;
         if !patches.is_empty() {
