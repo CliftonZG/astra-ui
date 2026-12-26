@@ -281,32 +281,103 @@ pub fn progress_bar(progress: f32) -> ProgressBar {
     ProgressBar::new(progress)
 }
 
-/// Builds a vertical [`VStack`] with readable, nested child syntax.
+/// Internal TT-muncher allowing SwiftUI-like `if`, `if let`, and `for` items inside
+/// [`col!`] and [`row!`].
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __stack_items {
+    ($stack:ident;) => {};
+    ($stack:ident; , $($rest:tt)*) => {
+        $crate::__stack_items!($stack; $($rest)*);
+    };
+    ($stack:ident; if let $pat:pat = $($rest:tt)*) => {
+        $crate::__stack_if_let!($stack, $pat, []; $($rest)*);
+    };
+    ($stack:ident; if $($rest:tt)*) => {
+        $crate::__stack_if!($stack; []; $($rest)*);
+    };
+    ($stack:ident; for $pat:pat in $($rest:tt)*) => {
+        $crate::__stack_for!($stack, $pat, []; $($rest)*);
+    };
+    ($stack:ident; $child:expr , $($rest:tt)*) => {
+        $stack = $stack.push($child);
+        $crate::__stack_items!($stack; $($rest)*);
+    };
+    ($stack:ident; $child:expr) => {
+        $stack = $stack.push($child);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __stack_if_let {
+    ($stack:ident, $pat:pat, [$($expr:tt)+]; { $body:expr } $($rest:tt)*) => {
+        if let $pat = $($expr)+ {
+            $stack = $stack.push($body);
+        }
+        $crate::__stack_items!($stack; $($rest)*);
+    };
+    ($stack:ident, $pat:pat, [$($expr:tt)*]; $head:tt $($rest:tt)*) => {
+        $crate::__stack_if_let!($stack, $pat, [$($expr)* $head]; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __stack_if {
+    ($stack:ident; [$($cond:tt)+]; { $body:expr } $($rest:tt)*) => {
+        if $($cond)+ {
+            $stack = $stack.push($body);
+        }
+        $crate::__stack_items!($stack; $($rest)*);
+    };
+    ($stack:ident; [$($cond:tt)*]; $head:tt $($rest:tt)*) => {
+        $crate::__stack_if!($stack; [$($cond)* $head]; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __stack_for {
+    ($stack:ident, $pat:pat, [$($iter:tt)+]; { $body:expr } $($rest:tt)*) => {
+        for $pat in $($iter)+ {
+            $stack = $stack.push($body);
+        }
+        $crate::__stack_items!($stack; $($rest)*);
+    };
+    ($stack:ident, $pat:pat, [$($iter:tt)*]; $head:tt $($rest:tt)*) => {
+        $crate::__stack_for!($stack, $pat, [$($iter)* $head]; $($rest)*);
+    };
+}
+
+/// Builds a vertical [`VStack`] with readable, nested child syntax and optional
+/// `if` / `if let` / `for` control flow.
 ///
 /// ```rust
 /// use astra::prelude::*;
 ///
+/// let show_sub = true;
 /// let header = col![8.0;
 ///     text("Title").font_size(24.0),
-///     text("Subtitle"),
+///     if show_sub { text("Subtitle") },
+///     for i in 0..2 { text(format!("Item {i}")) },
 /// ];
 /// # let _ = header;
 /// ```
 #[macro_export]
 macro_rules! col {
-    ($spacing:expr; $($child:expr),* $(,)?) => {{
+    ($spacing:expr; $($body:tt)*) => {{
         let mut stack = $crate::widgets::VStack::new($spacing);
-        $(
-            stack = stack.push($child);
-        )*
+        $crate::__stack_items!(stack; $($body)*);
         stack
     }};
-    ($($child:expr),* $(,)?) => {
-        $crate::col![0.0; $($child),*]
+    ($($body:tt)*) => {
+        $crate::col![0.0; $($body)*]
     };
 }
 
-/// Builds a horizontal [`HStack`] with readable, nested child syntax.
+/// Builds a horizontal [`HStack`] with readable, nested child syntax and optional
+/// `if` / `if let` / `for` control flow.
 ///
 /// ```rust
 /// use astra::prelude::*;
@@ -319,14 +390,12 @@ macro_rules! col {
 /// ```
 #[macro_export]
 macro_rules! row {
-    ($spacing:expr; $($child:expr),* $(,)?) => {{
+    ($spacing:expr; $($body:tt)*) => {{
         let mut stack = $crate::widgets::HStack::new($spacing);
-        $(
-            stack = stack.push($child);
-        )*
+        $crate::__stack_items!(stack; $($body)*);
         stack
     }};
-    ($($child:expr),* $(,)?) => {
-        $crate::row![0.0; $($child),*]
+    ($($body:tt)*) => {
+        $crate::row![0.0; $($body)*]
     };
 }

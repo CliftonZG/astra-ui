@@ -42,6 +42,19 @@ impl VStack {
         }
     }
 
+    /// Lazily builds and appends a child only when `value` is `Some`.
+    #[must_use]
+    pub fn push_some<T, V: View + 'static>(
+        self,
+        value: Option<T>,
+        build: impl FnOnce(T) -> V,
+    ) -> Self {
+        match value {
+            Some(v) => self.push(build(v)),
+            None => self,
+        }
+    }
+
     /// Lazily builds and appends a child only when `cond` is `true`.
     #[must_use]
     pub fn push_if<V: View + 'static>(self, cond: bool, build: impl FnOnce() -> V) -> Self {
@@ -141,6 +154,19 @@ impl HStack {
         }
     }
 
+    /// Lazily builds and appends a child only when `value` is `Some`.
+    #[must_use]
+    pub fn push_some<T, V: View + 'static>(
+        self,
+        value: Option<T>,
+        build: impl FnOnce(T) -> V,
+    ) -> Self {
+        match value {
+            Some(v) => self.push(build(v)),
+            None => self,
+        }
+    }
+
     /// Lazily builds and appends a child only when `cond` is `true`.
     #[must_use]
     pub fn push_if<V: View + 'static>(self, cond: bool, build: impl FnOnce() -> V) -> Self {
@@ -216,6 +242,19 @@ impl ZStack {
     pub fn push_opt<V: View + 'static>(self, child: Option<V>) -> Self {
         match child {
             Some(c) => self.push(c),
+            None => self,
+        }
+    }
+
+    /// Lazily builds and appends a child only when `value` is `Some`.
+    #[must_use]
+    pub fn push_some<T, V: View + 'static>(
+        self,
+        value: Option<T>,
+        build: impl FnOnce(T) -> V,
+    ) -> Self {
+        match value {
+            Some(v) => self.push(build(v)),
             None => self,
         }
     }

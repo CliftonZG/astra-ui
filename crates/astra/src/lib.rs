@@ -120,6 +120,7 @@ pub struct AstraApp {
     compose_dirty: bool,
     pub(crate) has_scroll_views: bool,
     pub(crate) scroll_dirty: bool,
+    layout_debug: bool,
     pub(crate) last_reconcile: ReconcileStats,
     last_damage_rect: Option<Rect>,
     frame_index: u64,
@@ -193,6 +194,7 @@ impl AstraApp {
             compose_dirty: true,
             has_scroll_views: false,
             scroll_dirty: false,
+            layout_debug: paint::layout_debug::env_enabled(),
             last_reconcile: ReconcileStats::default(),
             last_damage_rect: None,
             frame_index: 0,
@@ -314,6 +316,14 @@ impl AstraApp {
         for &id in self.nodes.keys() {
             self.styles.mark_dirty(id);
             self.render.mark_paint_dirty(id);
+        }
+    }
+
+    /// Toggles the opt-in layout debug overlay (bounding boxes + red overflow highlights).
+    pub fn set_layout_debug(&mut self, enabled: bool) {
+        if self.layout_debug != enabled {
+            self.layout_debug = enabled;
+            self.compose_dirty = true;
         }
     }
 
@@ -440,6 +450,14 @@ impl AstraApp {
             } else {
                 self.overlay_hit_targets.clear();
                 self.overlay_focused_idx = None;
+            }
+            if self.layout_debug {
+                paint::layout_debug::paint_layout_debug(
+                    &self.nodes,
+                    &self.last_rects,
+                    viewport,
+                    &mut composed,
+                );
             }
             self.backend.begin_frame();
             self.backend.submit_display_list(&composed);
