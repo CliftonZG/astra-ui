@@ -74,12 +74,30 @@ pub(crate) enum FontBytes {
     Mapped(Arc<dyn AsRef<[u8]> + Send + Sync>),
 }
 
+struct SharedSlice(Arc<[u8]>);
+
+impl AsRef<[u8]> for SharedSlice {
+    #[inline]
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl FontBytes {
     pub(crate) fn to_arc_slice(&self) -> Arc<[u8]> {
         match self {
             Self::Vec(v) => Arc::from(v.as_slice()),
             Self::Slice(s) => Arc::clone(s),
             Self::Mapped(m) => Arc::from((**m).as_ref()),
+        }
+    }
+
+    /// Returns a zero-copy shared backing suitable for native rasterizer font providers.
+    pub(crate) fn to_shared_bytes(&self) -> Arc<dyn AsRef<[u8]> + Send + Sync> {
+        match self {
+            Self::Vec(v) => Arc::clone(v) as Arc<dyn AsRef<[u8]> + Send + Sync>,
+            Self::Slice(s) => Arc::new(SharedSlice(Arc::clone(s))),
+            Self::Mapped(m) => Arc::clone(m),
         }
     }
 }

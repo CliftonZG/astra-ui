@@ -84,8 +84,14 @@ pub mod native {
             width: u32,
             height: u32,
             scale_factor: f64,
-            text_engine: TextEngine,
+            mut text_engine: TextEngine,
         ) -> Result<Self, String> {
+            #[cfg(target_os = "macos")]
+            if !text_engine.has_glyph_rasterizer() {
+                text_engine.set_glyph_rasterizer(Some(std::sync::Arc::new(
+                    crate::coretext::native::CoreTextRasterizer::new(),
+                )));
+            }
             let backend = MetalBackend::new_headless().map_err(|e| e.to_string())?;
             let fmt = MTLPixelFormat::BGRA8Unorm;
             let w = width.max(1);

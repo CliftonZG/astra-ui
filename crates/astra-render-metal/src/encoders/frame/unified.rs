@@ -350,15 +350,15 @@ fn encode_command(
             encode_image(plan.image(scissor, *texture_id), *rect, *radius, color_to_linear(*tint, opacity), vp);
         }
         DrawCommand::TextRun { origin, text, font_size, color } => {
-            let shaped = text_engine.shape_line_cached(text, cfg.default_style, *font_size, dpi);
+            let shaped = text_engine.shape_line_cached_polarity(text, cfg.default_style, *font_size, dpi, is_light_on_dark(*color));
             push_shaped_glyphs(plan.text(scissor), &shaped, *origin, color_to_linear(*color, opacity), vp, dpi);
         }
         DrawCommand::StyledTextRun { origin, text, font_size, style, color } => {
-            let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+            let shaped = text_engine.shape_line_cached_polarity(text, map_text_style(*style), *font_size, dpi, is_light_on_dark(*color));
             push_shaped_glyphs(plan.text(scissor), &shaped, *origin, color_to_linear(*color, opacity), vp, dpi);
         }
         DrawCommand::AlignedTextRun { rect, text, font_size, style, align, color } => {
-            let shaped = text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+            let shaped = text_engine.shape_line_cached_polarity(text, map_text_style(*style), *font_size, dpi, is_light_on_dark(*color));
             let ox = match align {
                 TextAlign::Start => rect.x,
                 TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
@@ -392,13 +392,20 @@ fn encode_command(
                 if r.width > 0 && r.height > 0 {
                     let iw = r.width as f32 / dpi;
                     let ih = r.height as f32 / dpi;
-                    let ir = Rect::new(rect.x + (rect.width - iw) * 0.5, rect.y + (rect.height - ih) * 0.5, iw, ih);
+                    let ix = ((rect.x + (rect.width - iw) * 0.5) * dpi).round() / dpi;
+                    let iy = ((rect.y + (rect.height - ih) * 0.5) * dpi).round() / dpi;
+                    let ir = Rect::new(ix, iy, iw, ih);
                     push_metal_glyph_quad(plan.text(scissor), ir, (r.u0, r.v0, r.u1, r.v1), vp, color_to_linear(*color, opacity));
                 }
             }
         }
         DrawCommand::PushClip { .. } | DrawCommand::PopClip | DrawCommand::PushLayer { .. } | DrawCommand::PopLayer => {}
     }
+}
+
+#[inline]
+pub(crate) fn is_light_on_dark(c: ColorRgba) -> bool {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b >= 0.38
 }
 
 fn push_shaped_glyphs(
@@ -409,11 +416,13 @@ fn push_shaped_glyphs(
     viewport: (f32, f32),
     dpi: f32,
 ) {
+    let ox = (origin.0 * dpi).round() / dpi;
+    let oy = (origin.1 * dpi).round() / dpi;
     for g in &shaped.glyphs {
         let r = &g.region;
         let rect = Rect::new(
-            origin.0 + g.x,
-            origin.1 + g.y,
+            ox + g.x,
+            oy + g.y,
             r.width as f32 * g.scale / dpi,
             r.height as f32 * g.scale / dpi,
         );
@@ -445,7 +454,13 @@ fn encode_rich_text(
 
     // Pass 1: shape segments & paint background pills before glyphs.
     for seg in segments {
-        let shaped = text_engine.shape_line_cached(seg.slice, map_text_style(seg.style), args.font_size, args.dpi);
+        let shaped = text_engine.shape_line_cached_polarity(
+            seg.slice,
+            map_text_style(seg.style),
+            args.font_size,
+            args.dpi,
+            is_light_on_dark(seg.color),
+        );
         let seg_x = cursor_x;
         let seg_w = shaped.width;
         let seg_h = shaped.line_height.max(args.font_size * 1.2);

@@ -8,7 +8,7 @@ use crate::shaping::mono_lut::{is_printable_ascii, AsciiMonoLut};
 use rustybuzz::{Face as HbFace, Feature, UnicodeBuffer, Variation};
 use std::sync::Arc;
 use swash::scale::{Render, ScaleContext, Source as SwashSource};
-use swash::zeno::Format;
+use swash::zeno::{Format, Vector as ZenoVector};
 use swash::FontRef;
 
 /// Logical font family slot exposed to UI components.
@@ -71,6 +71,86 @@ fn font_metrics(face: &HbFace<'_>, font_size_px: f32) -> FontMetrics {
     }
 }
 
+/// Evaluates Apple AAT `trak` table (track 0) optical tracking in font units at `pt_size`.
+fn aat_tracking_upem(face: &HbFace<'_>, pt_size: f32) -> f32 {
+    let Some(data) = face.raw_face().table(rustybuzz::ttf_parser::Tag::from_bytes(b"trak")) else {
+        return 0.0;
+    };
+    if data.len() < 12 {
+        return 0.0;
+    }
+    let horiz_off = u16::from_be_bytes([data[6], data[7]]) as usize;
+    if horiz_off == 0 || horiz_off + 8 > data.len() {
+        return 0.0;
+    }
+    let n_tracks = u16::from_be_bytes([data[horiz_off], data[horiz_off + 1]]) as usize;
+    let n_sizes = u16::from_be_bytes([data[horiz_off + 2], data[horiz_off + 3]]) as usize;
+    let size_off = u32::from_be_bytes([
+        data[horiz_off + 4],
+        data[horiz_off + 5],
+        data[horiz_off + 6],
+        data[horiz_off + 7],
+    ]) as usize;
+    if n_tracks == 0 || n_sizes == 0 || size_off + n_sizes * 4 > data.len() {
+        return 0.0;
+    }
+    let mut val_off = None;
+    for t in 0..n_tracks {
+        let off = horiz_off + 8 + t * 8;
+        if off + 8 > data.len() {
+            break;
+        }
+        let track = i32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]);
+        if track == 0 {
+            val_off = Some(u16::from_be_bytes([data[off + 6], data[off + 7]]) as usize);
+            break;
+        }
+    }
+    let Some(voff) = val_off else {
+        return 0.0;
+    };
+    if voff + n_sizes * 2 > data.len() {
+        return 0.0;
+    }
+    let size_at = |i: usize| -> f32 {
+        let o = size_off + i * 4;
+        i32::from_be_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]) as f32 / 65536.0
+    };
+    let val_at = |i: usize| -> f32 {
+        let o = voff + i * 2;
+        i16::from_be_bytes([data[o], data[o + 1]]) as f32
+    };
+    if pt_size <= size_at(0) {
+        return val_at(0);
+    }
+    if pt_size >= size_at(n_sizes - 1) {
+        return val_at(n_sizes - 1);
+    }
+    for i in 0..n_sizes - 1 {
+        let s0 = size_at(i);
+        let s1 = size_at(i + 1);
+        if pt_size >= s0 && pt_size <= s1 {
+            let t = if (s1 - s0).abs() < 1e-4 {
+                0.0
+            } else {
+                (pt_size - s0) / (s1 - s0)
+            };
+            return val_at(i) + (val_at(i + 1) - val_at(i)) * t;
+        }
+    }
+    0.0
+}
+
+#[inline]
+fn snap_subpixel_x(exact_px: f32, raster_px: f32) -> (f32, u8) {
+    if raster_px <= 26.0 {
+        let q = (exact_px * 4.0).round() as i32;
+        (q.div_euclid(4) as f32, q.rem_euclid(4) as u8)
+    } else {
+        (exact_px.round(), 0)
+    }
+}
+
 /// Sets the `wght` and `opsz` axes of a variable face (unknown axes are ignored by the shaper).
 fn apply_variations(face: &mut HbFace<'_>, weight: Option<f32>, font_size_px: f32) {
     let opsz = Variation {
@@ -109,12 +189,48 @@ pub struct ShapedLine {
     pub line_height: f32,
 }
 
+/// Rasterized 8-bit coverage bitmap and baseline-relative bearings for a single glyph.
+#[derive(Debug, Clone)]
+pub struct RasterizedGlyph {
+    pub width: u32,
+    pub height: u32,
+    pub left: i32,
+    pub top: i32,
+    pub alpha: Vec<u8>,
+}
+
+/// Parameters passed to a custom [`GlyphRasterizer`] on an atlas cache miss.
+pub struct GlyphRasterRequest<'a> {
+    pub font_slot: u8,
+    pub font_bytes: &'a [u8],
+    pub font_index: u32,
+    pub weight: Option<f32>,
+    pub glyph_id: u16,
+    pub raster_px: f32,
+    pub opsz_pt: f32,
+    pub subpx_offset_x: f32,
+    /// `true` when rasterizing light ink on a dark surface (e.g. Dark Mode), `false` for dark-on-light.
+    pub light_on_dark: bool,
+}
+
+/// Pluggable platform-native glyph rasterizer (e.g. CoreText on macOS).
+///
+/// Returning `None` falls back to `astra-text`'s built-in `swash` outline rasterizer.
+pub trait GlyphRasterizer: Send + Sync {
+    fn rasterize(
+        &self,
+        req: &GlyphRasterRequest<'_>,
+        retain_bytes: &dyn Fn() -> Arc<dyn AsRef<[u8]> + Send + Sync>,
+    ) -> Option<RasterizedGlyph>;
+}
+
 /// Unified text shaping and glyph rasterization engine backed by a GPU-ready [`GlyphAtlas`].
 pub struct TextEngine {
     fonts: [Option<LoadedFont>; PRIMARY_FONT_COUNT],
     fallbacks: Vec<(u8, LoadedFont)>,
     mono_luts: [Option<AsciiMonoLut>; PRIMARY_FONT_COUNT],
     scale_ctx: ScaleContext,
+    rasterizer: Option<Arc<dyn GlyphRasterizer>>,
     pub(crate) atlas: GlyphAtlas,
     atlas_epoch: u64,
     cache: ShapeCache,
@@ -136,6 +252,7 @@ impl TextEngine {
             fallbacks,
             mono_luts: std::array::from_fn(|_| None),
             scale_ctx: ScaleContext::new(),
+            rasterizer: None,
             atlas: GlyphAtlas::default(),
             atlas_epoch: 0,
             cache: ShapeCache::default(),
@@ -152,10 +269,26 @@ impl TextEngine {
             fallbacks: Vec::new(),
             mono_luts: std::array::from_fn(|_| None),
             scale_ctx: ScaleContext::new(),
+            rasterizer: None,
             atlas: GlyphAtlas::default(),
             atlas_epoch: 0,
             cache: ShapeCache::default(),
         }
+    }
+
+    /// Installs or clears a platform-native [`GlyphRasterizer`] (e.g. macOS CoreText).
+    /// Clears cached shaped lines and recycles the atlas so subsequent frames use the new backend.
+    pub fn set_glyph_rasterizer(&mut self, rasterizer: Option<Arc<dyn GlyphRasterizer>>) {
+        self.rasterizer = rasterizer;
+        self.atlas.clear();
+        self.atlas_epoch = self.atlas_epoch.wrapping_add(1);
+        self.cache = ShapeCache::default();
+    }
+
+    /// Returns `true` when a custom [`GlyphRasterizer`] is installed.
+    #[must_use]
+    pub fn has_glyph_rasterizer(&self) -> bool {
+        self.rasterizer.is_some()
     }
 
     /// Borrows the internal [`GlyphAtlas`] for GPU upload checks.
@@ -317,18 +450,34 @@ impl TextEngine {
         font_size_px: f32,
         scale_factor: f32,
     ) -> Arc<ShapedLine> {
+        self.shape_line_cached_polarity(text, style, font_size_px, scale_factor, false)
+    }
+
+    /// Polarity-aware variant of [`Self::shape_line_cached`] so platform rasterizers (CoreText)
+    /// can emit exact light-on-dark vs dark-on-light stem smoothing without shader halo inflation.
+    pub fn shape_line_cached_polarity(
+        &mut self,
+        text: &str,
+        style: FontStyle,
+        font_size_px: f32,
+        scale_factor: f32,
+        light_on_dark: bool,
+    ) -> Arc<ShapedLine> {
         let dpi = crate::raster_scale(scale_factor);
-        let size_key = (font_size_px * 10.0).round() as u16;
+        let size_key = (((font_size_px * 10.0).round() as u16) & 0x7FFF)
+            | (u16::from(light_on_dark) << 15);
         let dpi_key = (dpi * 1000.0).round() as u16;
         if let Some(hit) = self.cache.get_line(style, size_key, dpi_key, text) {
             return hit;
         }
         let epoch = self.atlas_epoch;
-        let mut line = self.shape_line_uncached(text, style, font_size_px, dpi);
+        let mut line =
+            self.shape_line_core_polarity(text, style, font_size_px, dpi, &[], light_on_dark);
         if self.atlas_epoch != epoch {
             // The prefix still points into the erased atlas. Rebuild before caching.
             let retry_epoch = self.atlas_epoch;
-            line = self.shape_line_uncached(text, style, font_size_px, dpi);
+            line =
+                self.shape_line_core_polarity(text, style, font_size_px, dpi, &[], light_on_dark);
             if self.atlas_epoch != retry_epoch {
                 // An oversized run cannot fit. Preserve metrics without publishing stale UVs.
                 line.glyphs.clear();
@@ -346,10 +495,6 @@ impl TextEngine {
         (*self.shape_line_cached(text, style, font_size_px, scale_factor)).clone()
     }
 
-    fn shape_line_uncached(&mut self, text: &str, style: FontStyle, font_size_px: f32, dpi: f32) -> ShapedLine {
-        self.shape_line_core(text, style, font_size_px, dpi, &[])
-    }
-
     pub(crate) fn shape_line_core(
         &mut self,
         text: &str,
@@ -357,6 +502,18 @@ impl TextEngine {
         font_size_px: f32,
         dpi: f32,
         features: &[Feature],
+    ) -> ShapedLine {
+        self.shape_line_core_polarity(text, style, font_size_px, dpi, features, false)
+    }
+
+    fn shape_line_core_polarity(
+        &mut self,
+        text: &str,
+        style: FontStyle,
+        font_size_px: f32,
+        dpi: f32,
+        features: &[Feature],
+        light_on_dark: bool,
     ) -> ShapedLine {
         // Heuristic metrics only until the font is loaded; then the font's own ascent/descent win.
         let mut line_height = font_size_px * 1.32;
@@ -381,6 +538,7 @@ impl TextEngine {
                 primary_index,
                 font_size_px,
                 dpi,
+                light_on_dark,
             ) {
                 return fast;
             }
@@ -393,6 +551,11 @@ impl TextEngine {
 
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
+        let track_px = if matches!(style, FontStyle::Mono | FontStyle::MonoBold | FontStyle::MonoItalic) {
+            0.0
+        } else {
+            aat_tracking_upem(&hb_face, font_size_px) * px_scale
+        };
         let raster_px = (font_size_px * dpi).max(6.0);
         let baked_px = quantize_baked_px(raster_px);
         let glyph_scale = raster_px / baked_px;
@@ -451,6 +614,7 @@ impl TextEngine {
                             size_tenths,
                             baseline_logical,
                             cluster_start,
+                            light_on_dark,
                         },
                         &mut cursor_x,
                         &mut glyphs,
@@ -463,12 +627,21 @@ impl TextEngine {
             }
 
             let gid = info.glyph_id as u16;
-            if let Some(region) =
-                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, font_size_px, size_tenths)
-            {
-                let gx = cursor_x
-                    + pos.x_offset as f32 * px_scale
-                    + (region.left as f32 * glyph_scale) / dpi;
+            let exact_px = (cursor_x + pos.x_offset as f32 * px_scale) * dpi;
+            let (int_px, subpx_phase) = snap_subpixel_x(exact_px, baked_px);
+            if let Some(region) = self.rasterize_glyph(
+                primary_slot,
+                &primary_data,
+                primary_index,
+                primary_swash,
+                gid,
+                baked_px,
+                font_size_px,
+                size_tenths,
+                subpx_phase,
+                light_on_dark,
+            ) {
+                let gx = (int_px + region.left as f32 * glyph_scale) / dpi;
                 let baseline_snapped =
                     ((baseline_logical - pos.y_offset as f32 * px_scale) * dpi).round() / dpi;
                 let gy = baseline_snapped - (region.top as f32 * glyph_scale) / dpi;
@@ -482,7 +655,7 @@ impl TextEngine {
                     });
                 }
             }
-            cursor_x += pos.x_advance as f32 * px_scale;
+            cursor_x += pos.x_advance as f32 * px_scale + if i + 1 < infos.len() { track_px } else { 0.0 };
             push_cluster(&mut clusters, cluster_start, cluster_end, x_before, cursor_x);
             i += 1;
         }
@@ -515,14 +688,17 @@ impl TextEngine {
         apply_variations(&mut hb_face, self.slot_weight(slot), font_size_px);
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
+        let track_px = if matches!(style, FontStyle::Mono | FontStyle::MonoBold | FontStyle::MonoItalic) {
+            0.0
+        } else {
+            aat_tracking_upem(&hb_face, font_size_px) * px_scale
+        };
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         let shaped = rustybuzz::shape(&hb_face, &[], buffer);
-        shaped
-            .glyph_positions()
-            .iter()
-            .map(|p| p.x_advance as f32 * px_scale)
-            .sum()
+        let positions = shaped.glyph_positions();
+        let raw_w: f32 = positions.iter().map(|p| p.x_advance as f32 * px_scale).sum();
+        raw_w + positions.len().saturating_sub(1) as f32 * track_px
     }
 
     pub(crate) fn select_primary_font(&self, style: FontStyle) -> Option<(u8, FontBytes, u32)> {
@@ -557,6 +733,7 @@ impl TextEngine {
             size_tenths,
             baseline_logical,
             cluster_start,
+            light_on_dark,
         } = params;
         let Some(first_ch) = cluster_text.chars().next() else {
             return false;
@@ -613,15 +790,25 @@ impl TextEngine {
 
             for (info, pos) in infos.iter().zip(positions.iter()) {
                 let gid = info.glyph_id as u16;
-                if let Some(region) =
-                    self.rasterize_glyph(slot, fb_swash, gid, raster_px, font_size_px, size_tenths)
-                {
-                    let gx = *cursor_x
-                        + pos.x_offset as f32 * fb_px_scale
-                        + (region.left as f32 * glyph_scale) / dpi;
-                    let gy = baseline_logical
-                        - pos.y_offset as f32 * fb_px_scale
-                        - (region.top as f32 * glyph_scale) / dpi;
+                let exact_px = (*cursor_x + pos.x_offset as f32 * fb_px_scale) * dpi;
+                let (int_px, subpx_phase) = snap_subpixel_x(exact_px, raster_px);
+                if let Some(region) = self.rasterize_glyph(
+                    slot,
+                    &data,
+                    index,
+                    fb_swash,
+                    gid,
+                    raster_px,
+                    font_size_px,
+                    size_tenths,
+                    subpx_phase,
+                    light_on_dark,
+                ) {
+                    let gx = (int_px + region.left as f32 * glyph_scale) / dpi;
+                    let baseline_snapped =
+                        ((baseline_logical - pos.y_offset as f32 * fb_px_scale) * dpi).round()
+                            / dpi;
+                    let gy = baseline_snapped - (region.top as f32 * glyph_scale) / dpi;
                     if region.width > 0 && region.height > 0 {
                         glyphs.push(PositionedGlyph {
                             region,
@@ -638,25 +825,61 @@ impl TextEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rasterize_glyph(
         &mut self,
         font_slot: u8,
+        font_data: &FontBytes,
+        font_index: u32,
         swash_font: Option<FontRef<'_>>,
         glyph_id: u16,
         raster_px: f32,
         opsz_pt: f32,
         size_tenths: u16,
+        subpx_phase: u8,
+        light_on_dark: bool,
     ) -> Option<AtlasRegion> {
+        let phase = subpx_phase & 0x3;
+        let polarity_bit = u16::from(light_on_dark) << 15;
         let key = GlyphKey {
             font_slot,
             glyph_id,
-            size_tenths,
+            size_tenths: (size_tenths & 0x1FFF) | (u16::from(phase) << 13) | polarity_bit,
         };
         if let Some(cached) = self.atlas.touch_and_get(&key) {
             return Some(cached);
         }
-        let sf = swash_font?;
         let weight = self.slot_weight(font_slot);
+        let subpx_offset_x = f32::from(phase) * 0.25;
+        if let Some(rasterizer) = self.rasterizer.clone() {
+            let req = GlyphRasterRequest {
+                font_slot,
+                font_bytes: font_data,
+                font_index,
+                weight,
+                glyph_id,
+                raster_px,
+                opsz_pt,
+                subpx_offset_x,
+                light_on_dark,
+            };
+            if let Some(bmp) = rasterizer.rasterize(&req, &|| font_data.to_shared_bytes()) {
+                let region = if bmp.width > 0 && bmp.height > 0 {
+                    self.insert_glyph_with_recycle(
+                        key,
+                        bmp.width,
+                        bmp.height,
+                        bmp.left,
+                        bmp.top,
+                        &bmp.alpha,
+                    )
+                } else {
+                    EMPTY_REGION
+                };
+                return Some(region);
+            }
+        }
+        let sf = swash_font?;
         // swash keeps variation coordinates in the shared context between builders, so a glyph
         // of one variable font rendered after another inherited its axes (Mona Sans drawn
         // condensed after Oswald). Clear them on every build, then set this font's own.
@@ -665,7 +888,7 @@ impl TextEngine {
             .builder(sf)
             .normalized_coords(std::iter::empty::<i16>())
             .size(raster_px)
-            .hint(true);
+            .hint(false);
         let opsz = opsz_pt.clamp(6.0, 144.0);
         if let Some(weight) = weight {
             builder = builder.variations([("wght", weight), ("opsz", opsz)]);
@@ -673,10 +896,11 @@ impl TextEngine {
             builder = builder.variations([("opsz", opsz)]);
         }
         let mut scaler = builder.build();
-        let region = if let Some(img) = Render::new(&[SwashSource::Outline])
+        let mut render = Render::new(&[SwashSource::Outline]);
+        render
             .format(Format::Alpha)
-            .render(&mut scaler, glyph_id)
-        {
+            .offset(ZenoVector::new(subpx_offset_x, 0.0));
+        let region = if let Some(img) = render.render(&mut scaler, glyph_id) {
             self.insert_glyph_with_recycle(
                 key,
                 img.placement.width,
@@ -691,14 +915,16 @@ impl TextEngine {
         Some(region)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn shape_ascii_mono_fast(
         &mut self,
         text: &str,
         primary_slot: u8,
-        primary_data: &[u8],
+        primary_data: &FontBytes,
         primary_index: u32,
         font_size_px: f32,
         dpi: f32,
+        light_on_dark: bool,
     ) -> Option<ShapedLine> {
         let slot_idx = primary_slot as usize;
         if self.mono_luts[slot_idx].is_none() {
@@ -720,12 +946,24 @@ impl TextEngine {
         for (idx, b) in text.bytes().enumerate() {
             let (gid, adv_upem) = lut.lookup(b)?;
             let x_before = cursor_x;
-            if let Some(region) =
-                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, font_size_px, size_tenths)
-            {
+            let exact_px = cursor_x * dpi;
+            let (int_px, subpx_phase) = snap_subpixel_x(exact_px, baked_px);
+            if let Some(region) = self.rasterize_glyph(
+                primary_slot,
+                primary_data,
+                primary_index,
+                primary_swash,
+                gid,
+                baked_px,
+                font_size_px,
+                size_tenths,
+                subpx_phase,
+                light_on_dark,
+            ) {
                 if region.width > 0 && region.height > 0 {
-                    let gx = cursor_x + (region.left as f32 * glyph_scale) / dpi;
-                    let gy = baseline_logical - (region.top as f32 * glyph_scale) / dpi;
+                    let gx = (int_px + region.left as f32 * glyph_scale) / dpi;
+                    let baseline_snapped = (baseline_logical * dpi).round() / dpi;
+                    let gy = baseline_snapped - (region.top as f32 * glyph_scale) / dpi;
                     glyphs.push(PositionedGlyph {
                         region,
                         x: gx,
@@ -785,14 +1023,17 @@ struct FallbackShapeParams {
     size_tenths: u16,
     baseline_logical: f32,
     cluster_start: usize,
+    light_on_dark: bool,
 }
 
 /// Quantizes raster pixel size into coarse logarithmic steps so continuous pinch zoom
 /// shares a small set of atlas bitmaps while `glyph_scale` preserves exact smooth sizing.
 fn quantize_baked_px(raster_px: f32) -> f32 {
     let px = raster_px.max(6.0);
-    let step = if px < 36.0 {
+    let step = if px <= 26.0 {
         1.0
+    } else if px < 36.0 {
+        2.0
     } else if px < 64.0 {
         4.0
     } else if px < 128.0 {

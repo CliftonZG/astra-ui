@@ -27,15 +27,15 @@ impl CodeEditorMetrics {
         };
         let gutter_digits = (line_count.max(1).ilog10() as usize + 1).max(2);
         let gutter_scale = (1.0 + (scale - 1.0) * 0.45).clamp(0.75, 1.45);
-        let gutter_font_size = 11.0 * gutter_scale;
+        let gutter_font_size = 11.5 * gutter_scale;
         let gutter_w = (gutter_digits as f32 * (7.0 * gutter_scale) + 18.0).clamp(32.0, 76.0);
         Self {
             font_size: 12.5 * scale,
             gutter_font_size,
-            line_h: 20.0 * scale,
+            line_h: 18.5 * scale,
             char_w: 7.6 * scale,
             gutter_w,
-            caret_h: (16.0 * scale).round(),
+            caret_h: (15.5 * scale).round(),
             gutter_digits,
         }
     }

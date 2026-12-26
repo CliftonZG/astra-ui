@@ -400,15 +400,26 @@ pub(crate) fn paint_view_node_with_scrollbar(
                     text_engine,
                 );
                 let lh = resolve_line_height(font_size, node.modifiers.line_height);
-                for (idx, line) in lines.into_iter().enumerate() {
+                if lines.len() == 1 && node.modifiers.wrap != Some(true) {
                     dl.push(DrawCommand::AlignedTextRun {
-                        rect: Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
-                        text: line,
+                        rect: inner,
+                        text: lines.into_iter().next().unwrap_or_default(),
                         font_size,
                         style: weight,
                         align,
                         color: text_col,
                     });
+                } else {
+                    for (idx, line) in lines.into_iter().enumerate() {
+                        dl.push(DrawCommand::AlignedTextRun {
+                            rect: Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
+                            text: line,
+                            font_size,
+                            style: weight,
+                            align,
+                            color: text_col,
+                        });
+                    }
                 }
             } else {
                 dl.push(DrawCommand::AlignedTextRun {

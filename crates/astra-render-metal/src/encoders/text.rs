@@ -145,12 +145,20 @@ fn build_scissored_text_batches_once(
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
-                let shaped = text_engine.shape_line_cached(text, default_style, *font_size, dpi);
+                let shaped = text_engine.shape_line_cached_polarity(
+                    text,
+                    default_style,
+                    *font_size,
+                    dpi,
+                    crate::encoders::frame::unified::is_light_on_dark(*color),
+                );
+                let ox = (origin.0 * dpi).round() / dpi;
+                let oy = (origin.1 * dpi).round() / dpi;
                 for g in &shaped.glyphs {
                     let r = &g.region;
                     let rect = Rect::new(
-                        origin.0 + g.x,
-                        origin.1 + g.y,
+                        ox + g.x,
+                        oy + g.y,
                         r.width as f32 * g.scale / dpi,
                         r.height as f32 * g.scale / dpi,
                     );
@@ -177,13 +185,20 @@ fn build_scissored_text_batches_once(
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
-                let shaped =
-                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped = text_engine.shape_line_cached_polarity(
+                    text,
+                    map_text_style(*style),
+                    *font_size,
+                    dpi,
+                    crate::encoders::frame::unified::is_light_on_dark(*color),
+                );
+                let ox = (origin.0 * dpi).round() / dpi;
+                let oy = (origin.1 * dpi).round() / dpi;
                 for g in &shaped.glyphs {
                     let r = &g.region;
                     let rect = Rect::new(
-                        origin.0 + g.x,
-                        origin.1 + g.y,
+                        ox + g.x,
+                        oy + g.y,
                         r.width as f32 * g.scale / dpi,
                         r.height as f32 * g.scale / dpi,
                     );
@@ -211,14 +226,21 @@ fn build_scissored_text_batches_once(
                     continue;
                 }
                 let c = color_to_linear(*color, opacity);
-                let shaped =
-                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
-                let ox = match align {
+                let shaped = text_engine.shape_line_cached_polarity(
+                    text,
+                    map_text_style(*style),
+                    *font_size,
+                    dpi,
+                    crate::encoders::frame::unified::is_light_on_dark(*color),
+                );
+                let ox = (match align {
                     TextAlign::Start => rect.x,
                     TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
                     TextAlign::End => rect.x + rect.width - shaped.width,
-                };
-                let oy = rect.y + (rect.height - shaped.line_height) * 0.5;
+                } * dpi)
+                    .round()
+                    / dpi;
+                let oy = ((rect.y + (rect.height - shaped.line_height) * 0.5) * dpi).round() / dpi;
                 for g in &shaped.glyphs {
                     let r = &g.region;
                     let gr = Rect::new(
@@ -244,8 +266,8 @@ fn build_scissored_text_batches_once(
                         let iw = r.width as f32 / dpi;
                         let ih = r.height as f32 / dpi;
                         let ir = Rect::new(
-                            rect.x + (rect.width - iw) * 0.5,
-                            rect.y + (rect.height - ih) * 0.5,
+                            ((rect.x + (rect.width - iw) * 0.5) * dpi).round() / dpi,
+                            ((rect.y + (rect.height - ih) * 0.5) * dpi).round() / dpi,
                             iw,
                             ih,
                         );

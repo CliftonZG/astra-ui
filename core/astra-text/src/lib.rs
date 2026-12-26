@@ -39,7 +39,10 @@ pub use bidi_caret::{
 };
 pub use icons::VectorIcon;
 pub use paragraph::{LayoutLine, ParagraphOptions, TextLayout, TextOverflow, TextWrap};
-pub use shaper::{FontStyle, PositionedGlyph, ShapedLine, TextEngine};
+pub use shaper::{
+    FontStyle, GlyphRasterRequest, GlyphRasterizer, PositionedGlyph, RasterizedGlyph, ShapedLine,
+    TextEngine,
+};
 
 fn raster_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0. {

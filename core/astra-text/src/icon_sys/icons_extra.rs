@@ -383,7 +383,7 @@ pub(crate) fn icon_alpha_extra(icon: VectorIcon, x: f32, y: f32, sw: f32, aa: f3
             );
             stroke_cov(doc, sw * 0.9, aa).max(stroke_cov(chevrons, sw * 0.95, aa))
         }
-        _ => 0.0,
+        _ => crate::icon_sys::icons_files::icon_alpha_files(icon, x, y, sw, aa),
     }
 }
 

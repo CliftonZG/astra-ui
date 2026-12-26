@@ -18,9 +18,11 @@ astra-platform = { path = "../../core/astra-platform" }
 astra-text = { path = "../../core/astra-text" }
 astra-widgets = { path = "../../core/astra-widgets" }
 winit = "0.30"
-arboard = { version = "3", default-features = false }
 accesskit = { version = "0.24", optional = true }
 accesskit_winit = { version = "0.32", optional = true }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+arboard = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = "0.2"

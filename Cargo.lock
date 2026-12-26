@@ -268,6 +268,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-collections"
+version = "0.1.0"
+
+[[package]]
 name = "astra-devtools"
 version = "0.1.0"
 dependencies = [
@@ -326,6 +330,7 @@ version = "0.4.0"
 name = "astra-render"
 version = "0.11.0"
 dependencies = [
+ "astra-collections",
  "serde",
  "serde_json",
 ]
@@ -382,6 +387,7 @@ dependencies = [
 name = "astra-style-layout"
 version = "0.6.0"
 dependencies = [
+ "astra-collections",
  "serde",
  "serde_json",
 ]

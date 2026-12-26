@@ -3,6 +3,7 @@
 //! Bypasses `wgpu` + `naga` translation and internal residency pools to talk directly to
 //! `MTLDevice` and `MTLCommandQueue` using the `metal` crate already in `Cargo.lock`.
 
+pub mod coretext;
 pub mod encoders;
 pub mod pipelines;
 pub mod retained;
@@ -12,6 +13,8 @@ pub mod svg;
 pub mod vector_path;
 pub mod window;
 
+#[cfg(target_os = "macos")]
+pub use coretext::native::CoreTextRasterizer;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use encoders::draw::native::{encode_quad_draw, encode_quad_draw_ring, MetalBufferRing};
 pub use encoders::draw::{push_metal_quad, push_metal_quad_styled, tessellate_quads};

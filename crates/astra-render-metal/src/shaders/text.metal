@@ -28,12 +28,11 @@ fragment float4 fs_text(
     sampler samp [[sampler(0)]]
 ) {
     float cov = clamp(atlas.sample(samp, in.uv).r, 0.0, 1.0);
-    // CoreText-style stem darkening tuned for BGRA8Unorm sRGB values:
-    // uses peak-channel brightness so saturated syntax colors (blue/red/green)
-    // get the same stroke weight lift as white text on dark themes, while dark
-    // ink on light themes stays crisp.
-    float v = max(in.color.r, max(in.color.g, in.color.b));
-    float gamma = mix(1.04, 0.82, smoothstep(0.25, 0.60, v));
+    // Dual-polarity CoreText atlas: Light Mode (luma < 0.38) uses exact black-on-white coverage
+    // (gamma = 1.0); Dark Mode (luma >= 0.38) uses exact white-on-black coverage with a minimal
+    // trim so muted/syntax tokens stay crisp without thinning cyan, green, or secondary text.
+    float luma = dot(in.color.rgb, float3(0.2126, 0.7152, 0.0722));
+    float gamma = (luma >= 0.38) ? mix(1.06, 1.0, smoothstep(0.38, 0.78, luma)) : 1.0;
     float cov_corr = pow(cov, gamma);
     return float4(in.color.rgb, in.color.a * cov_corr);
 }

@@ -69,6 +69,16 @@ pub enum VectorIcon {
     CollapseAll = 56,
     Reveal = 57,
     FileCode = 58,
+    FileMarkdown = 59,
+    Cube = 60,
+    CodeBrackets = 61,
+    NoSign = 62,
+    FileTerminal = 63,
+    FileImage = 64,
+    FileVideo = 65,
+    FileLock = 66,
+    FolderSpecial = 67,
+    Wrench = 68,
 }
 
 impl VectorIcon {
@@ -135,6 +145,16 @@ impl VectorIcon {
             "collapse-all" | "collapse_all" => Some(Self::CollapseAll),
             "reveal" | "locate" | "target" => Some(Self::Reveal),
             "file-code" | "file_code" | "code" => Some(Self::FileCode),
+            "file-markdown" | "file_markdown" | "doc-richtext" => Some(Self::FileMarkdown),
+            "cube" | "file-rust" | "file_rust" => Some(Self::Cube),
+            "code-brackets" | "code_brackets" => Some(Self::CodeBrackets),
+            "nosign" | "ignore" => Some(Self::NoSign),
+            "file-terminal" | "file_terminal" | "shell" => Some(Self::FileTerminal),
+            "file-image" | "file_image" | "photo" => Some(Self::FileImage),
+            "file-video" | "file_video" | "film" => Some(Self::FileVideo),
+            "file-lock" | "file_lock" => Some(Self::FileLock),
+            "folder-special" | "folder_special" => Some(Self::FolderSpecial),
+            "wrench" | "build" => Some(Self::Wrench),
             _ => None,
         }
     }
@@ -239,55 +259,46 @@ pub(crate) fn seg_union(px: f32, py: f32, segs: &[(f32, f32, f32, f32)]) -> f32 
 fn icon_alpha(icon: VectorIcon, x: f32, y: f32, sw: f32, aa: f32) -> f32 {
     match icon {
         VectorIcon::Folder => {
-            let d = sd_poly(
-                x,
-                y,
-                &[
-                    (0.12, 0.24),
-                    (0.40, 0.24),
-                    (0.48, 0.34),
-                    (0.88, 0.34),
-                    (0.88, 0.80),
-                    (0.12, 0.80),
-                ],
-            );
-            stroke_cov(d, sw, aa)
+            let tab = sd_rbox(x, y, 0.27, 0.28, 0.16, 0.08, 0.04);
+            let body = sd_rbox(x, y, 0.50, 0.55, 0.39, 0.25, 0.07);
+            fill_cov(tab.min(body), aa)
         }
         VectorIcon::FolderOpen => {
-            let body = sd_poly(
-                x,
-                y,
-                &[
-                    (0.10, 0.24),
-                    (0.38, 0.24),
-                    (0.46, 0.34),
-                    (0.82, 0.34),
-                    (0.82, 0.46),
-                    (0.22, 0.46),
-                    (0.10, 0.78),
-                ],
-            );
+            let back_tab = sd_rbox(x, y, 0.26, 0.28, 0.15, 0.08, 0.04);
+            let back = sd_rbox(x, y, 0.48, 0.47, 0.37, 0.20, 0.06);
             let flap = sd_poly(
                 x,
                 y,
-                &[(0.22, 0.46), (0.92, 0.46), (0.82, 0.80), (0.10, 0.80)],
+                &[(0.18, 0.47), (0.90, 0.47), (0.81, 0.80), (0.10, 0.80)],
             );
-            stroke_cov(body.min(flap), sw * 0.9, aa)
+            fill_cov(back_tab.min(back), aa)
+                .mul_add(0.45, fill_cov(flap, aa) * 0.95)
+                .clamp(0.0, 1.0)
         }
         VectorIcon::File => {
             let d = sd_poly(
                 x,
                 y,
                 &[
-                    (0.22, 0.14),
-                    (0.60, 0.14),
-                    (0.78, 0.32),
-                    (0.78, 0.86),
-                    (0.22, 0.86),
+                    (0.20, 0.12),
+                    (0.58, 0.12),
+                    (0.80, 0.34),
+                    (0.80, 0.88),
+                    (0.20, 0.88),
                 ],
             );
-            let fold = seg_union(x, y, &[(0.60, 0.14, 0.60, 0.32), (0.60, 0.32, 0.78, 0.32)]);
-            stroke_cov(d, sw, aa).max(stroke_cov(fold, sw * 0.85, aa))
+            let body = fill_cov(d, aa);
+            let lines = seg_union(
+                x,
+                y,
+                &[
+                    (0.32, 0.48, 0.68, 0.48),
+                    (0.32, 0.61, 0.68, 0.61),
+                    (0.32, 0.74, 0.56, 0.74),
+                ],
+            );
+            let cut = stroke_cov(lines, sw * 0.72, aa);
+            (body * (1.0 - cut * 0.85)).clamp(0.0, 1.0)
         }
         VectorIcon::Search => {
             let c = stroke_cov(sd_circle(x, y, 0.43, 0.43, 0.24), sw, aa);
