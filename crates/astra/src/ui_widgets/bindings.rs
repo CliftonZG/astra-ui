@@ -61,6 +61,19 @@ pub fn text_field_bind(
     text_field_bind_id(placeholder, &auto_id, value)
 }
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+thread_local! {
+    static TEXT_FIELD_SHADOW: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// Clears cached shadow values used by [`text_field_bind_id`] on the current thread so
+/// isolated mounts and parallel tests never inherit stale field baselines.
+pub fn clear_text_field_binding_shadow() {
+    TEXT_FIELD_SHADOW.with(|cell| cell.borrow_mut().clear());
+}
+
 /// Two-way bound single-line [`astra_widgets::TextField`] with an explicit `field_id`.
 ///
 /// Tracks the previous value per `field_id` so:
@@ -73,14 +86,9 @@ pub fn text_field_bind_id(
     field_id: &str,
     value: CxSignal<String>,
 ) -> ModifiedView<astra_widgets::TextField> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    thread_local! {
-        static SHADOW: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
-    }
     let sig_val = value.get();
     let field_val = astra_widgets::current_field_value(field_id);
-    SHADOW.with(|cell| {
+    TEXT_FIELD_SHADOW.with(|cell| {
         let mut map = cell.borrow_mut();
         match (map.get(field_id).cloned(), field_val) {
             (None, _) => {

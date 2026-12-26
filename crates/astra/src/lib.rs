@@ -241,6 +241,9 @@ impl AstraApp {
         self.overlay_hit_targets.clear();
         self.overlay_focused_idx = None;
         self.reactive_bindings = ReactiveBindings::new();
+        self.control_states.clear();
+        self.callbacks.clear();
+        self.canvas_painters.clear();
         self.interaction.clear_drags();
         self.nodes.clear();
         self.last_rects.clear();
