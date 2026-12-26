@@ -16,7 +16,6 @@ use astra_widgets::{
 use std::collections::HashMap;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
@@ -109,10 +108,15 @@ impl MultiWindowRunner {
             {
                 continue;
             }
-            let attrs = Window::default_attributes()
-                .with_title(&spec.config.title)
-                .with_inner_size(LogicalSize::new(spec.config.width, spec.config.height));
-            let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+            let win_spec = crate::host::HostedWindowSpec::desktop(
+                &spec.config.title,
+                spec.config.width as f64,
+                spec.config.height as f64,
+            )
+            .with_unified_titlebar(false)
+            .with_vibrancy(false);
+            let window = crate::host::create_hosted_window(event_loop, win_spec)
+                .expect("create window");
             let id = window.id();
             let scale_factor = window.scale_factor();
             let phys = window.inner_size();
