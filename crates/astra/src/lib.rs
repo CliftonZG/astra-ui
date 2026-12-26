@@ -113,6 +113,8 @@ pub struct AstraApp {
     pub(crate) dragging_tab: Option<layout::dock_input::DragTab>,
     /// Active pointer scrub capture for `RangeSlider`, `Knob`, or `DragValue`.
     pub(crate) dragging_control: Option<runtime::control_input::ControlDrag>,
+    /// Tracks whether `Shift` is held for fine-precision drag scrubbing (`0.2x`).
+    pub(crate) shift_held: bool,
     pub(crate) nodes: runtime::id_map::IdMap<ViewNode>,
     pub(crate) last_rects: runtime::rect_map::RectMap,
     pub(crate) scratch_rects: runtime::rect_map::RectMap,
@@ -190,6 +192,7 @@ impl AstraApp {
             split_drag_origin: None,
             dragging_tab: None,
             dragging_control: None,
+            shift_held: false,
             nodes: runtime::id_map::IdMap::default(),
             last_rects: runtime::rect_map::RectMap::new(),
             scratch_rects: runtime::rect_map::RectMap::new(),
@@ -461,6 +464,13 @@ impl AstraApp {
                 self.overlay_hit_targets.clear();
                 self.overlay_focused_idx = None;
             }
+            painter::compose_open_dropdown_overlays(
+                &self.nodes,
+                &self.last_rects,
+                viewport,
+                &self.theme,
+                &mut composed,
+            );
             if self.layout_debug {
                 paint::layout_debug::paint_layout_debug(
                     &self.nodes,

@@ -123,9 +123,10 @@ impl AstraApp {
                 (true, Some(action))
             }
             ControlDragKind::Knob => {
-                // Upward vertical drag increases knob value (matches `Knob::apply_drag`).
+                // Upward vertical drag increases knob value (Shift = 0.2x fine precision).
+                let precision = if self.shift_held { 0.2 } else { 1.0 };
                 let dy = drag.anchor_y - y;
-                let next = (drag.start_val + f64::from(dy) * 0.005).clamp(0.0, 1.0);
+                let next = (drag.start_val + f64::from(dy) * 0.005 * precision).clamp(0.0, 1.0);
                 node.label = Some(format!("{next:.4}").into());
                 self.render.mark_paint_dirty(drag.node_id);
                 let action = format!(
@@ -135,10 +136,11 @@ impl AstraApp {
                 (true, Some(action))
             }
             ControlDragKind::DragValue => {
+                let precision = if self.shift_held { 0.2 } else { 1.0 };
                 let (_, mn, mx, speed, suf) =
                     astra_widgets::DragValue::decode_label(node.label.as_deref().unwrap_or("0"));
                 let dx = f64::from(x - drag.anchor_x);
-                let next = (drag.start_val + dx * speed * 0.25).clamp(mn, mx);
+                let next = (drag.start_val + dx * speed * 0.25 * precision).clamp(mn, mx);
                 node.label = Some(format!("{next}\x1f{mn}\x1f{mx}\x1f{speed}\x1f{suf}").into());
                 self.render.mark_paint_dirty(drag.node_id);
                 let action = format!(

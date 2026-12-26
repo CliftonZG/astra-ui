@@ -101,6 +101,8 @@ pub(super) fn paint_circular_progress(
 }
 
 /// Paints a rounded dropdown trigger with chevron for [`astra_widgets::DropdownSelect`].
+/// Open popup menus are emitted later in [`compose_open_dropdown_overlays`] so they always
+/// float above sibling nodes and escape parent `ScrollView` clips.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_dropdown_select(
     rect: Rect,
@@ -173,10 +175,46 @@ pub(super) fn paint_dropdown_select(
             },
         });
     }
-    if open && !options.is_empty() {
+}
+
+/// Composes open [`astra_widgets::DropdownSelect`] popup menus in the top overlay pass so they
+/// escape ancestor `ScrollView` clips, win z-order over siblings, and flip above the trigger
+/// when near the bottom edge of `viewport`.
+pub(crate) fn compose_open_dropdown_overlays(
+    nodes: &crate::runtime::id_map::IdMap<astra_widgets::ViewNode>,
+    rects: &crate::runtime::rect_map::RectMap,
+    viewport: Rect,
+    theme: &ThemeTokens,
+    dl: &mut DisplayList,
+) {
+    let text_col = to_rgba(theme.foreground);
+    for (id, node) in nodes.iter() {
+        if node.kind != "DropdownSelect" {
+            continue;
+        }
+        let Some(rect) = rects.get(id) else {
+            continue;
+        };
+        let raw = node.label.as_deref().unwrap_or("");
+        let (open, selected, _, options) = astra_widgets::DropdownSelect::decode_label(raw);
+        if !open || options.is_empty() {
+            continue;
+        }
+        let r = 6.0;
         let row_h = (rect.height - 4.0).clamp(24.0, 30.0);
         let menu_h = options.len().min(8) as f32 * row_h + 8.0;
-        let menu = Rect::new(rect.x, rect.y + rect.height + 4.0, rect.width, menu_h);
+        let below_y = rect.y + rect.height + 4.0;
+        let menu_y = if below_y + menu_h > viewport.y + viewport.height
+            && rect.y - 4.0 - menu_h >= viewport.y
+        {
+            rect.y - 4.0 - menu_h
+        } else {
+            below_y
+        };
+        let menu_x = rect
+            .x
+            .clamp(viewport.x, (viewport.x + viewport.width - rect.width).max(viewport.x));
+        let menu = Rect::new(menu_x, menu_y, rect.width, menu_h);
         dl.push(DrawCommand::Shadow {
             rect: menu,
             radius: r,
@@ -199,6 +237,7 @@ pub(super) fn paint_dropdown_select(
             width: 1.0,
             color: with_alpha(text_col, 0.22),
         });
+        let font_size = node.modifiers.font_size.unwrap_or(13.0).max(9.0);
         for (idx, opt) in options.iter().take(8).enumerate() {
             let row = Rect::new(
                 menu.x + 4.0,
@@ -233,11 +272,7 @@ pub(super) fn paint_dropdown_select(
                 } else {
                     TextWeightStyle::Sans
                 },
-                align: if is_rtl {
-                    TextAlign::End
-                } else {
-                    TextAlign::Start
-                },
+                align: TextAlign::Start,
                 color: if is_sel {
                     to_rgba(theme.accent)
                 } else {

@@ -295,6 +295,7 @@ impl AstraApp {
     }
 
     fn dispatch_key_down(&mut self, key: &str, mods: KeyMods) -> EventOutcome {
+        self.shift_held = mods.shift;
         if let Some(out) = self.dispatch_overlay_key_down(key, mods) {
             return out;
         }
