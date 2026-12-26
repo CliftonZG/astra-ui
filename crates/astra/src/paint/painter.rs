@@ -192,6 +192,9 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 color: text_col,
             });
         }
+        "Canvas" => {
+            crate::ui_widgets::canvas_paint::paint_canvas(label, rect, &mut dl);
+        }
         "Gradient" => {
             if let Some(cmd) = crate::ui_widgets::gradient::decode_gradient_command(label, rect, radius) {
                 dl.push(cmd);
