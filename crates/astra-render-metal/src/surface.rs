@@ -25,6 +25,7 @@ pub mod native {
             layer.set_device(device);
             layer.set_pixel_format(pixel_format);
             layer.set_presents_with_transaction(false);
+            layer.set_opaque(false);
             layer.set_maximum_drawable_count(2);
             let w = width.max(1);
             let h = height.max(1);
