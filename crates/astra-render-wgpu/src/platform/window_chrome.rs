@@ -168,6 +168,25 @@ fn install_macos_vibrancy_inner(window: &Window) {
         // NSViewWidthSizable (2) | NSViewHeightSizable (16) = 18.
         msg_set_usize(effect, sel_registerName(c"setAutoresizingMask:".as_ptr()), 18);
         msg_set_bool(ns_window, sel_registerName(c"setOpaque:".as_ptr()), false);
+        // Match AppKit Liquid Glass: clear window background so NSVisualEffectView shows through.
+        if let Some(ns_color_cls) = Some(objc_getClass(c"NSColor".as_ptr())).filter(|c| !c.is_null())
+        {
+            let clear = msg_id_0(ns_color_cls, sel_registerName(c"clearColor".as_ptr()));
+            if !clear.is_null() {
+                let msg_set_id: extern "C" fn(Id, Sel, Id) =
+                    std::mem::transmute(objc_msgSend as *const ());
+                msg_set_id(
+                    ns_window,
+                    sel_registerName(c"setBackgroundColor:".as_ptr()),
+                    clear,
+                );
+            }
+        }
+        // Ensure any hosting CALayer/CAMetalLayer on `ns_view` permits alpha compositing.
+        let layer = msg_id_0(ns_view, sel_registerName(c"layer".as_ptr()));
+        if !layer.is_null() {
+            msg_set_bool(layer, sel_registerName(c"setOpaque:".as_ptr()), false);
+        }
         // Insert directly behind the content view's existing subviews (NSWindowBelow = -1).
         msg_add_subview(
             content_view,
