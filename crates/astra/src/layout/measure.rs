@@ -233,6 +233,10 @@ fn measure_view_node_inner(
             node.modifiers.width.unwrap_or(0.0),
             node.modifiers.height.unwrap_or(0.0),
         ),
+        "Canvas" => (
+            node.modifiers.width.unwrap_or(100.0),
+            node.modifiers.height.unwrap_or(60.0),
+        ),
         "ScrollView" | "LazyColumn" | "LazyRow" => {
             ScrollSpec::decode(raw_label).map_or((300.0, 200.0), |s| s.viewport_size())
         }

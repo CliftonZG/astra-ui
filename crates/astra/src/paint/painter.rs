@@ -586,7 +586,23 @@ pub(crate) fn paint_view_node_with_scrollbar(
             node.kind.as_str(),
             "Button" | "DockTab" | "TextField" | "TextEditor" | "TextArea"
         )
-        && node.modifiers.role.is_some_and(astra_widgets::SemanticsRoleTag::is_interactive)
+        && (matches!(
+            node.kind.as_str(),
+            "Switch"
+                | "Checkbox"
+                | "RadioGroup"
+                | "Slider"
+                | "RangeSlider"
+                | "Chip"
+                | "SegmentedControl"
+                | "DropdownSelect"
+                | "DragValue"
+                | "Knob"
+                | "Spinbox"
+        ) || node
+            .modifiers
+            .role
+            .is_some_and(astra_widgets::SemanticsRoleTag::is_interactive))
     {
         paint_focus_ring(rect, radius, theme, &mut dl);
     }
