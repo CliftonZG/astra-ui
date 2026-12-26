@@ -416,8 +416,11 @@ fn apply_bouncing_axis(
     let excess = unclamped - clamped;
     if excess != 0.0 {
         let extent = viewport_len.max(1.0);
-        let damped = excess * 0.55 / (1.0 + (overscroll.abs() / extent) * 2.0);
-        let max_over = extent * 0.5;
+        // Tight native macOS resistance: responsive initial give, steep quadratic slowdown past ~40px,
+        // and a firm cap around 32..96px instead of half the viewport.
+        let norm = overscroll.abs() / 42.0;
+        let damped = excess * 0.32 / (1.0 + norm * norm * 2.0);
+        let max_over = (extent * 0.16).clamp(32.0, 96.0);
         *overscroll = (*overscroll + damped).clamp(-max_over, max_over);
     }
 }
