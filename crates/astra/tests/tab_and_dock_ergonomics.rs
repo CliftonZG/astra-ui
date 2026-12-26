@@ -150,3 +150,34 @@ fn focused_button_emits_two_px_focus_ring() {
         .iter()
         .any(|c| matches!(c, DrawCommand::RoundedBorder { width, .. } if (*width - 2.0).abs() < 1e-4)));
 }
+
+#[test]
+fn pointer_click_on_button_focuses_without_focus_visible_ring() {
+    let mut scene = TestScene::new(Constraints {
+        max_width: 240.0,
+        max_height: 60.0,
+    });
+    let build = || button("Run").on_click_id("run");
+    let snap = scene.render(build());
+    let rect = snap
+        .hit_targets
+        .iter()
+        .find(|t| t.action.as_deref() == Some("run"))
+        .expect("button hit target")
+        .rect;
+    scene.dispatch(UiEvent::PointerDown {
+        x: rect.x + rect.width * 0.5,
+        y: rect.y + rect.height * 0.5,
+    });
+    assert!(scene.host.hit_targets.focused_id().is_some());
+    assert!(!scene.host.hit_targets.focus_visible());
+    let clicked_snap = scene.render(build());
+    assert!(
+        !clicked_snap
+            .display_list
+            .commands
+            .iter()
+            .any(|c| matches!(c, DrawCommand::RoundedBorder { width, .. } if (*width - 2.0).abs() < 1e-4)),
+        "mouse-clicking a button should not emit a keyboard focus ring"
+    );
+}

@@ -68,6 +68,8 @@ fn parse_unit_float(raw: &str, default: f32) -> f32 {
 pub struct PaintFlags {
     pub hovered: bool,
     pub focused: bool,
+    /// True when focus originated from keyboard navigation or programmatic focus (`:focus-visible`).
+    pub focus_visible: bool,
 }
 
 /// Bundled context passed to [`paint_view_node`].
@@ -420,7 +422,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 align: TextAlign::Center,
                 color: fg,
             });
-            if flags.focused {
+            if flags.focus_visible {
                 paint_focus_ring(rect, radius, theme, &mut dl);
             }
         }
@@ -439,7 +441,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focused,
+            flags.hovered || flags.focus_visible,
             is_rtl,
             theme,
             &mut dl,
@@ -447,7 +449,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         "Slider" => paint_slider(
             rect,
             label,
-            flags.hovered || flags.focused,
+            flags.hovered || flags.focus_visible,
             is_rtl,
             theme,
             &mut dl,
@@ -481,7 +483,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             });
         }
     }
-    if flags.focused
+    if flags.focus_visible
         && !matches!(
             node.kind.as_str(),
             "Button" | "DockTab" | "TextField" | "TextEditor" | "TextArea"

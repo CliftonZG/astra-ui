@@ -222,7 +222,11 @@ fn paint_overlay_subtree(
             PaintContext {
                 style: None,
                 theme,
-                flags: PaintFlags { hovered: focused, focused },
+                flags: PaintFlags {
+                    hovered: focused,
+                    focused,
+                    focus_visible: focused,
+                },
                 text_state: None,
                 scroll_state: None,
                 text_engine: Some(text_engine),

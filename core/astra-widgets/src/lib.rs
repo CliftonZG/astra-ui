@@ -103,7 +103,9 @@ pub use rich_controls::{
     CalendarDate, ColorPickerState, DatePickerState, DragDropState, SortColumn, SortDirection,
     TableColumn, TableState,
 };
-pub use scroll_2d::{ScrollAxis, ScrollPhase, ScrollState2D, ScrollbarStyle, ScrollbarVisibility};
+pub use scroll_2d::{
+    ScrollAxis, ScrollPhase, ScrollPhysics, ScrollState2D, ScrollbarStyle, ScrollbarVisibility,
+};
 pub use shortcuts::{FormFieldState, Shortcut, ShortcutRegistry, ValidationState};
 pub use split_pane::{
     hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView, SplitSpec,

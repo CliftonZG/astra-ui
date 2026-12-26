@@ -367,6 +367,7 @@ impl AstraApp {
 
         let hovered = self.hit_targets.hovered_id();
         let focused = self.hit_targets.focused_id();
+        let focus_visible = self.hit_targets.focus_visible();
         let nodes = &self.nodes;
         let styles = &self.styles;
         let layout = &self.layout;
@@ -401,6 +402,7 @@ impl AstraApp {
                         flags: PaintFlags {
                             hovered: hovered == Some(id),
                             focused: focused == Some(id),
+                            focus_visible: focused == Some(id) && focus_visible,
                         },
                         text_state: text_states.get(&id),
                         scroll_state: scroll_states.get(&id),
@@ -517,12 +519,17 @@ impl AstraApp {
     }
 
     pub fn pointer_click(&mut self, x: f32, y: f32) -> Option<String> {
+        let was_focus_visible = self.hit_targets.focus_visible();
         let outcome = self.hit_targets.dispatch_click(x, y);
         if let Some((prev, next)) = outcome.focus_change {
             if let Some(id) = prev {
                 self.render.mark_paint_dirty(id);
             }
             if let Some(id) = next {
+                self.render.mark_paint_dirty(id);
+            }
+        } else if was_focus_visible && !self.hit_targets.focus_visible() {
+            if let Some(id) = self.hit_targets.focused_id() {
                 self.render.mark_paint_dirty(id);
             }
         }

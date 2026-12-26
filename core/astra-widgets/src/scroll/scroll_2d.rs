@@ -20,6 +20,16 @@ pub enum ScrollPhase {
     Cancelled,
 }
 
+/// Boundary behavior when scrolling past `0.0` or `max_scroll`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScrollPhysics {
+    /// Hard-clamp scroll offsets to `[0, max_scroll]`.
+    #[default]
+    Clamp,
+    /// macOS / Flutter-style rubber-band overscroll with damped resistance and spring-back.
+    Bouncing,
+}
+
 /// Clamped 2D scroll offset and momentum velocity for scrollable lists, tables, canvases, and docs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScrollState2D {
@@ -27,6 +37,15 @@ pub struct ScrollState2D {
     pub offset_y: f32,
     pub velocity_x: f32,
     pub velocity_y: f32,
+    /// Boundary physics mode (defaults to [`ScrollPhysics::Clamp`]).
+    #[serde(default)]
+    pub physics: ScrollPhysics,
+    /// Transient rubber-band overscroll displacement along X (non-zero only under `Bouncing`).
+    #[serde(skip)]
+    pub overscroll_x: f32,
+    /// Transient rubber-band overscroll displacement along Y (non-zero only under `Bouncing`).
+    #[serde(skip)]
+    pub overscroll_y: f32,
     #[serde(skip)]
     locked_axis: Option<ScrollAxis>,
     #[serde(skip)]
@@ -47,10 +66,35 @@ impl ScrollState2D {
             offset_y: 0.0,
             velocity_x: 0.0,
             velocity_y: 0.0,
+            physics: ScrollPhysics::Clamp,
+            overscroll_x: 0.0,
+            overscroll_y: 0.0,
             locked_axis: None,
             last_activity_secs: None,
             measured_content: (0.0, 0.0),
         }
+    }
+
+    /// Configures the boundary physics mode (builder-style).
+    #[must_use]
+    pub const fn with_physics(mut self, physics: ScrollPhysics) -> Self {
+        self.physics = physics;
+        self
+    }
+
+    /// Returns the combined visual scroll offset `(offset_x + overscroll_x, offset_y + overscroll_y)`.
+    #[must_use]
+    pub const fn visual_offset(&self) -> (f32, f32) {
+        (
+            self.offset_x + self.overscroll_x,
+            self.offset_y + self.overscroll_y,
+        )
+    }
+
+    /// Returns the current transient overscroll displacement `(overscroll_x, overscroll_y)`.
+    #[must_use]
+    pub const fn overscroll(&self) -> (f32, f32) {
+        (self.overscroll_x, self.overscroll_y)
     }
 
     /// Records the content size the layout produced this frame (see `measured_content`).
@@ -184,16 +228,44 @@ impl ScrollState2D {
         }
     }
 
-    /// Scrolls both axes by `(dx, dy)`, clamping cleanly to `[0, max_scroll]`.
+    /// Scrolls both axes by `(dx, dy)`, clamping cleanly to `[0, max_scroll]` under
+    /// [`ScrollPhysics::Clamp`] or applying damped rubber-band overscroll under
+    /// [`ScrollPhysics::Bouncing`].
     pub fn scroll_by(&mut self, dx: f32, dy: f32, viewport: (f32, f32), content: (f32, f32)) {
         let content = self.effective_content(content);
         let max_x = (content.0 - viewport.0).max(0.0);
         let max_y = (content.1 - viewport.1).max(0.0);
-        if dx.is_finite() {
-            self.offset_x = (self.offset_x + dx).clamp(0.0, max_x);
-        }
-        if dy.is_finite() {
-            self.offset_y = (self.offset_y + dy).clamp(0.0, max_y);
+        match self.physics {
+            ScrollPhysics::Clamp => {
+                if dx.is_finite() {
+                    self.offset_x = (self.offset_x + dx).clamp(0.0, max_x);
+                }
+                if dy.is_finite() {
+                    self.offset_y = (self.offset_y + dy).clamp(0.0, max_y);
+                }
+                self.overscroll_x = 0.0;
+                self.overscroll_y = 0.0;
+            }
+            ScrollPhysics::Bouncing => {
+                if dx.is_finite() {
+                    apply_bouncing_axis(
+                        &mut self.offset_x,
+                        &mut self.overscroll_x,
+                        dx,
+                        max_x,
+                        viewport.0,
+                    );
+                }
+                if dy.is_finite() {
+                    apply_bouncing_axis(
+                        &mut self.offset_y,
+                        &mut self.overscroll_y,
+                        dy,
+                        max_y,
+                        viewport.1,
+                    );
+                }
+            }
         }
     }
 
@@ -248,7 +320,8 @@ impl ScrollState2D {
         self.velocity_y = if vy.is_finite() { vy } else { 0.0 };
     }
 
-    /// Advances inertial momentum by `dt_secs`. Returns `false` once settled (zero idle wakeups).
+    /// Advances inertial momentum and elastic spring-back by `dt_secs`.
+    /// Returns `false` once settled (zero idle wakeups).
     pub fn tick_momentum(
         &mut self,
         dt_secs: f32,
@@ -256,32 +329,96 @@ impl ScrollState2D {
         content: (f32, f32),
     ) -> bool {
         if !dt_secs.is_finite() || dt_secs <= 0.0 {
-            return self.velocity_x.abs() > 1.0 || self.velocity_y.abs() > 1.0;
+            return self.velocity_x.abs() > 1.0
+                || self.velocity_y.abs() > 1.0
+                || self.overscroll_x != 0.0
+                || self.overscroll_y != 0.0;
         }
         let prev_x = self.offset_x;
         let prev_y = self.offset_y;
+        let prev_ox = self.overscroll_x;
+        let prev_oy = self.overscroll_y;
         self.scroll_by(
             self.velocity_x * dt_secs,
             self.velocity_y * dt_secs,
             viewport,
             content,
         );
-        if (self.offset_x - prev_x).abs() <= f32::EPSILON {
+        let x_hit_bound = (self.offset_x - prev_x).abs() <= f32::EPSILON
+            && (self.overscroll_x - prev_ox).abs() <= f32::EPSILON;
+        let y_hit_bound = (self.offset_y - prev_y).abs() <= f32::EPSILON
+            && (self.overscroll_y - prev_oy).abs() <= f32::EPSILON;
+        if x_hit_bound {
             self.velocity_x = 0.0;
         }
-        if (self.offset_y - prev_y).abs() <= f32::EPSILON {
+        if y_hit_bound {
             self.velocity_y = 0.0;
         }
-        let decay = (-6.0 * dt_secs).exp();
-        self.velocity_x *= decay;
-        self.velocity_y *= decay;
+        // Exponential drag; stronger damping while stretched past bounds so flings rebound gently.
+        let vx_rate = if self.overscroll_x != 0.0 { -18.0 } else { -6.0 };
+        let vy_rate = if self.overscroll_y != 0.0 { -18.0 } else { -6.0 };
+        self.velocity_x *= (vx_rate * dt_secs).exp();
+        self.velocity_y *= (vy_rate * dt_secs).exp();
         if self.velocity_x.abs() <= 4.0 {
             self.velocity_x = 0.0;
         }
         if self.velocity_y.abs() <= 4.0 {
             self.velocity_y = 0.0;
         }
-        self.velocity_x != 0.0 || self.velocity_y != 0.0
+        if self.physics == ScrollPhysics::Bouncing {
+            let spring = (-14.0 * dt_secs).exp();
+            if self.overscroll_x != 0.0 {
+                self.overscroll_x *= spring;
+                if self.overscroll_x.abs() < 0.25 {
+                    self.overscroll_x = 0.0;
+                }
+            }
+            if self.overscroll_y != 0.0 {
+                self.overscroll_y *= spring;
+                if self.overscroll_y.abs() < 0.25 {
+                    self.overscroll_y = 0.0;
+                }
+            }
+        } else {
+            self.overscroll_x = 0.0;
+            self.overscroll_y = 0.0;
+        }
+        self.velocity_x != 0.0
+            || self.velocity_y != 0.0
+            || self.overscroll_x != 0.0
+            || self.overscroll_y != 0.0
+    }
+}
+
+/// Applies one axis of scroll delta with `NSScrollView` / `BouncingScrollPhysics`-style resistance.
+fn apply_bouncing_axis(
+    offset: &mut f32,
+    overscroll: &mut f32,
+    mut delta: f32,
+    max_scroll: f32,
+    viewport_len: f32,
+) {
+    // Returning toward 0 from overscroll consumes overscroll 1:1 for crisp finger tracking.
+    if *overscroll != 0.0 && delta.signum() != overscroll.signum() {
+        let next = *overscroll + delta;
+        if next.signum() == overscroll.signum() {
+            *overscroll = next;
+            return;
+        }
+        delta = next;
+        *overscroll = 0.0;
+    }
+
+    let unclamped = *offset + delta;
+    let clamped = unclamped.clamp(0.0, max_scroll);
+    *offset = clamped;
+
+    let excess = unclamped - clamped;
+    if excess != 0.0 {
+        let extent = viewport_len.max(1.0);
+        let damped = excess * 0.55 / (1.0 + (overscroll.abs() / extent) * 2.0);
+        let max_over = extent * 0.5;
+        *overscroll = (*overscroll + damped).clamp(-max_over, max_over);
     }
 }
 
@@ -380,5 +517,43 @@ mod tests {
         assert_eq!(s.scroll_2d_axis_locked(4.0, 30.0, vp, content), (0.0, 30.0));
         assert_eq!(s.locked_axis(), Some(ScrollAxis::Vertical));
         assert_eq!((s.offset_x, s.offset_y), (36.0, 30.0));
+    }
+
+    #[test]
+    fn bouncing_physics_applies_resistance_and_springs_back_to_zero() {
+        let mut s = ScrollState2D::new().with_physics(ScrollPhysics::Bouncing);
+        let vp = (400.0, 300.0);
+        let content = (400.0, 900.0);
+
+        // Pull past top edge: clamped offset stays 0, overscroll goes negative with damping.
+        s.scroll_by(0.0, -100.0, vp, content);
+        assert_eq!(s.offset_y, 0.0);
+        let first_pull = s.overscroll_y;
+        assert!(first_pull < 0.0 && first_pull > -100.0);
+        assert!((s.visual_offset().1 - first_pull).abs() < 1e-4);
+
+        // Second equal pull adds strictly less displacement (diminishing rubber-band resistance).
+        s.scroll_by(0.0, -100.0, vp, content);
+        let second_delta = s.overscroll_y - first_pull;
+        assert!(second_delta < 0.0 && second_delta.abs() < first_pull.abs());
+
+        // Spring-back settles cleanly to 0.0 so idle wakeups stop.
+        let mut steps = 0;
+        while s.tick_momentum(1.0 / 60.0, vp, content) {
+            steps += 1;
+            assert!(steps < 120, "bouncing overscroll failed to settle");
+        }
+        assert_eq!(s.overscroll_y, 0.0);
+        assert_eq!(s.offset_y, 0.0);
+
+        // Pull past bottom edge: clamped offset stays at max (600), overscroll goes positive.
+        s.scroll_by(0.0, 800.0, vp, content);
+        assert_eq!(s.offset_y, 600.0);
+        assert!(s.overscroll_y > 0.0);
+        // Pulling back toward 0 consumes overscroll 1:1 before moving offset_y.
+        let before = s.overscroll_y;
+        s.scroll_by(0.0, -10.0, vp, content);
+        assert!((s.overscroll_y - (before - 10.0)).abs() < 1e-4);
+        assert_eq!(s.offset_y, 600.0);
     }
 }

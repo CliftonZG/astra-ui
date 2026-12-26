@@ -48,12 +48,16 @@ pub struct HitTestTree {
     scroll_parents: std::collections::BTreeMap<u64, u64>,
     hovered_id: Option<u64>,
     focused_id: Option<u64>,
+    /// True when focus was moved via keyboard traversal or programmatic focus (CSS `:focus-visible`).
+    /// Pointer clicks clear this so non-text buttons on macOS do not draw a persistent focus ring.
+    focus_visible: bool,
 }
 
 impl HitTestTree {
     pub(crate) fn forget(&mut self, id: u64) {
         if self.focused_id == Some(id) {
             self.focused_id = None;
+            self.focus_visible = false;
         }
         if self.hovered_id == Some(id) {
             self.hovered_id = None;
@@ -71,6 +75,7 @@ impl HitTestTree {
         self.scroll_parents.clear();
         self.hovered_id = None;
         self.focused_id = None;
+        self.focus_visible = false;
     }
 
     /// Rebuilds hit targets from `root` and computed rects inside `layout`.
@@ -148,12 +153,14 @@ impl HitTestTree {
     }
 
     /// Sets focus explicitly and returns `(prev, next)` when it changed.
+    /// Marks focus as keyboard/programmatically visible (`:focus-visible`).
     pub fn set_focus(&mut self, id: Option<u64>) -> Option<(Option<u64>, Option<u64>)> {
         if id == self.focused_id {
             return None;
         }
         let prev = self.focused_id;
         self.focused_id = id;
+        self.focus_visible = id.is_some();
         Some((prev, id))
     }
 
@@ -201,6 +208,7 @@ impl HitTestTree {
     }
 
     /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
+    /// Clears `focus_visible` so pointer clicks on non-text controls do not paint a keyboard ring.
     pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
         let target = self.hit_test(x, y).cloned();
         // A disabled control still swallows the click (it is the topmost hit), but yields no
@@ -209,6 +217,7 @@ impl HitTestTree {
             .as_ref()
             .filter(|t| t.focusable && t.enabled)
             .map(|t| t.id);
+        self.focus_visible = false;
         let focus_change = if next_focus != self.focused_id {
             let prev = self.focused_id;
             self.focused_id = next_focus;
@@ -241,6 +250,12 @@ impl HitTestTree {
     #[must_use]
     pub fn focused_id(&self) -> Option<u64> {
         self.focused_id
+    }
+
+    /// Whether the currently focused node should display a keyboard focus ring (`:focus-visible`).
+    #[must_use]
+    pub fn focus_visible(&self) -> bool {
+        self.focus_visible
     }
 
     #[must_use]
