@@ -28,10 +28,8 @@ fragment float4 fs_text(
     sampler samp [[sampler(0)]]
 ) {
     float cov = clamp(atlas.sample(samp, in.uv).r, 0.0, 1.0);
-    // Luminance-aware stem darkening matching macOS CoreText:
-    // lifts thin light-on-dark strokes in linear space while keeping dark-on-light crisp.
-    float lum = dot(in.color.rgb, float3(0.2126, 0.7152, 0.0722));
-    float gamma = mix(1.06, 0.82, smoothstep(0.04, 0.55, lum));
-    float cov_corr = pow(cov, gamma);
-    return float4(in.color.rgb, in.color.a * cov_corr);
+    // Perceptual BGRA8Unorm sRGB blending needs no linear-luminance stem darkening hack;
+    // skipping pow(cov, gamma) keeps colored text stroke weights uniform and avoids
+    // fattening light vector icons or thinning dark icons.
+    return float4(in.color.rgb, in.color.a * cov);
 }

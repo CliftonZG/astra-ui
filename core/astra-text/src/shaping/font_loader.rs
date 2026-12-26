@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-pub(crate) const PRIMARY_FONT_COUNT: usize = 7;
+pub(crate) const PRIMARY_FONT_COUNT: usize = 8;
 pub(crate) const FALLBACK_SLOT_BASE: u8 = 16;
 
 #[derive(Clone)]
@@ -378,6 +378,8 @@ fn load_system_fonts_uncached() -> SystemFonts {
         mono_bold.map(|(_, f)| f),
         mono_italic.map(|(_, f)| f),
         // Display: no system face; an app registers one (e.g. a brand display font).
+        None,
+        // SansSemiBold: optional dedicated 600-weight face; falls back to Sans/SansMedium.
         None,
     ];
 

@@ -11,6 +11,7 @@ fn map_style(style: TextWeightStyle) -> FontStyle {
     match style {
         TextWeightStyle::Sans => FontStyle::Sans,
         TextWeightStyle::SansMedium => FontStyle::SansMedium,
+        TextWeightStyle::SansSemiBold => FontStyle::SansSemiBold,
         TextWeightStyle::SansBold => FontStyle::SansBold,
         TextWeightStyle::Mono => FontStyle::Mono,
         TextWeightStyle::MonoBold => FontStyle::MonoBold,

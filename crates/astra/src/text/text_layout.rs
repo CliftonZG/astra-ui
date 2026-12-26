@@ -38,9 +38,10 @@ pub fn resolve_font_style(
     } else {
         match weight {
             Some(FontWeightMode::Bold) => (FontStyle::SansBold, TextWeightStyle::SansBold),
-            Some(FontWeightMode::Medium | FontWeightMode::SemiBold) => {
-                (FontStyle::SansMedium, TextWeightStyle::SansMedium)
+            Some(FontWeightMode::SemiBold) => {
+                (FontStyle::SansSemiBold, TextWeightStyle::SansSemiBold)
             }
+            Some(FontWeightMode::Medium) => (FontStyle::SansMedium, TextWeightStyle::SansMedium),
             _ => (FontStyle::Sans, TextWeightStyle::Sans),
         }
     }
@@ -226,7 +227,7 @@ mod tests {
         );
         assert_eq!(
             resolve_font_style(None, Some(FontWeightMode::SemiBold)),
-            (FontStyle::SansMedium, TextWeightStyle::SansMedium)
+            (FontStyle::SansSemiBold, TextWeightStyle::SansSemiBold)
         );
         assert_eq!(
             resolve_font_style(None, None),

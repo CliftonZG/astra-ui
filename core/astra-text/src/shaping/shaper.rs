@@ -16,6 +16,7 @@ use swash::FontRef;
 pub enum FontStyle {
     Sans,
     SansMedium,
+    SansSemiBold,
     SansBold,
     Mono,
     MonoBold,
@@ -34,6 +35,7 @@ impl FontStyle {
             Self::MonoBold => 4,
             Self::MonoItalic => 5,
             Self::Display => 6,
+            Self::SansSemiBold => 7,
         }
     }
 }
@@ -69,11 +71,20 @@ fn font_metrics(face: &HbFace<'_>, font_size_px: f32) -> FontMetrics {
     }
 }
 
-/// Sets the `wght` axis of a variable face (a no-op for static fonts).
-fn apply_weight(face: &mut HbFace<'_>, weight: Option<f32>) {
+/// Sets the `wght` and `opsz` axes of a variable face (unknown axes are ignored by the shaper).
+fn apply_variations(face: &mut HbFace<'_>, weight: Option<f32>, font_size_px: f32) {
+    let opsz = Variation {
+        tag: rustybuzz::ttf_parser::Tag::from_bytes(b"opsz"),
+        value: font_size_px.clamp(6.0, 144.0),
+    };
     if let Some(value) = weight {
-        let tag = rustybuzz::ttf_parser::Tag::from_bytes(b"wght");
-        face.set_variations(&[Variation { tag, value }]);
+        let wght = Variation {
+            tag: rustybuzz::ttf_parser::Tag::from_bytes(b"wght"),
+            value,
+        };
+        face.set_variations(&[wght, opsz]);
+    } else {
+        face.set_variations(&[opsz]);
     }
 }
 
@@ -378,7 +389,7 @@ impl TextEngine {
         let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
             return ShapedLine { glyphs: Vec::new(), clusters: Vec::new(), width: 0.0, line_height };
         };
-        apply_weight(&mut hb_face, self.slot_weight(primary_slot));
+        apply_variations(&mut hb_face, self.slot_weight(primary_slot), font_size_px);
 
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
@@ -453,14 +464,14 @@ impl TextEngine {
 
             let gid = info.glyph_id as u16;
             if let Some(region) =
-                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, size_tenths)
+                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, font_size_px, size_tenths)
             {
                 let gx = cursor_x
                     + pos.x_offset as f32 * px_scale
                     + (region.left as f32 * glyph_scale) / dpi;
-                let gy = baseline_logical
-                    - pos.y_offset as f32 * px_scale
-                    - (region.top as f32 * glyph_scale) / dpi;
+                let baseline_snapped =
+                    ((baseline_logical - pos.y_offset as f32 * px_scale) * dpi).round() / dpi;
+                let gy = baseline_snapped - (region.top as f32 * glyph_scale) / dpi;
                 if region.width > 0 && region.height > 0 {
                     glyphs.push(PositionedGlyph {
                         region,
@@ -501,7 +512,7 @@ impl TextEngine {
         let Some(mut hb_face) = HbFace::from_slice(&primary_data, primary_index) else {
             return text.chars().count() as f32 * font_size_px * 0.55;
         };
-        apply_weight(&mut hb_face, self.slot_weight(slot));
+        apply_variations(&mut hb_face, self.slot_weight(slot), font_size_px);
         let upem = hb_face.units_per_em().max(1) as f32;
         let px_scale = font_size_px / upem;
         let mut buffer = UnicodeBuffer::new();
@@ -516,8 +527,11 @@ impl TextEngine {
 
     pub(crate) fn select_primary_font(&self, style: FontStyle) -> Option<(u8, FontBytes, u32)> {
         let preferred = style.slot() as usize;
-        let fallback_order = [preferred, 0, 2, 1, 3, 4, 5, 6];
-        for idx in fallback_order {
+        let fallback_order: &[usize] = match style {
+            FontStyle::SansSemiBold => &[preferred, 3, 1, 0, 2, 4, 5, 6],
+            _ => &[preferred, 0, 2, 1, 3, 7, 4, 5, 6],
+        };
+        for &idx in fallback_order {
             if let Some(font) = &self.fonts[idx] {
                 return Some((idx as u8, font.data.clone(), font.index));
             }
@@ -580,7 +594,7 @@ impl TextEngine {
             let Some(mut fb_face) = HbFace::from_slice(&data, index) else {
                 continue;
             };
-            apply_weight(&mut fb_face, self.slot_weight(slot));
+            apply_variations(&mut fb_face, self.slot_weight(slot), font_size_px);
             if fb_face.glyph_index(first_ch).is_none() {
                 continue;
             }
@@ -600,7 +614,7 @@ impl TextEngine {
             for (info, pos) in infos.iter().zip(positions.iter()) {
                 let gid = info.glyph_id as u16;
                 if let Some(region) =
-                    self.rasterize_glyph(slot, fb_swash, gid, raster_px, size_tenths)
+                    self.rasterize_glyph(slot, fb_swash, gid, raster_px, font_size_px, size_tenths)
                 {
                     let gx = *cursor_x
                         + pos.x_offset as f32 * fb_px_scale
@@ -630,6 +644,7 @@ impl TextEngine {
         swash_font: Option<FontRef<'_>>,
         glyph_id: u16,
         raster_px: f32,
+        opsz_pt: f32,
         size_tenths: u16,
     ) -> Option<AtlasRegion> {
         let key = GlyphKey {
@@ -651,8 +666,11 @@ impl TextEngine {
             .normalized_coords(std::iter::empty::<i16>())
             .size(raster_px)
             .hint(true);
+        let opsz = opsz_pt.clamp(6.0, 144.0);
         if let Some(weight) = weight {
-            builder = builder.variations([("wght", weight)]);
+            builder = builder.variations([("wght", weight), ("opsz", opsz)]);
+        } else {
+            builder = builder.variations([("opsz", opsz)]);
         }
         let mut scaler = builder.build();
         let region = if let Some(img) = Render::new(&[SwashSource::Outline])
@@ -703,7 +721,7 @@ impl TextEngine {
             let (gid, adv_upem) = lut.lookup(b)?;
             let x_before = cursor_x;
             if let Some(region) =
-                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, size_tenths)
+                self.rasterize_glyph(primary_slot, primary_swash, gid, baked_px, font_size_px, size_tenths)
             {
                 if region.width > 0 && region.height > 0 {
                     let gx = cursor_x + (region.left as f32 * glyph_scale) / dpi;
@@ -773,8 +791,8 @@ struct FallbackShapeParams {
 /// shares a small set of atlas bitmaps while `glyph_scale` preserves exact smooth sizing.
 fn quantize_baked_px(raster_px: f32) -> f32 {
     let px = raster_px.max(6.0);
-    let step = if px < 32.0 {
-        2.0
+    let step = if px < 36.0 {
+        1.0
     } else if px < 64.0 {
         4.0
     } else if px < 128.0 {

@@ -164,6 +164,7 @@ fn style_to_code(s: TextWeightStyle) -> &'static str {
     match s {
         TextWeightStyle::Sans => "S",
         TextWeightStyle::SansMedium => "SM",
+        TextWeightStyle::SansSemiBold => "SSB",
         TextWeightStyle::SansBold => "SB",
         TextWeightStyle::Mono => "M",
         TextWeightStyle::MonoBold => "MB",
@@ -176,6 +177,7 @@ fn code_to_style(code: &str) -> Option<TextWeightStyle> {
     match code {
         "S" => Some(TextWeightStyle::Sans),
         "SM" => Some(TextWeightStyle::SansMedium),
+        "SSB" => Some(TextWeightStyle::SansSemiBold),
         "SB" => Some(TextWeightStyle::SansBold),
         "M" => Some(TextWeightStyle::Mono),
         "MB" => Some(TextWeightStyle::MonoBold),
@@ -326,6 +328,7 @@ fn to_font_style(s: TextWeightStyle) -> FontStyle {
     match s {
         TextWeightStyle::Sans => FontStyle::Sans,
         TextWeightStyle::SansMedium => FontStyle::SansMedium,
+        TextWeightStyle::SansSemiBold => FontStyle::SansSemiBold,
         TextWeightStyle::SansBold => FontStyle::SansBold,
         TextWeightStyle::Mono => FontStyle::Mono,
         TextWeightStyle::MonoBold => FontStyle::MonoBold,

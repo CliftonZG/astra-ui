@@ -160,12 +160,14 @@ impl TextEngine {
         }
 
         let aa = 1.0 / px as f32;
+        // Compensate stroke width at small raster sizes so mini-icons stay crisp (>= ~1.9 px).
+        let sw = (1.9 / px as f32).clamp(0.082, 0.135);
         let mut mask = vec![0u8; (px * px) as usize];
         for y in 0..px {
             let py = (y as f32 + 0.5) / px as f32;
             for x in 0..px {
                 let px_n = (x as f32 + 0.5) / px as f32;
-                let alpha = icon_alpha(icon, px_n, py, aa).clamp(0.0, 1.0);
+                let alpha = icon_alpha(icon, px_n, py, sw, aa).clamp(0.0, 1.0);
                 mask[(y * px + x) as usize] = (alpha * 255.0).round() as u8;
             }
         }
@@ -234,8 +236,7 @@ pub(crate) fn seg_union(px: f32, py: f32, segs: &[(f32, f32, f32, f32)]) -> f32 
         .fold(f32::INFINITY, f32::min)
 }
 
-fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
-    let sw = 0.085;
+fn icon_alpha(icon: VectorIcon, x: f32, y: f32, sw: f32, aa: f32) -> f32 {
     match icon {
         VectorIcon::Folder => {
             let d = sd_poly(
@@ -507,6 +508,6 @@ fn icon_alpha(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
             sw * 1.25,
             aa,
         ),
-        other => crate::icons_extra::icon_alpha_extra(other, x, y, aa),
+        other => crate::icons_extra::icon_alpha_extra(other, x, y, sw, aa),
     }
 }

@@ -128,6 +128,7 @@ pub enum TextWeightStyle {
     #[default]
     Sans,
     SansMedium,
+    SansSemiBold,
     SansBold,
     Mono,
     MonoBold,

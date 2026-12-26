@@ -175,9 +175,9 @@ fn font_weight_modifiers_set_expected_weights_without_manual_strings() {
         vec![
             TextWeightStyle::Sans,
             TextWeightStyle::SansMedium,
-            TextWeightStyle::SansMedium,
+            TextWeightStyle::SansSemiBold,
             TextWeightStyle::SansBold,
-            TextWeightStyle::SansMedium,
+            TextWeightStyle::SansSemiBold,
             TextWeightStyle::SansMedium,
         ]
     );

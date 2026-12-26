@@ -4,8 +4,7 @@ use crate::icons::{
     fill_cov, sd_circle, sd_poly, sd_rbox, sd_seg, seg_union, stroke_cov, VectorIcon,
 };
 
-pub(crate) fn icon_alpha_extra(icon: VectorIcon, x: f32, y: f32, aa: f32) -> f32 {
-    let sw = 0.085;
+pub(crate) fn icon_alpha_extra(icon: VectorIcon, x: f32, y: f32, sw: f32, aa: f32) -> f32 {
     match icon {
         VectorIcon::Home => {
             let roof = seg_union(x, y, &[(0.14, 0.48, 0.50, 0.16), (0.50, 0.16, 0.86, 0.48)]);
