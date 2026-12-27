@@ -464,8 +464,7 @@ impl TextEngine {
         light_on_dark: bool,
     ) -> Arc<ShapedLine> {
         let dpi = crate::raster_scale(scale_factor);
-        let size_key = (((font_size_px * 10.0).round() as u16) & 0x7FFF)
-            | (u16::from(light_on_dark) << 15);
+        let size_key = pack_line_size_key(font_size_px, light_on_dark);
         let dpi_key = (dpi * 1000.0).round() as u16;
         if let Some(hit) = self.cache.get_line(style, size_key, dpi_key, text) {
             return hit;
@@ -840,11 +839,10 @@ impl TextEngine {
         light_on_dark: bool,
     ) -> Option<AtlasRegion> {
         let phase = subpx_phase & 0x3;
-        let polarity_bit = u16::from(light_on_dark) << 15;
         let key = GlyphKey {
             font_slot,
             glyph_id,
-            size_tenths: (size_tenths & 0x1FFF) | (u16::from(phase) << 13) | polarity_bit,
+            size_tenths: pack_glyph_size_tenths(size_tenths, phase, light_on_dark),
         };
         if let Some(cached) = self.atlas.touch_and_get(&key) {
             return Some(cached);
@@ -1044,6 +1042,18 @@ fn quantize_baked_px(raster_px: f32) -> f32 {
     ((px / step).round() * step).max(6.0)
 }
 
+#[inline]
+fn pack_line_size_key(font_size_px: f32, light_on_dark: bool) -> u16 {
+    ((font_size_px * 10.0).round() as u16).min(0x7FFF) | (u16::from(light_on_dark) << 15)
+}
+
+#[inline]
+fn pack_glyph_size_tenths(size_tenths: u16, subpx_phase: u8, light_on_dark: bool) -> u16 {
+    let phase = subpx_phase & 0x3;
+    let polarity_bit = u16::from(light_on_dark) << 15;
+    size_tenths.min(0x1FFF) | (u16::from(phase) << 13) | polarity_bit
+}
+
 const EMPTY_REGION: AtlasRegion = AtlasRegion {
     u0: 0.0,
     v0: 0.0,
@@ -1054,3 +1064,27 @@ const EMPTY_REGION: AtlasRegion = AtlasRegion {
     left: 0,
     top: 0,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::{pack_glyph_size_tenths, pack_line_size_key};
+
+    #[test]
+    fn size_bit_packing_saturates_without_wrapping_or_flipping_flags() {
+        // Line cache key: 15-bit tenths + bit 15 polarity (> 3276.7px would wrap with `& 0x7FFF`).
+        assert_eq!(pack_line_size_key(3277.0, false), 0x7FFF);
+        assert_eq!(pack_line_size_key(4000.0, true), 0x7FFF | (1 << 15));
+        assert_eq!(pack_line_size_key(100_000.0, false), 0x7FFF);
+        assert_eq!(pack_line_size_key(100_000.0, true), 0xFFFF);
+
+        // Glyph key: 13-bit tenths + bits 13..=14 phase + bit 15 polarity (> 819.1px wraps with `& 0x1FFF`).
+        for phase in 0..=3u8 {
+            for light_on_dark in [false, true] {
+                let expected = 0x1FFF | (u16::from(phase) << 13) | (u16::from(light_on_dark) << 15);
+                assert_eq!(pack_glyph_size_tenths(8192, phase, light_on_dark), expected);
+                assert_eq!(pack_glyph_size_tenths(9000, phase, light_on_dark), expected);
+                assert_eq!(pack_glyph_size_tenths(u16::MAX, phase, light_on_dark), expected);
+            }
+        }
+    }
+}
