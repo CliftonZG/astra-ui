@@ -34,7 +34,7 @@ pub use backends::{
 pub use core::{dynamic_theme, platform, responsive, services, window};
 pub use i18n_sys::{i18n, i18n_format};
 pub use input_sys::{gestures, haptics, input, zoom};
-pub use os_services::{accessibility, alarm_dispatch, audio_out, backends, os_apis, os_registry, storage, system};
+pub use os_services::{accessibility, alarm_dispatch, app_capabilities, audio_out, backends, notifications, os_apis, os_registry, storage, system};
 
 pub use accessibility::{
     AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,
@@ -72,6 +72,17 @@ pub use os_apis::{
 pub use alarm_dispatch::{
     AndroidAlarmDriver, CrossPlatformClockService, IOsAlarmDriver, MacOsAlarmDriver,
     NativeAlarmDriver, NativeAlarmPayload, NativeAlarmTarget, WindowsAlarmDriver,
+};
+pub use app_capabilities::{
+    AppLifecycleState, BiometricAuthPort, BiometricKind, ConnectivityPort, LifecycleDeepLinkPort,
+    MockAppCapabilities, NetworkStatus, NetworkTransport, SecureVaultPort, SharePayload,
+    ShareSheetPort,
+};
+pub use notifications::{
+    AndroidNotificationDriver, CrossPlatformNotificationService, IOsNotificationDriver,
+    MacOsNotificationDriver, NativeNotificationDriver, NativeNotificationPayload,
+    NotificationAction, NotificationPriority, NotificationSchedule, PermissionStatus,
+    RichNotification, WindowsNotificationDriver,
 };
 pub use os_registry::{OsApiPlugin, OsServiceRegistry};
 pub use system::{

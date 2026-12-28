@@ -42,7 +42,9 @@ impl OsServiceRegistry {
     pub fn with_default_host() -> Self {
         let mut reg = Self::new();
         reg.register_service(super::alarm_dispatch::CrossPlatformClockService::for_current_os());
+        reg.register_service(super::notifications::CrossPlatformNotificationService::for_current_os());
         reg.register_service(super::os_apis::MockOsBackend::default());
+        reg.register_service(super::app_capabilities::MockAppCapabilities::default());
         reg
     }
 
