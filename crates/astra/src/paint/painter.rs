@@ -28,6 +28,29 @@ use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWei
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
 use astra_text::TextEngine;
 use astra_widgets::{ButtonStyle, EditableTextState, ScrollState2D, ViewNode};
+use std::cell::Cell;
+
+thread_local! {
+    static PAINT_ANIM_PHASE: Cell<f32> = const { Cell::new(0.0) };
+    static PAINT_REDUCED_MOTION: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Sets the active frame time (in seconds) and reduced-motion flag used by indeterminate
+/// `CircularProgress`, `ProgressBar`, and `Skeleton` shimmer painters.
+pub fn set_paint_animation_phase(secs: f32, reduced_motion: bool) {
+    let t = if secs.is_finite() { secs.max(0.0) } else { 0.0 };
+    PAINT_ANIM_PHASE.with(|c| c.set(t));
+    PAINT_REDUCED_MOTION.with(|c| c.set(reduced_motion));
+}
+
+/// Returns `(phase_secs, reduced_motion)` for live paint-time animations.
+#[must_use]
+pub fn paint_animation_phase() -> (f32, bool) {
+    (
+        PAINT_ANIM_PHASE.with(Cell::get),
+        PAINT_REDUCED_MOTION.with(Cell::get),
+    )
+}
 
 fn to_rgba(c: Color) -> ColorRgba {
     ColorRgba {

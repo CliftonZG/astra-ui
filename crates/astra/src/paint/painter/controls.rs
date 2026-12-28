@@ -247,13 +247,36 @@ pub(super) fn paint_progress_bar(
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
-    let progress = parse_unit_float(label, 0.0);
+    let is_indeterminate = label.trim().eq_ignore_ascii_case("indeterminate");
     let track = Rect::new(rect.x, rect.y + (rect.height - 6.0) * 0.5, rect.width, 6.0);
     dl.push(DrawCommand::RoundedRect {
         rect: track,
         radius: 3.0,
         color: to_rgba(theme.surface),
     });
+    if is_indeterminate {
+        let (phase, reduced) = super::paint_animation_phase();
+        let bar_w = (track.width * 0.34).min(track.width).max(0.0);
+        let travel = (track.width - bar_w).max(0.0);
+        let frac = if reduced {
+            0.5
+        } else {
+            let cyc = (phase * 0.85).fract();
+            if is_rtl { 1.0 - cyc } else { cyc }
+        };
+        let fill_x = track.x + travel * frac;
+        let mut color = to_rgba(theme.accent);
+        if reduced {
+            color.a *= 0.72;
+        }
+        dl.push(DrawCommand::RoundedRect {
+            rect: Rect::new(fill_x, track.y, bar_w, 6.0),
+            radius: 3.0,
+            color,
+        });
+        return;
+    }
+    let progress = parse_unit_float(label, 0.0);
     let fill_w = (track.width * progress).max(0.0);
     let fill_x = if is_rtl {
         track.x + track.width - fill_w

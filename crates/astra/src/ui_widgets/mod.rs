@@ -15,6 +15,7 @@ pub mod interactive;
 pub mod kit;
 pub mod media;
 pub mod motion;
+pub mod os_controls;
 pub mod overlay_hud;
 pub mod patterns;
 pub mod rich_text;

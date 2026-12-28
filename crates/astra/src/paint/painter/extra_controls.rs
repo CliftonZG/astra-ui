@@ -89,9 +89,20 @@ pub(super) fn paint_circular_progress(
         fill: None,
         stroke: Some((stroke, blend(to_rgba(theme.surface), text_col, 0.16))),
     });
-    let value = parse_unit_float(label, 0.35);
+    let is_indeterminate = label.trim().eq_ignore_ascii_case("indeterminate");
+    let (phase, reduced) = super::paint_animation_phase();
+    let (value, start_a) = if is_indeterminate {
+        if reduced {
+            (0.35, -std::f32::consts::FRAC_PI_2)
+        } else {
+            let spin = phase * TAU * 0.9;
+            let breath = 0.24 + 0.36 * (0.5 - 0.5 * (phase * TAU * 0.45).cos());
+            (breath, -std::f32::consts::FRAC_PI_2 + spin)
+        }
+    } else {
+        (parse_unit_float(label, 0.35), -std::f32::consts::FRAC_PI_2)
+    };
     let segments = ((value * 16.0).ceil() as usize).clamp(2, 16);
-    let start_a = -std::f32::consts::FRAC_PI_2;
     let total_a = value.max(0.08) * TAU;
     for i in 0..segments {
         let a0 = start_a + (i as f32 / segments as f32) * total_a;
@@ -312,15 +323,37 @@ pub(super) fn paint_skeleton(
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
+    let (phase, reduced) = super::paint_animation_phase();
+    let r = radius.max(4.0);
     let base = blend(to_rgba(theme.surface), text_col, 0.12);
-    let hi = blend(to_rgba(theme.surface), text_col, 0.22);
-    dl.push(DrawCommand::linear_gradient(
+    if reduced {
+        let pulse = 0.14 + 0.04 * (phase * TAU * 0.3).sin().abs();
+        let col = blend(to_rgba(theme.surface), text_col, pulse);
+        dl.push(DrawCommand::RoundedRect {
+            rect,
+            radius: r,
+            color: col,
+        });
+        return;
+    }
+    let hi = blend(to_rgba(theme.surface), text_col, 0.26);
+    dl.push(DrawCommand::RoundedRect {
         rect,
-        radius.max(4.0),
+        radius: r,
+        color: base,
+    });
+    let sweep = (phase * 0.75).fract();
+    let band_w = (rect.width * 0.42).max(24.0);
+    let band_x = rect.x - band_w + (rect.width + band_w * 2.0) * sweep;
+    dl.push(DrawCommand::PushClip { rect });
+    dl.push(DrawCommand::linear_gradient(
+        Rect::new(band_x, rect.y, band_w, rect.height),
+        r,
         astra_render::GradientDirection::Horizontal,
         base,
         hi,
     ));
+    dl.push(DrawCommand::PopClip);
 }
 
 /// Paints a compact scrubbable numeric pill for [`astra_widgets::DragValue`].

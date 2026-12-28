@@ -3,6 +3,7 @@
 //! Low-level platform, i18n, animation, devtools, and rendering internals live in
 //! their respective crates (`astra_platform`, `astra_animation`, `astra_render`, etc.).
 
+pub use crate::paint::painter::{paint_animation_phase, set_paint_animation_phase};
 pub use crate::events::{EventOutcome, PointerButton, UiEvent};
 pub use crate::lazy::{lazy_column, lazy_row, LazyColumn, LazyRow};
 pub use crate::rich_text::{rich_text, rich_text_from_styled, shared_text, RichText};
