@@ -5,6 +5,7 @@
 //! real text shaping, real widget painting, real hit-testing, and `on_click(|| ...)` closures.
 
 pub mod capabilities;
+pub mod haptics;
 #[cfg(target_os = "macos")]
 pub mod macos_menu;
 pub mod menu;
@@ -14,6 +15,7 @@ pub mod plugin;
 pub mod protocol;
 pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
+pub use haptics::{trigger_haptic, HapticPattern};
 #[cfg(target_os = "macos")]
 pub use macos_menu::{
     build_ns_menu, clear_menu_action_handler, install_macos_menu_bar, set_menu_action_handler,
@@ -252,7 +254,10 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
         // back" bug), and nothing forced a corrective repaint until the next full rebuild.
         clear_click_handlers();
         wake::set_window_size((w, h));
-        wake::set_frame_time(self.started.elapsed().as_secs_f32());
+        let now_secs = self.started.elapsed().as_secs_f32();
+        wake::set_frame_time(now_secs);
+        let (_, reduced_motion) = astra::prelude::paint_animation_phase();
+        astra::prelude::set_paint_animation_phase(now_secs, reduced_motion);
         let view = (self.build)();
         // The build calls `request_animation_frame` while an animation is still moving; keep that
         // flag so the loop below schedules the next frame.
@@ -300,9 +305,9 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
             text_engine: &mut self.astra.text_engine,
         });
 
-        // An animating frame schedules the next one, so a running tween keeps drawing without
-        // input. A still frame leaves the loop in Wait, so an idle app costs nothing.
-        if self.animating && !self.occluded {
+        // An animating frame schedules the next one, so a running tween or hover transition keeps
+        // drawing without input. A still frame leaves the loop in Wait, so an idle app costs nothing.
+        if (self.animating || astra::prelude::has_active_hover_transitions()) && !self.occluded {
             if let Some(window) = self.window.as_ref() {
                 window.request_redraw();
             }
@@ -456,7 +461,13 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
                         self.render_now();
                     }
                 } else {
-                    self.astra.pointer_move(x, y);
+                    let prev_hover = self.astra.hit_targets.hovered_id();
+                    let next_hover = self.astra.pointer_move(x, y);
+                    if prev_hover != next_hover {
+                        if let Some(ref w) = self.window {
+                            w.request_redraw();
+                        }
+                    }
                     let icon = input::cursor_icon(self.astra.cursor_at(x, y));
                     if icon != self.last_cursor_icon {
                         self.last_cursor_icon = icon;

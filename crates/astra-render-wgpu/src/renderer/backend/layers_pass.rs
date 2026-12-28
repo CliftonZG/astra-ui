@@ -228,7 +228,7 @@ impl WgpuBackend {
                     layer_size.1,
                 );
                 let full_scissor = [(None, 0, 0, draw_size.0, draw_size.1)];
-                glass.draw_glass_pass(
+                glass.draw_glass_pass_nested(
                     &self.gpu,
                     &mut encoder,
                     GlassPassTargets {
@@ -236,6 +236,7 @@ impl WgpuBackend {
                         target_view: &layers.composed_view,
                         viewport: draw_size,
                     },
+                    &layers.composed_tex,
                     &self.overlay_glass_batches,
                     &full_scissor,
                 );
@@ -370,7 +371,7 @@ impl WgpuBackend {
                     .iter()
                     .map(|&(sx, sy, sw, sh)| (None, sx, sy, sw, sh))
                     .collect();
-                glass.draw_glass_pass(
+                glass.draw_glass_pass_nested(
                     &self.gpu,
                     &mut encoder,
                     GlassPassTargets {
@@ -378,6 +379,7 @@ impl WgpuBackend {
                         target_view: &layers.composed_view,
                         viewport: draw_size,
                     },
+                    &layers.composed_tex,
                     &self.overlay_glass_batches,
                     &glass_scissors,
                 );

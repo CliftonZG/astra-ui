@@ -478,14 +478,18 @@ pub fn tessellate_display_list_with_effects(
                     None => *rect,
                 };
                 clip_stack.push(next_clip);
+                let pre_idx = pre_batches.len();
                 pre_batches.push(DrawBatch {
                     clip: Some(next_clip),
                     vertices: Vec::new(),
                 });
+                pre_order.push(BatchOp::Geometry(pre_idx));
+                let post_idx = post_batches.len();
                 post_batches.push(DrawBatch {
                     clip: Some(next_clip),
                     vertices: Vec::new(),
                 });
+                post_order.push(BatchOp::Geometry(post_idx));
                 glass_batches.push(GlassBatch {
                     clip: Some(next_clip),
                     vertices: Vec::new(),
@@ -494,14 +498,18 @@ pub fn tessellate_display_list_with_effects(
             DrawCommand::PopClip => {
                 clip_stack.pop();
                 let next = clip_stack.last().copied();
+                let pre_idx = pre_batches.len();
                 pre_batches.push(DrawBatch {
                     clip: next,
                     vertices: Vec::new(),
                 });
+                pre_order.push(BatchOp::Geometry(pre_idx));
+                let post_idx = post_batches.len();
                 post_batches.push(DrawBatch {
                     clip: next,
                     vertices: Vec::new(),
                 });
+                post_order.push(BatchOp::Geometry(post_idx));
                 glass_batches.push(GlassBatch {
                     clip: next,
                     vertices: Vec::new(),

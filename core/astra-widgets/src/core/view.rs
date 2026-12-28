@@ -170,6 +170,9 @@ pub struct HoverStyle {
     pub border: Option<[f32; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// Optional hover scale multiplier around the node's center (`1.0` = no resize).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f32>,
     /// Optional hover transition duration in seconds (`None` or `0.0` = instant snap).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_secs: Option<f32>,

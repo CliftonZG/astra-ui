@@ -76,6 +76,11 @@ impl HitTestTree {
         Self::default()
     }
 
+    /// Restores a previously hovered node ID across a full remount without losing hover state.
+    pub(crate) fn restore_hovered(&mut self, id: Option<u64>) {
+        self.hovered_id = id;
+    }
+
     /// Clears targets and interaction state while keeping the target vector allocation warm.
     pub fn clear(&mut self) {
         self.targets.clear();
@@ -296,12 +301,15 @@ fn collect_targets(
     let kind_focusable = kind.is_focusable_control();
     // A container becomes a focusable control when it declares an interactive role (D5).
     let focusable = kind_focusable || role_interactive;
+    let hover_styled = node.modifiers.hover_enabled != Some(false)
+        && (node.modifiers.hover_background.is_some() || node.modifiers.hover_style.is_some());
     let interactive = node.modifiers.on_click.is_some()
         || node.modifiers.on_hover.is_some()
         || node.modifiers.on_right_click.is_some()
         || node.modifiers.on_middle_click.is_some()
         || node.modifiers.on_double_click.is_some()
         || node.modifiers.cursor.is_some()
+        || hover_styled
         || kind_focusable
         || role_interactive;
     if interactive || scrollable {

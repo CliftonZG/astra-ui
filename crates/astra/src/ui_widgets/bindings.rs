@@ -42,7 +42,8 @@ pub fn slider_bind(
     min: f32,
     max: f32,
 ) -> ModifiedView<astra_widgets::Slider> {
-    crate::ui::slider(state.get(), min, max).on_slider_change(move |v| state.set(v))
+    crate::ui::slider(state.get(), min, max)
+        .on_slider_change(move |frac| state.set(min + (max - min) * frac.clamp(0.0, 1.0)))
 }
 
 /// Two-way bound single-line [`astra_widgets::TextField`] driven directly by a `Copy`

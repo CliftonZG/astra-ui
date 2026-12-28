@@ -34,6 +34,7 @@ impl AstraApp {
         let scrolls = self.take_named_scrolls();
         self.text_states.clear();
         let root_id = incoming.id;
+        let prev_hovered = self.hit_targets.hovered_id();
         // A full mount reuses positional IDs. Drop removed siblings and their cached paint.
         if !self.nodes.is_empty() {
             self.render.clear();
@@ -62,6 +63,9 @@ impl AstraApp {
         self.last_rects.clear();
         self.has_scroll_views = false;
         self.lower_view_node(&incoming, None);
+        if let Some(hid) = prev_hovered.filter(|id| self.nodes.contains_key(id)) {
+            self.hit_targets.restore_hovered(Some(hid));
+        }
         self.widgets.mount_validated(incoming);
         self.restore_named_fields(fields);
         self.restore_named_scrolls(scrolls);

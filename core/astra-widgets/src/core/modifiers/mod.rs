@@ -459,6 +459,18 @@ pub trait ViewExt: View + Sized {
         })
     }
 
+    /// Scales the painted node box around its center while hovered (e.g. `1.06` to expand 6%).
+    fn hover_scale(self, factor: f32) -> ModifiedView<Self> {
+        let factor = if factor.is_finite() {
+            factor.clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
+        ModifiedView::new(self, move |m| {
+            m.hover_style.get_or_insert_with(Default::default).scale = Some(factor);
+        })
+    }
+
     /// Configures an optional hover transition duration in seconds (`0.0` = instant snap).
     fn hover_transition(self, duration_secs: f32) -> ModifiedView<Self> {
         let secs = duration_secs.max(0.0);

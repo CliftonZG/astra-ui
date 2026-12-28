@@ -4,6 +4,7 @@ use astra_render::Rect;
 use bytemuck::{Pod, Zeroable};
 
 mod helpers;
+mod nested;
 #[cfg(test)]
 mod tests;
 
@@ -134,6 +135,8 @@ pub struct GlassPipeline {
     sampler: wgpu::Sampler,
     offsets: [wgpu::Buffer; 7],
     pyramid: Option<[wgpu::TextureView; 4]>,
+    nested_tex: Option<wgpu::Texture>,
+    nested_view: Option<wgpu::TextureView>,
     format: wgpu::TextureFormat,
     size: (u32, u32),
     glass_vbuf: wgpu::Buffer,
@@ -254,6 +257,8 @@ impl GlassPipeline {
             sampler,
             offsets: std::array::from_fn(|_| make_ubuf("astra-kawase-offset")),
             pyramid: None,
+            nested_tex: None,
+            nested_view: None,
             format,
             size: (width, height),
             glass_vbuf,
@@ -270,6 +275,8 @@ impl GlassPipeline {
     /// Releases the Dual Kawase blur pyramid textures when glass overlays go idle.
     pub fn drop_pyramid(&mut self) {
         self.pyramid = None;
+        self.nested_tex = None;
+        self.nested_view = None;
         self.blur_dirty = true;
     }
 
@@ -284,6 +291,8 @@ impl GlassPipeline {
         self.size = (width, height);
         // Drop stale targets immediately and re-allocate only when a glass quad actually draws.
         self.pyramid = None;
+        self.nested_tex = None;
+        self.nested_view = None;
         self.blur_dirty = true;
     }
 
@@ -343,9 +352,16 @@ impl GlassPipeline {
         let queue = &gpu.queue;
         let backdrop_view = targets.backdrop_view;
         let target_view = targets.target_view;
+        let u_scale = (targets.viewport.0 as f32 / self.size.0.max(1) as f32).clamp(0.0, 1.0);
+        let v_scale = (targets.viewport.1 as f32 / self.size.1.max(1) as f32).clamp(0.0, 1.0);
         let mut verts = Vec::new();
         for b in batches {
-            verts.extend_from_slice(&b.vertices);
+            for &v in &b.vertices {
+                verts.push(GlassVertex {
+                    screen_uv: [v.screen_uv[0] * u_scale, v.screen_uv[1] * v_scale],
+                    ..v
+                });
+            }
         }
         if verts.is_empty() || scissors.is_empty() {
             return;

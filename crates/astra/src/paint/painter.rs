@@ -151,43 +151,57 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
     paint_view_node_with_scrollbar(node, rect, ctx, None, None)
 }
 
+fn hover_duration_secs(node: &ViewNode) -> f32 {
+    node.modifiers
+        .hover_style
+        .and_then(|s| s.transition_secs)
+        .unwrap_or(0.0)
+}
+
 #[must_use]
 fn resolve_button_colors(
     node: &ViewNode,
     theme: &ThemeTokens,
-    hovered: bool,
+    hover_t: f32,
 ) -> (ColorRgba, ColorRgba, Option<ColorRgba>) {
     let preset = node
         .modifiers
         .button_style
         .unwrap_or(ButtonStyle::Secondary);
     let selected = node.modifiers.selected == Some(true);
-    let hover_active = hovered && node.modifiers.hover_enabled.unwrap_or(true);
-    let (mut bg, mut fg, mut border) = button_colors(preset, theme, hover_active || selected);
-    if !hover_active {
-        return (bg, fg, border);
+    let rest = button_colors(preset, theme, selected);
+    if hover_t <= 0.0 {
+        return rest;
     }
+    let (mut h_bg, mut h_fg, mut h_border) = button_colors(preset, theme, true);
     let hs = node.modifiers.hover_style;
     if let Some([r, g, b, a]) = node
         .modifiers
         .hover_background
         .or_else(|| hs.and_then(|s| s.background))
     {
-        bg = ColorRgba { r, g, b, a };
+        h_bg = ColorRgba { r, g, b, a };
     }
     if let Some([r, g, b, a]) = hs.and_then(|s| s.foreground) {
-        fg = ColorRgba { r, g, b, a };
+        h_fg = ColorRgba { r, g, b, a };
     }
     if let Some([r, g, b, a]) = hs.and_then(|s| s.border) {
-        border = Some(ColorRgba { r, g, b, a });
+        h_border = Some(ColorRgba { r, g, b, a });
     }
     if let Some(op) = hs.and_then(|s| s.opacity) {
         let op = op.clamp(0.0, 1.0);
-        bg = bg.scale_alpha(op);
-        fg = fg.scale_alpha(op);
-        border = border.map(|c| c.scale_alpha(op));
+        h_bg = h_bg.scale_alpha(op);
+        h_fg = h_fg.scale_alpha(op);
+        h_border = h_border.map(|c| c.scale_alpha(op));
     }
-    (bg, fg, border)
+    if hover_t >= 1.0 {
+        return (h_bg, h_fg, h_border);
+    }
+    (
+        super::hover_anim::lerp_color(rest.0, h_bg, hover_t),
+        super::hover_anim::lerp_color(rest.1, h_fg, hover_t),
+        super::hover_anim::lerp_opt_color(rest.2, h_border, hover_t),
+    )
 }
 
 fn resolve_hover_context(
@@ -195,22 +209,50 @@ fn resolve_hover_context(
     hovered: bool,
     text_col: ColorRgba,
     explicit_bg: Option<ColorRgba>,
-) -> (bool, ColorRgba, Option<ColorRgba>) {
-    let hover_active = hovered && node.modifiers.hover_enabled.unwrap_or(true);
-    if !hover_active {
-        return (false, text_col, explicit_bg);
+) -> (bool, f32, ColorRgba, Option<ColorRgba>) {
+    let hover_allowed = hovered && node.modifiers.hover_enabled.unwrap_or(true);
+    let t = super::hover_anim::hover_progress(node.id.0, hover_allowed, hover_duration_secs(node));
+    if t <= 0.0 {
+        return (false, 0.0, text_col, explicit_bg);
     }
     let hs = node.modifiers.hover_style;
     let next_fg = hs
         .and_then(|s| s.foreground)
-        .map_or(text_col, |[r, g, b, a]| ColorRgba { r, g, b, a });
-    let next_bg = node
+        .map_or(text_col, |[r, g, b, a]| {
+            super::hover_anim::lerp_color(text_col, ColorRgba { r, g, b, a }, t)
+        });
+    let target_bg = node
         .modifiers
         .hover_background
         .or_else(|| hs.and_then(|s| s.background))
-        .map(|[r, g, b, a]| ColorRgba { r, g, b, a })
-        .or(explicit_bg);
-    (true, next_fg, next_bg)
+        .map(|[r, g, b, a]| ColorRgba { r, g, b, a });
+    let next_bg = match target_bg {
+        Some(hb) => super::hover_anim::lerp_opt_color(explicit_bg, Some(hb), t),
+        None => explicit_bg,
+    };
+    (hover_allowed, t, next_fg, next_bg)
+}
+
+fn apply_hover_scale(
+    rect: Rect,
+    hover_t: f32,
+    hover_style: Option<astra_widgets::HoverStyle>,
+) -> Rect {
+    let Some(target_scale) = hover_style.and_then(|s| s.scale) else {
+        return rect;
+    };
+    if hover_t <= 0.0 || !target_scale.is_finite() {
+        return rect;
+    }
+    let eff = 1.0 + (target_scale.clamp(0.5, 2.0) - 1.0) * hover_t;
+    let dw = rect.width * (eff - 1.0);
+    let dh = rect.height * (eff - 1.0);
+    Rect::new(
+        rect.x - dw * 0.5,
+        rect.y - dh * 0.5,
+        rect.width + dw,
+        rect.height + dh,
+    )
 }
 
 fn apply_hover_post_overrides(
@@ -219,19 +261,21 @@ fn apply_hover_post_overrides(
     rect: Rect,
     radius: f32,
     kind: &astra_widgets::WidgetKind,
-    ctx: (bool, bool, Option<astra_widgets::HoverStyle>, &ThemeTokens),
+    ctx: (f32, bool, Option<astra_widgets::HoverStyle>, &ThemeTokens),
 ) {
     use astra_widgets::WidgetKind as K;
-    let (hover_active, focused, hover_style, theme) = ctx;
-    if !hover_active || matches!(kind, K::Button | K::DockTab) {
+    let (hover_t, focused, hover_style, theme) = ctx;
+    if hover_t <= 0.0 || matches!(kind, K::Button | K::DockTab) {
         return;
     }
     let explicit_border = hover_style.and_then(|s| s.border);
-    let border_col = explicit_border.map(|[r, g, b, a]| ColorRgba { r, g, b, a }).or_else(|| {
-        let is_text_input = matches!(kind, K::TextField | K::TextEditor | K::TextArea);
-        (is_text_input && !focused).then(|| with_alpha(to_rgba(theme.accent), 0.45))
-    });
-    if let Some(color) = border_col {
+    let border_col = explicit_border
+        .map(|[r, g, b, a]| ColorRgba { r, g, b, a })
+        .or_else(|| {
+            let is_text_input = matches!(kind, K::TextField | K::TextEditor | K::TextArea);
+            (is_text_input && !focused).then(|| with_alpha(to_rgba(theme.accent), 0.45))
+        });
+    if let Some(color) = super::hover_anim::lerp_opt_color(None, border_col, hover_t) {
         dl.push(DrawCommand::RoundedBorder {
             rect,
             radius,
@@ -240,9 +284,10 @@ fn apply_hover_post_overrides(
         });
     }
     if let Some(op) = hover_style.and_then(|s| s.opacity) {
-        let op = op.clamp(0.0, 1.0);
+        let target_op = op.clamp(0.0, 1.0);
+        let eff_op = 1.0 + (target_op - 1.0) * hover_t;
         for cmd in &mut dl.commands[start..] {
-            *cmd = cmd.scale_opacity(op);
+            *cmd = cmd.scale_opacity(eff_op);
         }
     }
 }
@@ -294,6 +339,11 @@ pub(crate) fn paint_view_node_with_scrollbar(
         .as_deref()
         .or(node.label.as_deref())
         .unwrap_or("");
+    use astra_widgets::WidgetKind as K;
+    let kind = node.typed_kind();
+    let (hover_active, hover_t, text_col, explicit_bg) =
+        resolve_hover_context(node, flags.hovered, text_col, explicit_bg);
+    let rect = apply_hover_scale(rect, hover_t, node.modifiers.hover_style);
     crate::shadow::push_node_shadow(
         crate::shadow::ShadowInput {
             node,
@@ -306,11 +356,6 @@ pub(crate) fn paint_view_node_with_scrollbar(
         },
         &mut dl,
     );
-
-    use astra_widgets::WidgetKind as K;
-    let kind = node.typed_kind();
-    let (hover_active, text_col, explicit_bg) =
-        resolve_hover_context(node, flags.hovered, text_col, explicit_bg);
     let cmd_start = dl.commands.len();
     match &kind {
         K::Spacer | K::DragWindowArea | K::DragResizeWindowArea => {}
@@ -615,7 +660,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         }
         K::Button | K::DockTab => {
             let btn_radius = node.modifiers.corner_radius.unwrap_or(theme.button_radius);
-            let (bg, fg, border) = resolve_button_colors(node, theme, flags.hovered);
+            let (bg, fg, border) = resolve_button_colors(node, theme, hover_t);
             if bg.a > 0.0 {
                 dl.push(DrawCommand::RoundedRect {
                     rect,
@@ -793,7 +838,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         rect,
         radius,
         &kind,
-        (hover_active, flags.focused, node.modifiers.hover_style, theme),
+        (hover_t, flags.focused, node.modifiers.hover_style, theme),
     );
     if flags.focus_visible
         && !matches!(
