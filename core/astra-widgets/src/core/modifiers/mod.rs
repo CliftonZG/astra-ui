@@ -209,7 +209,8 @@ pub trait ViewExt: View + Sized {
     }
 
     /// Draws a rounded border stroke with logical `width` and RGBA color.
-    fn border(self, width: f32, rgba: [f32; 4]) -> ModifiedView<Self> {
+    fn border(self, width: f32, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
         ModifiedView {
             inner: self,
             apply: Box::new(move |m| m.border = Some((width.max(0.0), rgba))),
@@ -237,10 +238,10 @@ pub trait ViewExt: View + Sized {
     /// `blur` is in logical pixels and `rgba` is `[r, g, b, a]` in `0.0..=1.0`.
     /// Views that paint no box background ignore the shadow; `blur <= 0.0` or a
     /// transparent color disables it.
-    fn shadow(self, blur: f32, rgba: [f32; 4]) -> ModifiedView<Self> {
+    fn shadow(self, blur: f32, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let shadow = DropShadow {
             blur: blur.max(0.0),
-            color: rgba,
+            color: rgba.into(),
         };
         ModifiedView::new(self, move |m| m.shadow = Some(shadow))
     }
@@ -363,16 +364,28 @@ pub trait ViewExt: View + Sized {
         }
     }
 
-    /// Sets an explicit foreground RGBA color (`[r, g, b, a]` in `0.0..=1.0`).
-    fn foreground(self, rgba: [f32; 4]) -> ModifiedView<Self> {
+    /// Sets an explicit foreground RGBA color (`[r, g, b, a]` in `0.0..=1.0` or `Color`).
+    fn foreground(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
         ModifiedView {
             inner: self,
             apply: Box::new(move |m| m.foreground = Some(rgba)),
         }
     }
 
-    /// Sets an explicit background RGBA color (`[r, g, b, a]` in `0.0..=1.0`).
-    fn background(self, rgba: [f32; 4]) -> ModifiedView<Self> {
+    /// Alias for [`Self::foreground`] — sets the foreground text/icon color.
+    fn color(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        self.foreground(rgba)
+    }
+
+    /// Softens secondary/subtitle text contrast by lowering opacity to `0.65`.
+    fn muted(self) -> ModifiedView<Self> {
+        self.opacity(0.65)
+    }
+
+    /// Sets an explicit background RGBA color (`[r, g, b, a]` in `0.0..=1.0` or `Color`).
+    fn background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
         ModifiedView {
             inner: self,
             apply: Box::new(move |m| m.background = Some(rgba)),
@@ -380,7 +393,8 @@ pub trait ViewExt: View + Sized {
     }
 
     /// Paints `rgba` behind a container while the pointer is over it (rows, custom buttons).
-    fn hover_background(self, rgba: [f32; 4]) -> ModifiedView<Self> {
+    fn hover_background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
         ModifiedView::new(self, move |m| m.hover_background = Some(rgba))
     }
 

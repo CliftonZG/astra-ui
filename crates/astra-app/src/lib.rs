@@ -125,6 +125,7 @@ pub struct AppConfig {
     pub title: String,
     pub width: f32,
     pub height: f32,
+    pub min_size: Option<(f32, f32)>,
     pub dark_mode: bool,
     /// Explicit startup theme. When `None`, `dark_mode` selects the stock dark/light tokens; when
     /// `Some`, these tokens are used verbatim (e.g. an app's own palette). Runtime changes go
@@ -141,6 +142,7 @@ impl Default for AppConfig {
             title: "Astra App".into(),
             width: 720.0,
             height: 480.0,
+            min_size: None,
             dark_mode: true,
             theme: None,
             effect_quality: EffectQuality::Ultra,
@@ -160,6 +162,12 @@ impl AppConfig {
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.width = width.max(240.0);
         self.height = height.max(160.0);
+        self
+    }
+
+    #[must_use]
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_size = Some((width.max(1.0), height.max(1.0)));
         self
     }
 
@@ -323,7 +331,7 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         if self.window.is_some() {
             return;
         }
-        let spec = host::HostedWindowSpec::desktop(
+        let mut spec = host::HostedWindowSpec::desktop(
             &self.config.title,
             self.config.width as f64,
             self.config.height as f64,
@@ -331,6 +339,7 @@ impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
         .with_unified_titlebar(false)
         .with_vibrancy(false)
         .with_initially_hidden(cfg!(feature = "accesskit"));
+        spec.min_size = self.config.min_size.map(|(w, h)| (w as f64, h as f64));
         let window = host::create_hosted_window(event_loop, spec).expect("create window");
         self.scale_factor = window.scale_factor();
         let phys = window.inner_size();
