@@ -335,7 +335,7 @@ impl RenderTree {
     /// Composes all retained node display lists intersecting `viewport` into a single frame list.
     ///
     /// When parent links exist, traverses parent -> children in insertion order, emitting
-    /// [`DrawCommand::PushClip`] / [`DrawCommand::PopClip`] around clipping parents' children,
+    /// [`crate::DrawCommand::PushClip`] / [`crate::DrawCommand::PopClip`] around clipping parents' children,
     /// multiplying command alpha by inherited `opacity`, and offsetting by inherited
     /// `transform.translate`.
     #[must_use]

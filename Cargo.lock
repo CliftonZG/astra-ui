@@ -240,6 +240,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-3d"
+version = "0.1.0"
+dependencies = [
+ "astra-render",
+]
+
+[[package]]
 name = "astra-animation"
 version = "0.1.0"
 dependencies = [
@@ -399,6 +406,16 @@ dependencies = [
  "fontdb",
  "rustybuzz",
  "swash",
+]
+
+[[package]]
+name = "astra-video"
+version = "0.1.0"
+dependencies = [
+ "astra-reactive",
+ "astra-render",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

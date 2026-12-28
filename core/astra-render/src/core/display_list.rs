@@ -146,6 +146,18 @@ pub enum TextAlign {
     End,
 }
 
+/// Aspect-ratio scaling mode for [`DrawCommand::VideoSurface`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum VideoFit {
+    /// Scales uniformly to fit entirely inside the target rectangle (letterboxed).
+    #[default]
+    Contain,
+    /// Scales uniformly to fill the target rectangle, cropping overflow.
+    Cover,
+    /// Stretches to fill the target rectangle without preserving aspect ratio.
+    Fill,
+}
+
 /// Ergonomic direction for [`DrawCommand::LinearGradient`] without memorizing CSS angle degrees.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum GradientDirection {
@@ -355,6 +367,14 @@ pub enum DrawCommand {
         radius: f32,
         texture_id: u64,
         tint: ColorRgba,
+    },
+    /// Video frame surface fitted into `rect`, clipped to `radius`, and blended by `opacity`.
+    VideoSurface {
+        rect: Rect,
+        radius: f32,
+        surface_id: u64,
+        fit: VideoFit,
+        opacity: f32,
     },
     PushClip {
         rect: Rect,

@@ -201,6 +201,19 @@ impl DrawCommand {
                 texture_id: *texture_id,
                 tint: *tint,
             },
+            Self::VideoSurface {
+                rect,
+                radius,
+                surface_id,
+                fit,
+                opacity,
+            } => Self::VideoSurface {
+                rect: rect.translate(dx, dy),
+                radius: *radius,
+                surface_id: *surface_id,
+                fit: *fit,
+                opacity: *opacity,
+            },
             Self::PushClip { rect } => Self::PushClip {
                 rect: rect.translate(dx, dy),
             },
@@ -448,6 +461,19 @@ impl DrawCommand {
                 radius: *radius,
                 texture_id: *texture_id,
                 tint: tint.scale_alpha(factor),
+            },
+            Self::VideoSurface {
+                rect,
+                radius,
+                surface_id,
+                fit,
+                opacity,
+            } => Self::VideoSurface {
+                rect: *rect,
+                radius: *radius,
+                surface_id: *surface_id,
+                fit: *fit,
+                opacity: (*opacity * factor).clamp(0.0, 1.0),
             },
             Self::PushLayer { layer_id, opacity } => Self::PushLayer {
                 layer_id: *layer_id,

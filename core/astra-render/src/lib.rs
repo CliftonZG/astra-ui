@@ -32,10 +32,9 @@ pub mod retained;
 pub mod tree_sys;
 
 pub use core::scale::PixelScale;
-pub use core::{backend, display_list, image_source, rich_text, transform};
-pub use image_source::{
-    allocate_image_id, submit_rgba_image, take_pending_rgba_images, PendingRgbaImage,
-};
+pub use core::{backend, display_list, image_source, rich_text, transform, video_source};
+pub use image_source::{allocate_image_id, submit_rgba_image, take_pending_rgba_images, PendingRgbaImage};
+pub use video_source::{allocate_video_surface_id, submit_video_frame, take_pending_video_frames, PendingVideoFrame, VideoPixelFormat, VideoPlanes};
 pub use fx::{effects, interaction};
 #[allow(unused_imports)]
 pub(crate) use tree_sys::tree_lifecycle;
@@ -45,7 +44,7 @@ pub use backend::{HeadlessBackend, RenderBackend};
 pub use damage::{DamageRegion, FramePlan, LayerId};
 pub use display_list::{
     hairline_width, ColorRgba, DisplayList, DrawCommand, GradientDirection, PaintNode, Rect,
-    TextAlign, TextWeightStyle,
+    TextAlign, TextWeightStyle, VideoFit,
 };
 pub use rich_text::{
     resolve_rich_segments, ResolvedRichSegment, RichSpan, SharedText, TextDecoration,

@@ -4,6 +4,7 @@ members = [
     "crates/astra-3d",
     "crates/astra-animation",
     "crates/astra-image",
+    "crates/astra-video",
     "crates/astra-macros",
     "crates/astra-devtools",
     "crates/astra",
