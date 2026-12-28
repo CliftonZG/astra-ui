@@ -42,3 +42,4 @@ pub mod swiftui_state;
 pub mod text_area;
 pub mod ui;
 pub mod viewport_3d;
+pub mod whiteboard;

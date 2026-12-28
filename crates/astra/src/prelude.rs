@@ -58,3 +58,8 @@ pub use crate::ui_widgets::classics::{
     PieMenuState, PieOutcome, PlumbPattern, PlumbPayload, PlumbRoute, Plumber, ResponderChain,
     ResponderId, SemanticZoomPolicy, TangleDoc, TangleModel, TangleVar, ZoomLevel, ZuiNode,
 };
+pub use crate::ui_widgets::whiteboard::{
+    AnchorSide, ArrowHead, BoardEditor, BoardElement, BoardScene, BoardShape, BoardTool,
+    ConnectorEndpoint, ConnectorRouting, ElementId, FillStyle, GroupId, InkSample, InkStyle,
+    RoughStyle, SnapGuide,
+};
