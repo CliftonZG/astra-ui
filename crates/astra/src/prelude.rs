@@ -82,3 +82,16 @@ pub use crate::ui_widgets::knowledge::{
     PdfHighlightRect, PropertyType, PropertyValue, ReviewRating, SlashCommandItem,
     SyntaxHighlighter, TokenKind, TriggerKind, VisibleBlockRow,
 };
+pub use crate::ui_widgets::ai_chat::{
+    approval_card_view, artifact_panel_view, chat_composer_view, chat_sidebar_view,
+    chat_thread_view, chat_with_artifact_shell, citation_pill_view, deep_research_card_view,
+    inline_diff_card_view, paint_voice_orb, reasoning_accordion_view, sources_rail_view,
+    subagent_lanes_view, terminal_output_card_view, tool_call_card_view, voice_live_hud_view,
+    ApprovalDecision, ApprovalRequest, ArtifactDoc, ArtifactKind, ArtifactTab, ArtifactVersion,
+    CanvasComment, ChatMessage, CitationSource, ComposerAttachment, ComposerState,
+    ConversationTree, DeepResearchProgress, DiffLine, DiffLineKind, InlineDiffCard,
+    MessageFeedback, MessageId, MessagePart, MessagePartRegistry, MessagePartRenderer,
+    MessageRole, ModelSpec, ReasoningTrace, ResearchStep, ResearchStepStatus, RiskLevel,
+    SidebarChatEntry, StreamPhase, SubagentLane, TerminalOutputCard, ThinkingEffort, ThinkingStep,
+    ToolCallCard, ToolCallStatus, VoiceLiveState, VoicePhase,
+};

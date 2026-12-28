@@ -1,3 +1,4 @@
+pub mod ai_chat;
 pub mod bindings;
 pub mod blueprint;
 pub mod canvas_paint;
