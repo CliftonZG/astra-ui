@@ -1,6 +1,7 @@
 pub mod bindings;
 pub mod canvas_paint;
 pub mod components;
+pub mod compose;
 pub mod data_viz;
 pub mod extra_ui;
 pub(crate) mod fields;
