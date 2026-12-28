@@ -46,3 +46,6 @@ pub mod text_area;
 pub mod ui;
 pub mod viewport_3d;
 pub mod whiteboard;
+pub mod creative_studio;
+pub mod ide;
+pub mod particles;

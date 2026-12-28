@@ -95,3 +95,23 @@ pub use crate::ui_widgets::ai_chat::{
     SidebarChatEntry, StreamPhase, SubagentLane, TerminalOutputCard, ThinkingEffort, ThinkingStep,
     ToolCallCard, ToolCallStatus, VoiceLiveState, VoicePhase,
 };
+pub use crate::ui_widgets::particles::{
+    paint_glow_halo, EmitterConfig, EmitterShape, ForceField, Particle, ParticlePreset,
+    ParticleShape, ParticleSystem, ScreenShake, ShockwaveEffect, TrailRibbonEffect,
+};
+pub use crate::ui_widgets::creative_studio::{
+    daw_mixer_view, figma_inspector_view, figma_layer_tree_view, hit_test_gizmo_axis,
+    paint_arrangement_timeline, paint_color_wheel, paint_design_rulers_and_distance,
+    paint_dope_sheet, paint_piano_roll, paint_shader_node_graph, paint_transform_gizmo,
+    paint_vu_meter, ArrangementClip, AutoLayoutProps, BlendMode, DawTrack, DawTransport,
+    DesignLayer, DesignLayerKind, DopeTrack, GizmoAxis, GizmoMode, KeyframeInterp, MidiNote,
+    NodeSocketType, NodeWire, PaintLayer, ShaderNode,
+};
+pub use crate::ui_widgets::ide::{
+    debugger_panel_view, filter_completions, git_source_control_view, ide_code_editor_view,
+    lsp_completion_popup_view, lsp_hover_card_view, merge_conflict_banner_view,
+    paint_code_minimap, problems_panel_view, workspace_search_panel_view, CompletionItem,
+    CompletionKind, DebugVariable, DebuggerState, DiagnosticSeverity, EditorCursor,
+    GitChangeEntry, GitFileStatus, GutterDiffKind, IdeCodeEditor, InlineDiagnostic,
+    StackFrameItem, WorkspaceSearchHit,
+};
