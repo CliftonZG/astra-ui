@@ -20,7 +20,8 @@ pub use crate::ui::{
     Icon, Spacer,
 };
 pub use crate::ui_widgets::canvas_paint::{
-    canvas_view, clear_canvas_painters, register_canvas_painter,
+    canvas_view, clear_canvas_painters, interactive_canvas_view, register_canvas_painter,
+    register_canvas_pointer_handler, CanvasPointerEvent,
 };
 pub use crate::ui_widgets::extra_ui::{
     badge, badge_count, badge_dot, chip, circular_progress, drag_value, dropdown_select,

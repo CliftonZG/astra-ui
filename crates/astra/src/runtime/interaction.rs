@@ -40,6 +40,8 @@ pub(crate) struct InteractionState {
     pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
     /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
     pub(crate) dragging_tab: Option<crate::layout::dock_input::DragTab>,
+    /// Active pointer drag on a named interactive `Canvas` (`node_id`, `name`, `rect`, `last_x`, `last_y`).
+    pub(crate) dragging_canvas: Option<(u64, String, astra_render::Rect, f32, f32)>,
     /// Concurrent active touch contacts keyed by `pointer_id`.
     pub(crate) active_touches: std::collections::BTreeMap<u64, ActiveTouch>,
     pub(crate) shift_held: bool,
@@ -52,6 +54,7 @@ impl InteractionState {
         self.dragging_split_id = None;
         self.split_drag_origin = None;
         self.dragging_tab = None;
+        self.dragging_canvas = None;
         self.active_touches.clear();
     }
 
@@ -76,6 +79,9 @@ impl InteractionState {
             .is_some_and(|d| d.node_id == id)
         {
             self.dragging_control = None;
+        }
+        if self.dragging_canvas.as_ref().is_some_and(|c| c.0 == id) {
+            self.dragging_canvas = None;
         }
         self.active_touches
             .retain(|_, touch| touch.target_id != Some(id));

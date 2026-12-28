@@ -330,7 +330,8 @@ fn collect_targets(
         || node.modifiers.cursor.is_some()
         || hover_styled
         || kind_focusable
-        || role_interactive;
+        || role_interactive
+        || kind == astra_widgets::WidgetKind::Canvas;
     if interactive || scrollable {
         if let Some(rect) = rect_for(node.id.0).and_then(|rect| {
             let expanded = if let Some(astra_widgets::ControlState::Dropdown(d)) =

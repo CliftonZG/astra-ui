@@ -227,6 +227,7 @@ dependencies = [
 name = "astra"
 version = "0.1.0"
 dependencies = [
+ "astra-3d",
  "astra-animation",
  "astra-devtools",
  "astra-macros",

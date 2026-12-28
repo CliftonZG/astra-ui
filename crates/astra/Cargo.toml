@@ -9,6 +9,7 @@ license = "MIT OR Apache-2.0"
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]
+astra-3d = { path = "../astra-3d" }
 astra-animation = { path = "../astra-animation" }
 astra-macros = { path = "../astra-macros" }
 astra-devtools = { path = "../astra-devtools" }

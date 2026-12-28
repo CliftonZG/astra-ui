@@ -129,6 +129,29 @@ impl AstraApp {
     pub fn dispatch_event(&mut self, event: UiEvent) -> EventOutcome {
         match event {
             UiEvent::PointerMove { x, y } => {
+                if let Some((_, ref name, rect, ref mut lx, ref mut ly)) =
+                    self.interaction.dragging_canvas
+                {
+                    let dx = x - *lx;
+                    let dy = y - *ly;
+                    *lx = x;
+                    *ly = y;
+                    let handled = crate::ui_widgets::canvas_paint::dispatch_canvas_pointer(
+                        name,
+                        crate::ui_widgets::canvas_paint::CanvasPointerEvent::Drag {
+                            x: x - rect.x,
+                            y: y - rect.y,
+                            dx,
+                            dy,
+                            rect,
+                        },
+                    );
+                    return EventOutcome {
+                        action: None,
+                        needs_redraw: handled,
+                        handled,
+                    };
+                }
                 if self.dragging_scrollbar.is_some() {
                     let changed = self.drag_scrollbar(x, y);
                     return EventOutcome {
@@ -185,6 +208,35 @@ impl AstraApp {
                 }
                 if let Some(out) = self.begin_scrollbar_drag(x, y) {
                     return out;
+                }
+                if let Some(target) = self.hit_targets.hit_test(x, y).cloned() {
+                    if let Some(node) = self.nodes.get(&target.id) {
+                        if node.typed_kind() == astra_widgets::WidgetKind::Canvas
+                            && node.label.as_deref().is_some_and(
+                                crate::ui_widgets::canvas_paint::has_canvas_pointer_handler,
+                            )
+                        {
+                            let name = node.label.as_deref().unwrap_or_default().to_owned();
+                            let rect = target.rect;
+                            let handled = crate::ui_widgets::canvas_paint::dispatch_canvas_pointer(
+                                &name,
+                                crate::ui_widgets::canvas_paint::CanvasPointerEvent::Down {
+                                    x: x - rect.x,
+                                    y: y - rect.y,
+                                    rect,
+                                },
+                            );
+                            if handled {
+                                self.interaction.dragging_canvas =
+                                    Some((target.id, name, rect, x, y));
+                                return EventOutcome {
+                                    action: None,
+                                    needs_redraw: true,
+                                    handled: true,
+                                };
+                            }
+                        }
+                    }
                 }
                 let prev_focus = self.hit_targets.focused_id();
                 let action = self.pointer_click(x, y);
@@ -270,6 +322,20 @@ impl AstraApp {
                 click_count,
             } => self.dispatch_pointer_button_down(x, y, button, click_count),
             UiEvent::PointerUp | UiEvent::PointerButtonUp { button: PointerButton::Primary } => {
+                let was_canvas_drag = if let Some((_, name, rect, lx, ly)) =
+                    self.interaction.dragging_canvas.take()
+                {
+                    crate::ui_widgets::canvas_paint::dispatch_canvas_pointer(
+                        &name,
+                        crate::ui_widgets::canvas_paint::CanvasPointerEvent::Up {
+                            x: lx - rect.x,
+                            y: ly - rect.y,
+                            rect,
+                        },
+                    )
+                } else {
+                    false
+                };
                 let was_sb_drag = self.end_scrollbar_drag();
                 let tab_action = self.commit_tab_drag();
                 let was_tab_drag = tab_action.is_some();
@@ -279,8 +345,9 @@ impl AstraApp {
                 self.interaction.split_drag_origin = None;
                 EventOutcome {
                     action: tab_action,
-                    needs_redraw: was_tab_drag || was_sb_drag || was_ctrl_drag,
-                    handled: was_text_drag
+                    needs_redraw: was_canvas_drag || was_tab_drag || was_sb_drag || was_ctrl_drag,
+                    handled: was_canvas_drag
+                        || was_text_drag
                         || was_split_drag
                         || was_tab_drag
                         || was_sb_drag
@@ -295,6 +362,34 @@ impl AstraApp {
                 dy,
                 phase,
             } => {
+                if let Some(target) = self.hit_targets.hit_test(x, y).cloned() {
+                    if let Some(node) = self.nodes.get(&target.id) {
+                        if node.typed_kind() == astra_widgets::WidgetKind::Canvas
+                            && node.label.as_deref().is_some_and(
+                                crate::ui_widgets::canvas_paint::has_canvas_pointer_handler,
+                            )
+                        {
+                            let cname = node.label.as_deref().unwrap_or_default();
+                            let handled = crate::ui_widgets::canvas_paint::dispatch_canvas_pointer(
+                                cname,
+                                crate::ui_widgets::canvas_paint::CanvasPointerEvent::Wheel {
+                                    x: x - target.rect.x,
+                                    y: y - target.rect.y,
+                                    dx,
+                                    dy,
+                                    rect: target.rect,
+                                },
+                            );
+                            if handled {
+                                return EventOutcome {
+                                    action: None,
+                                    needs_redraw: true,
+                                    handled: true,
+                                };
+                            }
+                        }
+                    }
+                }
                 let changed = self.handle_scroll(x, y, dx, dy, phase);
                 EventOutcome {
                     action: None,
