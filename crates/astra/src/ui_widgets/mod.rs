@@ -17,6 +17,7 @@ pub mod kit;
 pub mod media;
 pub mod menus;
 pub mod motion;
+pub mod nav_host;
 pub mod os_controls;
 pub mod overlay_hud;
 pub mod patterns;
