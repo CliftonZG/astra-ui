@@ -5,6 +5,7 @@ struct TextInstance {
     float4 rect_ndc [[attribute(0)]]; // x0, y0 (top-left), x1, y1 (bottom-right)
     float4 uv_rect [[attribute(1)]];  // u0, v0, u1, v1
     float4 color [[attribute(2)]];
+    float4 rot_xform [[attribute(3)]]; // theta_rad, pivot_x_ndc, pivot_y_ndc, vw / vh
 };
 
 struct Varying {
@@ -15,8 +16,18 @@ struct Varying {
 
 vertex Varying vs_text(TextInstance inst [[stage_in]], uint vid [[vertex_id]]) {
     float2 t = float2((vid & 1) ? 1.0 : 0.0, (vid & 2) ? 1.0 : 0.0);
+    float2 pos = mix(inst.rect_ndc.xy, inst.rect_ndc.zw, t);
+    if (inst.rot_xform.x != 0.0) {
+        float2 d = pos - inst.rot_xform.yz;
+        float aspect = max(inst.rot_xform.w, 1e-4);
+        float2 sq = float2(d.x * aspect, d.y);
+        float c = cos(inst.rot_xform.x);
+        float s = sin(inst.rot_xform.x);
+        float2 r = float2(sq.x * c - sq.y * s, sq.x * s + sq.y * c);
+        pos = inst.rot_xform.yz + float2(r.x / aspect, r.y);
+    }
     Varying out;
-    out.position = float4(mix(inst.rect_ndc.xy, inst.rect_ndc.zw, t), 0.0, 1.0);
+    out.position = float4(pos, 0.0, 1.0);
     out.uv = mix(inst.uv_rect.xy, inst.uv_rect.zw, t);
     out.color = inst.color;
     return out;

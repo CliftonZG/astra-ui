@@ -234,7 +234,8 @@ impl WgpuBackend {
                 label: Some("astra-direct-encoder"),
             });
 
-        // Single render pass directly into the swapchain: zero offscreen textures, zero copies.
+        // Single render pass for backdrop + pre-glass geometry; then replay post-glass geometry
+        // and images in exact interleaved painter order (zero offscreen textures, zero copies).
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("astra-direct-pass"),
@@ -262,26 +263,34 @@ impl WgpuBackend {
                 &self.ov_pre_scratch.ranges,
                 target_size,
             );
-            self.draw_ranges(
-                &mut pass,
-                self.overlay_vbuf.buffer(),
-                &self.ov_scratch.ranges,
-                target_size,
-            );
         }
 
-        if !self.overlay_image_batches.is_empty() {
+        let overlay_img_draws = if !self.overlay_image_batches.is_empty() {
             if let Some(pipe) = self.image_pipeline.as_mut() {
-                let draws = pipe.upload_batches(
+                pipe.upload_batches(
                     &self.gpu.device,
                     &self.gpu.queue,
                     &self.overlay_image_batches,
-                );
-                if !draws.is_empty() {
-                    self.record_overlay_images(&mut encoder, &swap_view, target_size, draws);
-                }
+                )
+            } else {
+                Vec::new()
             }
-        }
+        } else {
+            Vec::new()
+        };
+        self.record_ordered_ops(
+            &mut encoder,
+            &swap_view,
+            target_size,
+            &self.overlay_post_order,
+            super::layers_pass::OrderedPhaseData {
+                geom_vbuf: self.overlay_vbuf.buffer(),
+                geom_ranges: &self.ov_scratch.ranges,
+                img_batches: &self.overlay_image_batches,
+                img_draws: &overlay_img_draws,
+                label: "astra-direct-overlay-pass",
+            },
+        );
         self.render_overlay_videos(&mut encoder, &swap_view, target_size);
 
         self.gpu.queue.submit(std::iter::once(encoder.finish()));

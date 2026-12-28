@@ -9,7 +9,7 @@ use super::vector::{
     push_metal_wavy_underline,
 };
 use crate::encoders::draw::{push_metal_quad, push_metal_quad_styled};
-use crate::encoders::text::{map_text_style, push_metal_glyph_quad};
+use crate::encoders::text::{map_text_style, push_metal_glyph_quad, push_metal_glyph_quad_rotated};
 use crate::pipelines::glass::MetalGlassVertex;
 use crate::pipelines::gradient::MetalGradientVertex;
 use crate::pipelines::image::MetalImageVertex;
@@ -334,7 +334,87 @@ fn encode_command(
                 }
             }
         }
-        DrawCommand::GradientTextRun { .. } | DrawCommand::RotatedTextRun { .. } => {}
+        DrawCommand::GradientTextRun {
+            rect,
+            text,
+            font_size,
+            start_color,
+            end_color,
+            ..
+        } => {
+            let shaped = text_engine.shape_line_cached_polarity(
+                text,
+                cfg.default_style,
+                *font_size,
+                dpi,
+                is_light_on_dark(*start_color),
+            );
+            let total_w = shaped.width.max(1.0);
+            let c0 = color_to_linear(*start_color, opacity);
+            let c1 = color_to_linear(*end_color, opacity);
+            let ox = (rect.x * dpi).round() / dpi;
+            let oy = ((rect.y + (rect.height - shaped.line_height) * 0.5) * dpi).round() / dpi;
+            let out = plan.text(scissor);
+            for g in &shaped.glyphs {
+                let r = &g.region;
+                let t = (g.x / total_w).clamp(0.0, 1.0);
+                let col = ColorRgba {
+                    r: c0.r + (c1.r - c0.r) * t,
+                    g: c0.g + (c1.g - c0.g) * t,
+                    b: c0.b + (c1.b - c0.b) * t,
+                    a: c0.a + (c1.a - c0.a) * t,
+                };
+                let gr = Rect::new(
+                    ox + g.x,
+                    oy + g.y,
+                    r.width as f32 * g.scale / dpi,
+                    r.height as f32 * g.scale / dpi,
+                );
+                push_metal_glyph_quad(out, gr, (r.u0, r.v0, r.u1, r.v1), vp, col);
+            }
+        }
+        DrawCommand::RotatedTextRun {
+            origin,
+            angle_deg,
+            text,
+            font_size,
+            color,
+            ..
+        } => {
+            let shaped = text_engine.shape_line_cached_polarity(
+                text,
+                cfg.default_style,
+                *font_size,
+                dpi,
+                is_light_on_dark(*color),
+            );
+            let col = color_to_linear(*color, opacity);
+            let vw = vp.0.max(1.0);
+            let vh = vp.1.max(1.0);
+            let pivot_x = (origin[0] / vw) * 2.0 - 1.0;
+            let pivot_y = 1.0 - (origin[1] / vh) * 2.0;
+            let rot_xform = [-angle_deg.to_radians(), pivot_x, pivot_y, vw / vh];
+            let ox = (origin[0] * dpi).round() / dpi;
+            let oy = (origin[1] * dpi).round() / dpi;
+            let out = plan.text(scissor);
+            for g in &shaped.glyphs {
+                let r = &g.region;
+                let gr = Rect::new(
+                    ox + g.x,
+                    oy + g.y,
+                    r.width as f32 * g.scale / dpi,
+                    r.height as f32 * g.scale / dpi,
+                );
+                push_metal_glyph_quad_rotated(
+                    out,
+                    gr,
+                    (r.u0, r.v0, r.u1, r.v1),
+                    vp,
+                    col,
+                    rot_xform,
+                );
+            }
+        }
         DrawCommand::Hairline { x0, y0, x1, y1, color } => {
             push_metal_hairline(plan.quads(scissor), (*x0, *y0), (*x1, *y1), vp, dpi, color_to_linear(*color, opacity));
         }

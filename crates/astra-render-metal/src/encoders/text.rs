@@ -34,6 +34,19 @@ pub fn push_metal_glyph_quad(
     viewport: (f32, f32),
     color: ColorRgba,
 ) {
+    push_metal_glyph_quad_rotated(out, rect, uv, viewport, color, [0.0; 4]);
+}
+
+/// Appends 1 instanced glyph descriptor with optional shader rotation
+/// `[theta_rad, pivot_x_ndc, pivot_y_ndc, aspect_w_over_h]`.
+pub fn push_metal_glyph_quad_rotated(
+    out: &mut Vec<MetalTextVertex>,
+    rect: Rect,
+    uv: (f32, f32, f32, f32),
+    viewport: (f32, f32),
+    color: ColorRgba,
+    rot_xform: [f32; 4],
+) {
     let vw = viewport.0.max(1.0);
     let vh = viewport.1.max(1.0);
     let x0 = (rect.x / vw) * 2.0 - 1.0;
@@ -45,6 +58,7 @@ pub fn push_metal_glyph_quad(
         rect_ndc: [x0, y0, x1, y1],
         uv_rect: [uv.0, uv.1, uv.2, uv.3],
         color: [color.r, color.g, color.b, color.a],
+        rot_xform,
     });
 }
 

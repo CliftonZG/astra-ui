@@ -20,7 +20,7 @@ use crate::gpu_cache::{GpuFrameStats, LayerSurfaceCache, ReusableVertexBuffer};
 use crate::gpu_context::GpuContext;
 use crate::image_pipeline::{ImageDrawBatch, ImagePipeline};
 use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache, NodeUpdateCtx};
-use crate::tessellator::{srgb_to_linear, tessellate_display_list_with_effects, DrawBatch};
+use crate::tessellator::{srgb_to_linear, tessellate_display_list_with_effects, BatchOp, DrawBatch};
 use crate::video::{VideoPipeline, VideoTexturePool};
 use video_pass::VideoDrawCmd;
 
@@ -63,6 +63,8 @@ pub struct WgpuBackend {
     overlay_glass_batches: Vec<GlassBatch>,
     backdrop_image_batches: Vec<ImageDrawBatch>,
     overlay_image_batches: Vec<ImageDrawBatch>,
+    overlay_pre_order: Vec<BatchOp>,
+    overlay_post_order: Vec<BatchOp>,
     overlay_video_cmds: Vec<VideoDrawCmd>,
     bd_scratch: present::BatchScratch,
     ov_pre_scratch: present::BatchScratch,
@@ -235,6 +237,8 @@ impl WgpuBackend {
         self.overlay_glass_batches.clear();
         self.backdrop_image_batches.clear();
         self.overlay_image_batches.clear();
+        self.overlay_pre_order.clear();
+        self.overlay_post_order.clear();
         self.overlay_video_cmds.clear();
     }
 
@@ -285,10 +289,22 @@ impl WgpuBackend {
                 self.effect_quality,
             );
         }
+        let pre_g_off = self.overlay_pre_batches.len();
+        let pre_i_off = self.backdrop_image_batches.len();
+        let post_g_off = self.overlay_batches.len();
+        let post_i_off = self.overlay_image_batches.len();
         self.overlay_pre_batches.extend(layer.pre_glass);
         self.overlay_glass_batches.extend(layer.glass);
         self.backdrop_image_batches.extend(layer.pre_glass_images);
         self.overlay_image_batches.extend(layer.images);
+        self.overlay_pre_order.extend(layer.pre_order.into_iter().map(|op| match op {
+            BatchOp::Geometry(i) => BatchOp::Geometry(i + pre_g_off),
+            BatchOp::Image(i) => BatchOp::Image(i + pre_i_off),
+        }));
+        self.overlay_post_order.extend(layer.post_order.into_iter().map(|op| match op {
+            BatchOp::Geometry(i) => BatchOp::Geometry(i + post_g_off),
+            BatchOp::Image(i) => BatchOp::Image(i + post_i_off),
+        }));
         self.overlay_video_cmds.extend(layer.videos);
         self.overlay_batches.extend(layer.post_glass);
     }

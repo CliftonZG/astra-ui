@@ -74,6 +74,15 @@ pub struct DrawBatch {
     pub vertices: Vec<Vertex>,
 }
 
+/// Painter-ordered draw operation within a pre-glass or post-glass phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchOp {
+    /// Draw geometry batch at this index inside `pre_glass` / `post_glass`.
+    Geometry(usize),
+    /// Draw image batch at this index inside `pre_glass_images` / `images`.
+    Image(usize),
+}
+
 /// Painter-ordered output of [`tessellate_display_list_with_effects`].
 #[derive(Debug, Clone, Default)]
 pub struct TessellatedLayer {
@@ -87,6 +96,10 @@ pub struct TessellatedLayer {
     pub pre_glass_images: Vec<ImageDrawBatch>,
     /// Rounded-corner RGBA8 image quads emitted *after* glass surfaces (or when no glass is active).
     pub images: Vec<ImageDrawBatch>,
+    /// Exact interleaved painter order for `pre_glass` + `pre_glass_images`.
+    pub pre_order: Vec<BatchOp>,
+    /// Exact interleaved painter order for `post_glass` + `images`.
+    pub post_order: Vec<BatchOp>,
     /// Video surfaces emitted via [`DrawCommand::VideoSurface`].
     pub videos: Vec<VideoDrawCmd>,
 }
@@ -145,6 +158,8 @@ pub fn tessellate_display_list_with_effects(
     }];
     let mut pre_image_batches: Vec<ImageDrawBatch> = Vec::new();
     let mut image_batches: Vec<ImageDrawBatch> = Vec::new();
+    let mut pre_order: Vec<BatchOp> = vec![BatchOp::Geometry(0)];
+    let mut post_order: Vec<BatchOp> = vec![BatchOp::Geometry(0)];
     let mut video_cmds: Vec<VideoDrawCmd> = Vec::new();
 
     for cmd in &list.commands {
@@ -737,16 +752,25 @@ pub fn tessellate_display_list_with_effects(
                 let mut vertices = Vec::with_capacity(6);
                 push_image_quad(&mut vertices, *rect, w, h, 0.0, opacity);
                 if !vertices.is_empty() {
-                    let target = if seen_glass {
-                        &mut image_batches
+                    let clip = clip_stack.last().copied();
+                    let (target, order) = if seen_glass {
+                        (&mut image_batches, &mut post_order)
                     } else {
-                        &mut pre_image_batches
+                        (&mut pre_image_batches, &mut pre_order)
                     };
+                    let img_idx = target.len();
                     target.push(ImageDrawBatch {
-                        clip: clip_stack.last().copied(),
+                        clip,
                         texture_id: *texture_id,
                         vertices,
                     });
+                    order.push(BatchOp::Image(img_idx));
+                    let next_geom_idx = batches.len();
+                    batches.push(DrawBatch {
+                        clip,
+                        vertices: Vec::new(),
+                    });
+                    order.push(BatchOp::Geometry(next_geom_idx));
                 }
             }
             DrawCommand::RoundedImage {
@@ -758,16 +782,25 @@ pub fn tessellate_display_list_with_effects(
                 let mut vertices = Vec::with_capacity(6);
                 push_image_quad(&mut vertices, *rect, w, h, *radius, tint.a * opacity);
                 if !vertices.is_empty() {
-                    let target = if seen_glass {
-                        &mut image_batches
+                    let clip = clip_stack.last().copied();
+                    let (target, order) = if seen_glass {
+                        (&mut image_batches, &mut post_order)
                     } else {
-                        &mut pre_image_batches
+                        (&mut pre_image_batches, &mut pre_order)
                     };
+                    let img_idx = target.len();
                     target.push(ImageDrawBatch {
-                        clip: clip_stack.last().copied(),
+                        clip,
                         texture_id: *texture_id,
                         vertices,
                     });
+                    order.push(BatchOp::Image(img_idx));
+                    let next_geom_idx = batches.len();
+                    batches.push(DrawBatch {
+                        clip,
+                        vertices: Vec::new(),
+                    });
+                    order.push(BatchOp::Geometry(next_geom_idx));
                 }
             }
             DrawCommand::VideoSurface {
@@ -791,19 +824,51 @@ pub fn tessellate_display_list_with_effects(
         }
     }
 
-    pre_batches.retain(|b| !b.vertices.is_empty());
-    post_batches.retain(|b| !b.vertices.is_empty());
+    let compact = |batches: &mut Vec<DrawBatch>, order: &mut Vec<BatchOp>| {
+        let mut remap = Vec::with_capacity(batches.len());
+        let mut next = 0usize;
+        for b in batches.iter() {
+            if !b.vertices.is_empty() {
+                remap.push(Some(next));
+                next += 1;
+            } else {
+                remap.push(None);
+            }
+        }
+        batches.retain(|b| !b.vertices.is_empty());
+        order.retain_mut(|op| match op {
+            BatchOp::Geometry(idx) => {
+                if let Some(new_idx) = remap.get(*idx).copied().flatten() {
+                    *idx = new_idx;
+                    true
+                } else {
+                    false
+                }
+            }
+            BatchOp::Image(_) => true,
+        });
+    };
+    compact(&mut pre_batches, &mut pre_order);
+    compact(&mut post_batches, &mut post_order);
     glass_batches.retain(|b| !b.vertices.is_empty());
     if !seen_glass {
-        // No glass in this layer: keep everything in post_glass for zero extra passes.
+        // No glass in this layer: merge into post_glass while preserving exact interleaved order.
+        let geom_off = pre_batches.len();
+        let img_off = pre_image_batches.len();
         pre_batches.extend(post_batches);
         pre_image_batches.extend(image_batches);
+        pre_order.extend(post_order.into_iter().map(|op| match op {
+            BatchOp::Geometry(i) => BatchOp::Geometry(i + geom_off),
+            BatchOp::Image(i) => BatchOp::Image(i + img_off),
+        }));
         return TessellatedLayer {
             pre_glass: Vec::new(),
             glass: Vec::new(),
             post_glass: pre_batches,
             pre_glass_images: Vec::new(),
             images: pre_image_batches,
+            pre_order: Vec::new(),
+            post_order: pre_order,
             videos: video_cmds,
         };
     }
@@ -813,6 +878,8 @@ pub fn tessellate_display_list_with_effects(
         post_glass: post_batches,
         pre_glass_images: pre_image_batches,
         images: image_batches,
+        pre_order,
+        post_order,
         videos: video_cmds,
     }
 }

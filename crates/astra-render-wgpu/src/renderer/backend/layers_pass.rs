@@ -182,42 +182,22 @@ impl WgpuBackend {
             );
         }
 
-        // 1b. Render pre-glass geometry (parent backgrounds/scrims) before pre-glass backdrop images
-        // so a container's `.background(...)` never paints over its own child backdrop image.
-        if !self.ov_pre_scratch.verts.is_empty() {
-            if let Some(layers) = self.layers.as_ref() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("astra-backdrop-pre-pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &layers.backdrop_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                self.draw_ranges(
-                    &mut pass,
-                    self.overlay_pre_vbuf.buffer(),
-                    &self.ov_pre_scratch.ranges,
-                    draw_size,
-                );
-            }
-        }
-        if !backdrop_img_draws.is_empty() {
-            if let Some(layers) = self.layers.as_ref() {
-                self.record_image_batches(
-                    &mut encoder,
-                    &layers.backdrop_view,
-                    draw_size,
-                    &self.backdrop_image_batches,
-                    backdrop_img_draws,
-                );
-            }
+        // 1b. Render pre-glass geometry & backdrop images in exact interleaved painter order
+        // (parent backgrounds -> child backdrop images -> scrims -> glass).
+        if let Some(layers) = self.layers.as_ref() {
+            self.record_ordered_ops(
+                &mut encoder,
+                &layers.backdrop_view,
+                draw_size,
+                &self.overlay_pre_order,
+                OrderedPhaseData {
+                    geom_vbuf: self.overlay_pre_vbuf.buffer(),
+                    geom_ranges: &self.ov_pre_scratch.ranges,
+                    img_batches: &self.backdrop_image_batches,
+                    img_draws: &backdrop_img_draws,
+                    label: "astra-backdrop-pre-pass",
+                },
+            );
         }
 
         // 2. Copy retained backdrop -> composed layer & mark cached glass blur pyramid dirty.
@@ -262,40 +242,21 @@ impl WgpuBackend {
             }
         }
 
-        // 5. Draw overlay UI text/controls and images on top of composed layer.
-        if !self.ov_scratch.verts.is_empty() {
-            if let Some(layers) = self.layers.as_ref() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("astra-overlay-pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &layers.composed_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                self.draw_ranges(
-                    &mut pass,
-                    self.overlay_vbuf.buffer(),
-                    &self.ov_scratch.ranges,
-                    draw_size,
-                );
-            }
-        }
-        if !overlay_img_draws.is_empty() {
-            if let Some(layers) = self.layers.as_ref() {
-                self.record_overlay_images(
-                    &mut encoder,
-                    &layers.composed_view,
-                    draw_size,
-                    overlay_img_draws,
-                );
-            }
+        // 5. Draw overlay UI text/controls and images in exact interleaved painter order.
+        if let Some(layers) = self.layers.as_ref() {
+            self.record_ordered_ops(
+                &mut encoder,
+                &layers.composed_view,
+                draw_size,
+                &self.overlay_post_order,
+                OrderedPhaseData {
+                    geom_vbuf: self.overlay_vbuf.buffer(),
+                    geom_ranges: &self.ov_scratch.ranges,
+                    img_batches: &self.overlay_image_batches,
+                    img_draws: &overlay_img_draws,
+                    label: "astra-overlay-pass",
+                },
+            );
         }
         if let Some(view) = self.layers.as_ref().map(|l| l.composed_view.clone()) {
             self.render_overlay_videos(&mut encoder, &view, draw_size);
@@ -463,23 +424,95 @@ impl WgpuBackend {
         self.stats.damage_pixels = damage_px;
         self.stats.total_pixels = total_px;
     }
+}
 
-    pub(super) fn record_overlay_images(
+pub(super) struct OrderedPhaseData<'a> {
+    pub geom_vbuf: &'a wgpu::Buffer,
+    pub geom_ranges: &'a [(Option<Rect>, u32, u32)],
+    pub img_batches: &'a [crate::ImageDrawBatch],
+    pub img_draws: &'a [(usize, u64, u64, u32)],
+    pub label: &'static str,
+}
+
+impl WgpuBackend {
+    pub(super) fn record_ordered_ops(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         target_view: &wgpu::TextureView,
         target_size: (u32, u32),
-        draws: Vec<(usize, u64, u64, u32)>,
+        order: &[crate::BatchOp],
+        phase: OrderedPhaseData<'_>,
     ) {
-        self.record_image_batches(
-            encoder,
-            target_view,
-            target_size,
-            &self.overlay_image_batches,
-            draws,
-        );
+        let mut cursor = 0usize;
+        while cursor < order.len() {
+            match order[cursor] {
+                crate::BatchOp::Geometry(_) => {
+                    let start = cursor;
+                    while cursor < order.len()
+                        && matches!(order[cursor], crate::BatchOp::Geometry(_))
+                    {
+                        cursor += 1;
+                    }
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some(phase.label),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: target_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                    });
+                    for op in &order[start..cursor] {
+                        if let crate::BatchOp::Geometry(idx) = *op {
+                            if let Some(&range) = phase.geom_ranges.get(idx) {
+                                self.draw_ranges(
+                                    &mut pass,
+                                    phase.geom_vbuf,
+                                    &[range],
+                                    target_size,
+                                );
+                            }
+                        }
+                    }
+                }
+                crate::BatchOp::Image(_) => {
+                    let start = cursor;
+                    while cursor < order.len()
+                        && matches!(order[cursor], crate::BatchOp::Image(_))
+                    {
+                        cursor += 1;
+                    }
+                    let mut slice_draws = Vec::new();
+                    for op in &order[start..cursor] {
+                        if let crate::BatchOp::Image(idx) = *op {
+                            if let Some(d) =
+                                phase.img_draws.iter().copied().find(|&(bi, ..)| bi == idx)
+                            {
+                                slice_draws.push(d);
+                            }
+                        }
+                    }
+                    if !slice_draws.is_empty() {
+                        self.record_image_batches(
+                            encoder,
+                            target_view,
+                            target_size,
+                            phase.img_batches,
+                            slice_draws,
+                        );
+                    }
+                }
+            }
+        }
     }
+}
 
+impl WgpuBackend {
     pub(super) fn record_image_batches(
         &self,
         encoder: &mut wgpu::CommandEncoder,

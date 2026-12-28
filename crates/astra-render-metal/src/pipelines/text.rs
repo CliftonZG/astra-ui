@@ -1,6 +1,6 @@
 //! Direct native Metal instanced glyph-atlas text pipeline (`shaders/text.metal`).
 
-/// Instanced glyph layout matching `shaders/text.metal` (48 bytes/glyph vs 192 bytes previously).
+/// Instanced glyph layout matching `shaders/text.metal` (64 bytes/glyph).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalTextVertex {
@@ -10,6 +10,8 @@ pub struct MetalTextVertex {
     pub uv_rect: [f32; 4],
     /// Linear RGBA tint color.
     pub color: [f32; 4],
+    /// Optional rotation `[theta_rad, pivot_x_ndc, pivot_y_ndc, aspect_w_over_h]`.
+    pub rot_xform: [f32; 4],
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -52,6 +54,7 @@ pub mod native {
             set_attr(0, MTLVertexFormat::Float4, 0);
             set_attr(1, MTLVertexFormat::Float4, 16);
             set_attr(2, MTLVertexFormat::Float4, 32);
+            set_attr(3, MTLVertexFormat::Float4, 48);
 
             let layout = vdesc.layouts().object_at(0).expect("text instance layout 0");
             layout.set_stride(std::mem::size_of::<MetalTextVertex>() as u64);
@@ -109,7 +112,7 @@ pub mod native {
 
         #[test]
         fn msl_text_pipeline_and_atlas_compile_on_native_metal() {
-            assert_eq!(std::mem::size_of::<MetalTextVertex>(), 48);
+            assert_eq!(std::mem::size_of::<MetalTextVertex>(), 64);
             let device = Device::system_default().expect("Metal device");
             let pipeline = TextPipeline::new(&device, MTLPixelFormat::BGRA8Unorm_sRGB)
                 .expect("compile MSL text pipeline");

@@ -43,8 +43,8 @@ pub use video::{
     VideoQuadParams, VideoTexturePool, VideoUvRect, VideoVertex,
 };
 pub use tessellator::{
-    srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
-    TessellatedLayer, Vertex,
+    srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, BatchOp,
+    DrawBatch, TessellatedLayer, Vertex,
 };
 pub use window_chrome::{
     apply_cursor_style, apply_unified_titlebar, install_fullscreen_transition_observer,

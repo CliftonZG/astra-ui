@@ -184,6 +184,8 @@ impl WgpuBackend {
             overlay_glass_batches: Vec::new(),
             backdrop_image_batches: Vec::new(),
             overlay_image_batches: Vec::new(),
+            overlay_pre_order: Vec::new(),
+            overlay_post_order: Vec::new(),
             overlay_video_cmds: Vec::new(),
             bd_scratch: super::present::BatchScratch::default(),
             ov_pre_scratch: super::present::BatchScratch::default(),
