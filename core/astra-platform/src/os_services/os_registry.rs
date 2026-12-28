@@ -36,6 +36,16 @@ impl OsServiceRegistry {
         Self::default()
     }
 
+    /// Creates a registry pre-loaded with [`super::alarm_dispatch::CrossPlatformClockService::for_current_os`]
+    /// and [`super::os_apis::MockOsBackend`] so apps can call OS APIs immediately.
+    #[must_use]
+    pub fn with_default_host() -> Self {
+        let mut reg = Self::new();
+        reg.register_service(super::alarm_dispatch::CrossPlatformClockService::for_current_os());
+        reg.register_service(super::os_apis::MockOsBackend::default());
+        reg
+    }
+
     /// Registers a concrete typed OS service (e.g. `MockOsBackend`, `MacOsClockBridge`).
     pub fn register_service<T: Any + 'static>(&mut self, service: T) {
         self.typed.insert(TypeId::of::<T>(), Box::new(service));
