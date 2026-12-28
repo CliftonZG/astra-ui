@@ -22,6 +22,8 @@ use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_render::DisplayList;
 use std::time::Duration;
 
+mod a11y_audit;
+pub use a11y_audit::A11yViolation;
 mod automation;
 mod preview;
 pub use preview::{PreviewCell, PreviewCellsExt, PreviewEnv, PreviewMatrix, ThemeVariant};

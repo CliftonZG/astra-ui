@@ -1,4 +1,5 @@
 pub(crate) mod commands;
+pub mod command_history;
 pub(crate) mod control_drag;
 pub(crate) mod control_input;
 #[cfg(test)]
@@ -19,6 +20,7 @@ pub(crate) mod rect_map;
 pub(crate) mod resource_runtime;
 pub mod resources;
 pub(crate) mod retained;
+pub mod nav_guard;
 pub mod nav_stack;
 pub mod router;
 pub(crate) mod structural;
