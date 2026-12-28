@@ -1,6 +1,7 @@
 pub mod bindings;
 pub mod blueprint;
 pub mod canvas_paint;
+pub mod classics;
 pub mod components;
 pub mod compose;
 pub mod compose_anim;

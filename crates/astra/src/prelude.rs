@@ -51,3 +51,9 @@ pub use astra_widgets::{
     DockView, EitherView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect,
     SemanticsRoleTag, SplitAxis, Text, TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
 };
+pub use crate::ui_widgets::classics::{
+    render_hyper_stack, render_zui, BackgroundSpec, CardSpec, Command, CommandResult,
+    ConstraintSystem, GeoConstraint, GeoPoint, GeoPointId, HaloAction, HyperStack, MorphicHalo,
+    MorphicOverlayState, PatchError, PatchGraph, PatchNodeId, PatchOp, ResponderChain,
+    ResponderId, SemanticZoomPolicy, ZoomLevel, ZuiNode,
+};
