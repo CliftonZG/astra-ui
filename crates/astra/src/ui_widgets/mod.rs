@@ -19,6 +19,7 @@ pub mod menus;
 pub mod motion;
 pub mod nav_host;
 pub mod os_controls;
+pub mod osk;
 pub mod overlay_hud;
 pub mod patterns;
 pub mod rich_surface;
