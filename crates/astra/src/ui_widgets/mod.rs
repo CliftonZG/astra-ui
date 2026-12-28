@@ -20,6 +20,7 @@ pub mod motion;
 pub mod os_controls;
 pub mod overlay_hud;
 pub mod patterns;
+pub mod rich_surface;
 pub mod rich_text;
 pub mod rich_widgets;
 pub mod shaders;

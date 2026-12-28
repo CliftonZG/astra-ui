@@ -32,10 +32,12 @@ pub mod retained;
 pub mod tree_sys;
 
 pub use core::scale::PixelScale;
-pub use core::{backend, display_list, image_source, rich_text, transform, video_source};
+pub use core::{backend, display_list, geometry, image_source, rich_text, transform, video_source};
 pub use image_source::{allocate_image_id, submit_rgba_image, take_pending_rgba_images, PendingRgbaImage};
 pub use video_source::{allocate_video_surface_id, submit_video_frame, take_pending_video_frames, PendingVideoFrame, VideoPixelFormat, VideoPlanes};
-pub use fx::{effects, interaction};
+pub use fx::{effects, interaction, oklab, surface_fx};
+pub use oklab::{lerp_oklab, Oklab};
+pub use surface_fx::{sample_gradient_stops, translate_path, BlendMode, BorderEdges, FillRule, GradientStop, PathCmd, StrokeCap, StrokeJoin, VectorPath};
 #[allow(unused_imports)]
 pub(crate) use tree_sys::tree_lifecycle;
 pub use tree_sys::{damage, resources, tree};

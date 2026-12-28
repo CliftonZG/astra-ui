@@ -258,6 +258,22 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
                 color: to_rgb(soft),
             })
         }
+        DrawCommand::SquircleRect { rect, color, .. } => Some(EmbeddedOp::FillRect {
+            region: rect_to_display_region(*rect),
+            color: to_rgb(*color),
+        }),
+        DrawCommand::MultiLinearGradient { rect, stops, .. }
+        | DrawCommand::ConicGradient { rect, stops, .. } => Some(EmbeddedOp::FillRect {
+            region: rect_to_display_region(*rect),
+            color: to_rgb(astra_render::sample_gradient_stops(stops, 0.5)),
+        }),
+        DrawCommand::BorderSides { .. }
+        | DrawCommand::InnerShadow { .. }
+        | DrawCommand::GrainOverlay { .. }
+        | DrawCommand::GradientMask { .. }
+        | DrawCommand::PathFill { .. }
+        | DrawCommand::PathStroke { .. }
+        | DrawCommand::PushLayerBlend { .. } => None,
         DrawCommand::ChamferRect { rect, color, .. } => Some(EmbeddedOp::FillRect {
             region: rect_to_display_region(*rect),
             color: to_rgb(*color),

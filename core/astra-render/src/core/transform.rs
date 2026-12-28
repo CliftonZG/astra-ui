@@ -69,6 +69,36 @@ impl DrawCommand {
             Self::Shadow { rect, radius, blur, color } => Self::Shadow {
                 rect: rect.translate(dx, dy), radius: *radius, blur: *blur, color: *color,
             },
+            Self::SquircleRect { rect, radius, smoothing, color } => Self::SquircleRect {
+                rect: rect.translate(dx, dy), radius: *radius, smoothing: *smoothing, color: *color,
+            },
+            Self::MultiLinearGradient { rect, radius, angle_deg, stops } => Self::MultiLinearGradient {
+                rect: rect.translate(dx, dy), radius: *radius, angle_deg: *angle_deg, stops: stops.clone(),
+            },
+            Self::ConicGradient { rect, radius, center: (cx, cy), start_angle_deg, stops } => Self::ConicGradient {
+                rect: rect.translate(dx, dy), radius: *radius, center: (*cx + dx, *cy + dy), start_angle_deg: *start_angle_deg, stops: stops.clone(),
+            },
+            Self::BorderSides { rect, radius, edges } => Self::BorderSides {
+                rect: rect.translate(dx, dy), radius: *radius, edges: *edges,
+            },
+            Self::InnerShadow { rect, radius, blur, spread, offset, color } => Self::InnerShadow {
+                rect: rect.translate(dx, dy), radius: *radius, blur: *blur, spread: *spread, offset: *offset, color: *color,
+            },
+            Self::GrainOverlay { rect, radius, intensity, seed } => Self::GrainOverlay {
+                rect: rect.translate(dx, dy), radius: *radius, intensity: *intensity, seed: *seed,
+            },
+            Self::GradientMask { rect, radius, angle_deg, start_alpha, end_alpha } => Self::GradientMask {
+                rect: rect.translate(dx, dy), radius: *radius, angle_deg: *angle_deg, start_alpha: *start_alpha, end_alpha: *end_alpha,
+            },
+            Self::PathFill { path, fill_rule, color } => Self::PathFill {
+                path: crate::surface_fx::translate_path(path, dx, dy), fill_rule: *fill_rule, color: *color,
+            },
+            Self::PathStroke { path, width, cap, join, color } => Self::PathStroke {
+                path: crate::surface_fx::translate_path(path, dx, dy), width: *width, cap: *cap, join: *join, color: *color,
+            },
+            Self::PushLayerBlend { layer_id, opacity, blend_mode } => Self::PushLayerBlend {
+                layer_id: *layer_id, opacity: *opacity, blend_mode: *blend_mode,
+            },
             Self::ChamferRect { rect, cut, color } => Self::ChamferRect {
                 rect: rect.translate(dx, dy), cut: *cut, color: *color,
             },
@@ -232,6 +262,44 @@ impl DrawCommand {
             Self::FillRect { rect, color } => Self::FillRect {
                 rect: *rect,
                 color: color.scale_alpha(factor),
+            },
+            Self::SquircleRect { rect, radius, smoothing, color } => Self::SquircleRect {
+                rect: *rect, radius: *radius, smoothing: *smoothing, color: color.scale_alpha(factor),
+            },
+            Self::MultiLinearGradient { rect, radius, angle_deg, stops } => Self::MultiLinearGradient {
+                rect: *rect, radius: *radius, angle_deg: *angle_deg,
+                stops: stops.iter().map(|s| crate::GradientStop::new(s.offset, s.color.scale_alpha(factor))).collect(),
+            },
+            Self::ConicGradient { rect, radius, center, start_angle_deg, stops } => Self::ConicGradient {
+                rect: *rect, radius: *radius, center: *center, start_angle_deg: *start_angle_deg,
+                stops: stops.iter().map(|s| crate::GradientStop::new(s.offset, s.color.scale_alpha(factor))).collect(),
+            },
+            Self::BorderSides { rect, radius, edges } => Self::BorderSides {
+                rect: *rect, radius: *radius,
+                edges: crate::BorderEdges {
+                    top: (edges.top.0, edges.top.1.scale_alpha(factor)),
+                    right: (edges.right.0, edges.right.1.scale_alpha(factor)),
+                    bottom: (edges.bottom.0, edges.bottom.1.scale_alpha(factor)),
+                    left: (edges.left.0, edges.left.1.scale_alpha(factor)),
+                },
+            },
+            Self::InnerShadow { rect, radius, blur, spread, offset, color } => Self::InnerShadow {
+                rect: *rect, radius: *radius, blur: *blur, spread: *spread, offset: *offset, color: color.scale_alpha(factor),
+            },
+            Self::GrainOverlay { rect, radius, intensity, seed } => Self::GrainOverlay {
+                rect: *rect, radius: *radius, intensity: *intensity * factor, seed: *seed,
+            },
+            Self::GradientMask { rect, radius, angle_deg, start_alpha, end_alpha } => Self::GradientMask {
+                rect: *rect, radius: *radius, angle_deg: *angle_deg, start_alpha: *start_alpha * factor, end_alpha: *end_alpha * factor,
+            },
+            Self::PathFill { path, fill_rule, color } => Self::PathFill {
+                path: path.clone(), fill_rule: *fill_rule, color: color.scale_alpha(factor),
+            },
+            Self::PathStroke { path, width, cap, join, color } => Self::PathStroke {
+                path: path.clone(), width: *width, cap: *cap, join: *join, color: color.scale_alpha(factor),
+            },
+            Self::PushLayerBlend { layer_id, opacity, blend_mode } => Self::PushLayerBlend {
+                layer_id: *layer_id, opacity: (*opacity * factor).clamp(0.0, 1.0), blend_mode: *blend_mode,
             },
             Self::ChamferRect { rect, cut, color } => Self::ChamferRect {
                 rect: *rect,

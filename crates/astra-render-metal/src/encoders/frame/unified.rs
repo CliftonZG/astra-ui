@@ -315,6 +315,69 @@ fn encode_command(
                 *blur,
             );
         }
+        DrawCommand::SquircleRect { rect, radius, smoothing, color } => {
+            let eff_r = (*radius * (1.0 + 0.14 * smoothing.clamp(0.0, 1.0)))
+                .min(rect.width.min(rect.height) * 0.5);
+            push_metal_quad(plan.quads(scissor), *rect, vp, color_to_linear(*color, opacity), eff_r);
+        }
+        DrawCommand::BorderSides { rect, radius: _, edges } => {
+            let out = plan.quads(scissor);
+            let (tw, tc) = edges.top;
+            let (rw, rc) = edges.right;
+            let (bw, bc) = edges.bottom;
+            let (lw, lc) = edges.left;
+            if tw > 0.0 {
+                push_metal_quad(out, Rect::new(rect.x, rect.y, rect.width, tw), vp, color_to_linear(tc, opacity), 0.0);
+            }
+            if bw > 0.0 {
+                push_metal_quad(out, Rect::new(rect.x, rect.y + rect.height - bw, rect.width, bw), vp, color_to_linear(bc, opacity), 0.0);
+            }
+            if lw > 0.0 {
+                push_metal_quad(out, Rect::new(rect.x, rect.y + tw, lw, (rect.height - tw - bw).max(0.0)), vp, color_to_linear(lc, opacity), 0.0);
+            }
+            if rw > 0.0 {
+                push_metal_quad(out, Rect::new(rect.x + rect.width - rw, rect.y + tw, rw, (rect.height - tw - bw).max(0.0)), vp, color_to_linear(rc, opacity), 0.0);
+            }
+        }
+        DrawCommand::InnerShadow { rect, radius, blur: _, spread: _, offset: _, color } => {
+            push_metal_quad(plan.quads(scissor), *rect, vp, color_to_linear(*color, opacity * 0.25), *radius);
+        }
+        DrawCommand::MultiLinearGradient { rect, radius, angle_deg, stops } => {
+            let out = plan.quads(scissor);
+            let steps = 16usize;
+            let vertical = (angle_deg.rem_euclid(180.0) - 90.0).abs() < 45.0;
+            for i in 0..steps {
+                let t0 = i as f32 / steps as f32;
+                let t1 = (i + 1) as f32 / steps as f32;
+                let c = color_to_linear(astra_render::sample_gradient_stops(stops, (t0 + t1) * 0.5), opacity);
+                let slice = if vertical {
+                    Rect::new(rect.x, rect.y + rect.height * t0, rect.width, rect.height * (t1 - t0) + 0.5)
+                } else {
+                    Rect::new(rect.x + rect.width * t0, rect.y, rect.width * (t1 - t0) + 0.5, rect.height)
+                };
+                let r = if i == 0 || i + 1 == steps { *radius * 0.5 } else { 0.0 };
+                push_metal_quad(out, slice, vp, c, r);
+            }
+        }
+        DrawCommand::ConicGradient { rect, radius, center: _, start_angle_deg: _, stops } => {
+            let mid = astra_render::sample_gradient_stops(stops, 0.5);
+            push_metal_quad(plan.quads(scissor), *rect, vp, color_to_linear(mid, opacity), *radius);
+        }
+        DrawCommand::GrainOverlay { rect, radius, intensity, seed } => {
+            let alpha = (intensity.clamp(0.0, 0.15) * opacity).max(0.0);
+            if alpha > 1e-4 {
+                let base = if seed % 2 == 0 {
+                    ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: alpha }
+                } else {
+                    ColorRgba { r: 0.0, g: 0.0, b: 0.0, a: alpha }
+                };
+                push_metal_quad(plan.quads(scissor), *rect, vp, color_to_linear(base, 1.0), *radius);
+            }
+        }
+        DrawCommand::GradientMask { .. }
+        | DrawCommand::PathFill { .. }
+        | DrawCommand::PathStroke { .. }
+        | DrawCommand::PushLayerBlend { .. } => {}
         DrawCommand::ChamferRect { rect, cut, color } => {
             let c = color_to_linear(*color, opacity);
             let k = cut.max(0.0).min(rect.width.min(rect.height) * 0.5);

@@ -107,16 +107,10 @@ pub fn clear_hover_transitions() {
     HOVER_ANIMS.with(|m| m.borrow_mut().clear());
 }
 
-/// Linearly interpolates RGBA color channels (including alpha).
+/// Perceptually interpolates RGBA colors in Oklab space (including alpha) to avoid muddy midpoints.
 #[must_use]
 pub fn lerp_color(a: ColorRgba, b: ColorRgba, t: f32) -> ColorRgba {
-    let t = t.clamp(0.0, 1.0);
-    ColorRgba {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: a.a + (b.a - a.a) * t,
-    }
+    astra_render::lerp_oklab(a, b, t)
 }
 
 /// Linearly interpolates optional border/background colors, fading alpha when one side is `None`.
