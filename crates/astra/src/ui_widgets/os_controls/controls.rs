@@ -225,12 +225,37 @@ pub fn meter_gauge(
     max: f32,
     unit: &str,
 ) -> impl View {
+    meter_gauge_styled(theme, label, value, max, unit, false)
+}
+
+/// OS telemetry `Meter` / `Gauge` using a neutral theme accent color instead of warning/danger thresholds.
+#[must_use]
+pub fn meter_gauge_accent(
+    theme: &ThemeTokens,
+    label: &str,
+    value: f32,
+    max: f32,
+    unit: &str,
+) -> impl View {
+    meter_gauge_styled(theme, label, value, max, unit, true)
+}
+
+fn meter_gauge_styled(
+    theme: &ThemeTokens,
+    label: &str,
+    value: f32,
+    max: f32,
+    unit: &str,
+    neutral_accent: bool,
+) -> impl View {
     let frac = if max > 0.0 {
         (value / max).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let bar_color = if frac >= 0.85 {
+    let bar_color = if neutral_accent {
+        theme.accent
+    } else if frac >= 0.85 {
         theme.danger()
     } else if frac >= 0.65 {
         theme.warning()

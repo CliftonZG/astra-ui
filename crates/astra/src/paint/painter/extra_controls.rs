@@ -551,12 +551,14 @@ pub(super) fn paint_tab_row(
     label: &str,
     font_size: f32,
     text_col: ColorRgba,
+    hovered: bool,
     theme: &ThemeTokens,
     dl: &mut DisplayList,
 ) {
+    let bg_mix = if hovered { 0.08 } else { 0.04 };
     dl.push(DrawCommand::FillRect {
         rect,
-        color: blend(to_rgba(theme.surface), text_col, 0.04),
+        color: blend(to_rgba(theme.surface), text_col, bg_mix),
     });
     dl.push(DrawCommand::Hairline {
         x0: rect.x,
@@ -629,7 +631,7 @@ mod tests {
         paint_range_slider(rect, "0.2..0.8", fg, false, &theme, &mut dl);
         paint_knob(Rect::new(0.0, 0.0, 36.0, 36.0), "0.7", fg, true, &theme, &mut dl);
         paint_spinbox(rect, "10", 12.0, fg, false, &theme, &mut dl);
-        paint_tab_row(rect, "General", 12.0, fg, &theme, &mut dl);
+        paint_tab_row(rect, "General", 12.0, fg, false, &theme, &mut dl);
         assert!(dl.commands.len() >= 20);
     }
 }

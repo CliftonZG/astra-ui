@@ -105,6 +105,12 @@ pub struct ViewModifier {
     /// Background painted instead of `background` while the pointer is over the node.
     #[serde(default)]
     pub hover_background: Option<[f32; 4]>,
+    /// Hover reaction gate (`None` == theme default enabled). `Some(false)` suppresses hover styling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover_enabled: Option<bool>,
+    /// Optional per-property hover overrides (foreground, border, opacity, transition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover_style: Option<HoverStyle>,
     #[serde(default)]
     pub align_items: Option<CrossAlign>,
     #[serde(default)]
@@ -151,6 +157,22 @@ pub struct ViewModifier {
     /// Optional character tracking / letter spacing in logical pixels (negative tightens display headings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub letter_spacing: Option<f32>,
+}
+
+/// Optional visual overrides applied while a node is hovered.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct HoverStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<[f32; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+    /// Optional hover transition duration in seconds (`None` or `0.0` = instant snap).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_secs: Option<f32>,
 }
 
 /// Declarative view node descriptor lowered by Astra's runtime pipeline.

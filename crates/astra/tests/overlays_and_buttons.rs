@@ -162,3 +162,50 @@ fn popover_and_tooltip_overlays_paint_and_button_aware_clicks_dispatch() {
         .iter()
         .any(|c| matches!(c, DrawCommand::AlignedTextRun { text, .. } if text == "Close tab (Cmd+W)")));
 }
+
+#[test]
+fn button_hover_is_optional_and_overridable() {
+    let vp = Constraints {
+        max_width: 400.0,
+        max_height: 200.0,
+    };
+    let custom_bg = [0.2, 0.4, 0.8, 1.0];
+    let custom_fg = [1.0, 0.9, 0.1, 1.0];
+    let custom_border = [0.9, 0.2, 0.3, 1.0];
+    let build_inert = || button("Inert").style(ButtonStyle::Primary).no_hover();
+    let build_custom = || {
+        button("Custom")
+            .style(ButtonStyle::Primary)
+            .hover_background(custom_bg)
+            .hover_foreground(custom_fg)
+            .hover_border(custom_border)
+            .hover_opacity(0.5)
+            .hover_transition(0.0)
+    };
+
+    let mut inert = TestScene::new(vp);
+    let rest_snap = inert.render(build_inert());
+    inert.dispatch(UiEvent::PointerMove { x: 20.0, y: 16.0 });
+    let hover_snap = inert.render(build_inert());
+    assert_eq!(rest_snap.display_list.commands, hover_snap.display_list.commands);
+
+    let mut custom = TestScene::new(vp);
+    custom.render(build_custom());
+    custom.dispatch(UiEvent::PointerMove { x: 20.0, y: 16.0 });
+    let snap = custom.render(build_custom());
+    assert!(snap.display_list.commands.iter().any(|c| matches!(
+        c,
+        DrawCommand::RoundedRect { color, .. }
+            if color.r == 0.2 && color.a == 0.5
+    )));
+    assert!(snap.display_list.commands.iter().any(|c| matches!(
+        c,
+        DrawCommand::RoundedBorder { color, .. }
+            if color.r == 0.9 && color.a == 0.5
+    )));
+    assert!(snap.display_list.commands.iter().any(|c| matches!(
+        c,
+        DrawCommand::AlignedTextRun { color, .. }
+            if color.r == 1.0 && color.g == 0.9 && color.a == 0.5
+    )));
+}

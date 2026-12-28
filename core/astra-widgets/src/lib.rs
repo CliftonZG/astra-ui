@@ -116,7 +116,7 @@ pub use split_pane::{
     hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView, SplitSpec,
 };
 pub use transform_spec::{NodeTransform2D, OverflowClip, PositionMode};
-pub use view::{ButtonStyle, DropShadow, View, ViewId, ViewModifier, ViewNode, WidgetTree};
+pub use view::{ButtonStyle, DropShadow, HoverStyle, View, ViewId, ViewModifier, ViewNode, WidgetTree};
 pub use virtual_list::{DataGridModel, LazyMetrics, VirtualListModel, VirtualRange};
 
 #[cfg(test)]

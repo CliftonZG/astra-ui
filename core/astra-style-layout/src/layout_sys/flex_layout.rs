@@ -58,8 +58,31 @@ fn build_flex_lines(
     let mut lines: Vec<Vec<LineItem>> = Vec::new();
     let mut current: Vec<LineItem> = Vec::new();
     let mut used_main = 0.0_f32;
+    let defer_fill_width = !is_row
+        && node.flex_wrap == FlexWrap::NoWrap
+        && matches!(node.width, crate::tokens::Length::Auto)
+        && node.children.iter().any(|&cid| !tree.is_fill_width(cid))
+        && node.children.iter().any(|&cid| tree.is_fill_width(cid));
+    let mut deferred_indices: Vec<(usize, u64)> = Vec::new();
+    let mut non_fill_cross_max = 0.0_f32;
 
-    for &child_id in &node.children {
+    for (idx, &child_id) in node.children.iter().enumerate() {
+        if defer_fill_width && tree.is_fill_width(child_id) {
+            deferred_indices.push((idx, child_id));
+            current.push(LineItem {
+                id: child_id,
+                main: 0.0,
+                cross: 0.0,
+                grow: 0.0,
+                shrink: 0.0,
+                min_main: 0.0,
+                margin_main_start: 0.0,
+                margin_main_end: 0.0,
+                margin_cross_start: 0.0,
+                margin_cross_end: 0.0,
+            });
+            continue;
+        }
         let meta = tree.child_flex_meta(child_id, is_row);
         let gap_before = if current.is_empty() { 0.0 } else { node.gap };
         // Bound NoWrap children to remaining main-axis space so fill/grow siblings do not overflow.
@@ -83,6 +106,9 @@ fn build_flex_lines(
         let (cw, ch) =
             tree.layout_node_at(child_id, 0.0, 0.0, child_constraints, ctx.is_rtl, stats);
         let (mut main, cross) = if is_row { (cw, ch) } else { (ch, cw) };
+        if defer_fill_width {
+            non_fill_cross_max = non_fill_cross_max.max(cw + meta.margin.left + meta.margin.right);
+        }
         let (margin_main_start, margin_main_end, margin_cross_start, margin_cross_end) =
             if is_row && ctx.is_rtl {
                 (
@@ -141,6 +167,30 @@ fn build_flex_lines(
         let gap = if current.is_empty() { 0.0 } else { node.gap };
         used_main += gap + outer_main;
         current.push(item);
+        let _ = idx;
+    }
+    if defer_fill_width {
+        for (slot_idx, child_id) in deferred_indices {
+            let meta = tree.child_flex_meta(child_id, false);
+            let child_constraints = Constraints {
+                max_width: (non_fill_cross_max - meta.margin.left - meta.margin.right).max(0.0),
+                max_height: (main_max - meta.margin.top - meta.margin.bottom).max(0.0),
+            };
+            let (cw, ch) =
+                tree.layout_node_at(child_id, 0.0, 0.0, child_constraints, ctx.is_rtl, stats);
+            current[slot_idx] = LineItem {
+                id: child_id,
+                main: ch,
+                cross: cw,
+                grow: meta.grow,
+                shrink: meta.shrink,
+                min_main: meta.min_main,
+                margin_main_start: meta.margin.top,
+                margin_main_end: meta.margin.bottom,
+                margin_cross_start: meta.margin.left,
+                margin_cross_end: meta.margin.right,
+            };
+        }
     }
     if !current.is_empty() {
         lines.push(current);
@@ -645,5 +695,41 @@ mod tests {
         assert!((r1.height - 180.0).abs() < 1e-3);
         assert!((r2.width - 50.0).abs() < 1e-3);
         assert!((r2.height - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fill_width_inside_auto_column_in_row_does_not_inflate_to_window_width() {
+        let mut tree = LayoutTree::new();
+        let mut row = LayoutNode::flex(1, FlexDirection::Row, 10.0);
+        row.width = Length::Fill;
+        row.children = vec![2, 5];
+        tree.insert(row);
+
+        // Auto-width left column containing a 120px label + a fill_width divider.
+        let mut col = LayoutNode::flex(2, FlexDirection::Column, 4.0);
+        col.children = vec![3, 4];
+        tree.insert(col);
+        tree.insert(LayoutNode::leaf(3, 120.0, 20.0));
+        let mut divider = LayoutNode::leaf(4, 0.0, 1.0);
+        divider.width = Length::Fill;
+        tree.insert(divider);
+
+        // Right sibling must remain on-screen next to the 120px column.
+        tree.insert(LayoutNode::leaf(5, 80.0, 40.0));
+
+        tree.compute_layout(
+            1,
+            Constraints {
+                max_width: 800.0,
+                max_height: 600.0,
+            },
+        );
+        let col_r = tree.rect(2).unwrap();
+        let div_r = tree.rect(4).unwrap();
+        let right_r = tree.rect(5).unwrap();
+        assert_eq!(col_r.width, 120.0);
+        assert_eq!(div_r.width, 120.0);
+        assert_eq!(right_r.x, 130.0);
+        assert_eq!(right_r.width, 80.0);
     }
 }

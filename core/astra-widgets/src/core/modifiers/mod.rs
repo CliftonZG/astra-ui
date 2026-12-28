@@ -208,6 +208,22 @@ pub trait ViewExt: View + Sized {
         }
     }
 
+    /// Sets maximum width in logical pixels while preserving any existing maximum height.
+    fn max_width(self, max_w: f32) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| {
+            let max_h = m.max_size.map_or(f32::INFINITY, |s| s[1]);
+            m.max_size = Some([max_w.max(0.0), max_h]);
+        })
+    }
+
+    /// Sets maximum height in logical pixels while preserving any existing maximum width.
+    fn max_height(self, max_h: f32) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| {
+            let max_w = m.max_size.map_or(f32::INFINITY, |s| s[0]);
+            m.max_size = Some([max_w, max_h.max(0.0)]);
+        })
+    }
+
     /// Draws a rounded border stroke with logical `width` and RGBA color.
     fn border(self, width: f32, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();
@@ -412,6 +428,48 @@ pub trait ViewExt: View + Sized {
     fn hover_background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();
         ModifiedView::new(self, move |m| m.hover_background = Some(rgba))
+    }
+
+    /// Disables the default theme hover reaction on this view (e.g. inert buttons).
+    fn no_hover(self) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.hover_enabled = Some(false))
+    }
+
+    /// Overrides the label/foreground color while hovered.
+    fn hover_foreground(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
+        ModifiedView::new(self, move |m| {
+            m.hover_style.get_or_insert_with(Default::default).foreground = Some(rgba);
+        })
+    }
+
+    /// Overrides the border color while hovered.
+    fn hover_border(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
+        let rgba = rgba.into();
+        ModifiedView::new(self, move |m| {
+            m.hover_style.get_or_insert_with(Default::default).border = Some(rgba);
+        })
+    }
+
+    /// Multiplies painted alpha by `alpha` (`0.0..=1.0`) while hovered.
+    fn hover_opacity(self, alpha: f32) -> ModifiedView<Self> {
+        let alpha = alpha.clamp(0.0, 1.0);
+        ModifiedView::new(self, move |m| {
+            m.hover_style.get_or_insert_with(Default::default).opacity = Some(alpha);
+        })
+    }
+
+    /// Configures an optional hover transition duration in seconds (`0.0` = instant snap).
+    fn hover_transition(self, duration_secs: f32) -> ModifiedView<Self> {
+        let secs = duration_secs.max(0.0);
+        ModifiedView::new(self, move |m| {
+            m.hover_style.get_or_insert_with(Default::default).transition_secs = Some(secs);
+        })
+    }
+
+    /// Replaces the view's optional [`crate::HoverStyle`] overrides.
+    fn hover_style(self, style: crate::HoverStyle) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.hover_style = Some(style))
     }
 
     /// Sets cross-axis alignment for flex and stack containers.

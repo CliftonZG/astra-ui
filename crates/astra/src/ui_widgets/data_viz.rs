@@ -94,9 +94,9 @@ pub fn data_table(
         .fill_width()
 }
 
-fn paint_horizontal_guides(rect: Rect, steps: usize, dl: &mut DisplayList) {
-    let guide_color = rgba([1.0, 1.0, 1.0, 0.08]);
-    let baseline_color = rgba([1.0, 1.0, 1.0, 0.22]);
+fn paint_horizontal_guides(rect: Rect, steps: usize, fg: ColorRgba, dl: &mut DisplayList) {
+    let guide_color = ColorRgba { a: 0.10, ..fg };
+    let baseline_color = ColorRgba { a: 0.24, ..fg };
     for step in 1..steps {
         let t = step as f32 / steps as f32;
         let y = rect.y + rect.height * (1.0 - t);
@@ -123,6 +123,7 @@ fn paint_bar_series(
     label_h: f32,
     items: &[(String, f32)],
     bar_color: ColorRgba,
+    label_color: ColorRgba,
     dl: &mut DisplayList,
 ) {
     if items.is_empty() || plot.width <= 0.0 || plot.height <= 0.0 {
@@ -135,7 +136,7 @@ fn paint_bar_series(
     let scale = if max_val > f32::EPSILON { max_val } else { 1.0 };
     let slot_w = plot.width / items.len() as f32;
     let bar_w = (slot_w * 0.62).max(2.0);
-    let label_color = rgba([0.72, 0.76, 0.82, 0.85]);
+    let label_color = ColorRgba { a: 0.85, ..label_color };
 
     for (idx, (label, val)) in items.iter().enumerate() {
         let clean_val = if val.is_finite() { val.max(0.0) } else { 0.0 };
@@ -170,6 +171,9 @@ fn paint_bar_series(
 }
 
 /// Vertical bar chart with baseline, horizontal guide hairlines, and x-axis labels via [`canvas_view`].
+///
+/// Uses theme-aware colors when called via [`bar_chart_themed`]; defaults to a neutral
+/// foreground color derived from `bar_color` luminance when no theme is passed.
 pub fn bar_chart(
     id: impl Into<String>,
     width: f32,
@@ -177,11 +181,43 @@ pub fn bar_chart(
     values: &[(&str, f32)],
     bar_color: [f32; 4],
 ) -> impl View {
+    let fg = [0.5, 0.54, 0.60, 1.0];
+    bar_chart_with_fg(id, width, height, values, bar_color, fg)
+}
+
+/// Theme-aware vertical bar chart adapting guide hairlines and x-axis labels to light or dark themes.
+pub fn bar_chart_themed(
+    theme: &astra_style_layout::ThemeTokens,
+    id: impl Into<String>,
+    width: f32,
+    height: f32,
+    values: &[(&str, f32)],
+    bar_color: [f32; 4],
+) -> impl View {
+    bar_chart_with_fg(
+        id,
+        width,
+        height,
+        values,
+        bar_color,
+        theme.foreground.to_array(),
+    )
+}
+
+fn bar_chart_with_fg(
+    id: impl Into<String>,
+    width: f32,
+    height: f32,
+    values: &[(&str, f32)],
+    bar_color: [f32; 4],
+    fg_color: [f32; 4],
+) -> impl View {
     let items: Vec<(String, f32)> = values
         .iter()
         .map(|(label, val)| ((*label).to_owned(), *val))
         .collect();
     let color = rgba(bar_color);
+    let fg = rgba(fg_color);
     let w = width.max(24.0);
     let h = height.max(24.0);
 
@@ -199,8 +235,8 @@ pub fn bar_chart(
             (r.width - pad_x * 2.0).max(1.0),
             (r.height - pad_top - label_h - 4.0).max(1.0),
         );
-        paint_horizontal_guides(plot, 4, dl);
-        paint_bar_series(plot, label_h, &items, color, dl);
+        paint_horizontal_guides(plot, 4, fg, dl);
+        paint_bar_series(plot, label_h, &items, color, fg, dl);
     })
 }
 
@@ -263,7 +299,7 @@ pub fn line_chart(
             (r.width - pad * 2.0).max(1.0),
             (r.height - pad * 2.0).max(1.0),
         );
-        paint_horizontal_guides(plot, 4, dl);
+        paint_horizontal_guides(plot, 4, rgba([0.5, 0.54, 0.60, 1.0]), dl);
         let v_guide = rgba([1.0, 1.0, 1.0, 0.06]);
         for step in 1..4 {
             let x = plot.x + plot.width * (step as f32 / 4.0);

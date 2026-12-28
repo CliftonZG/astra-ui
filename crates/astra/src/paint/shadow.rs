@@ -76,7 +76,8 @@ fn paints_box_background(
                 .modifiers
                 .button_style
                 .unwrap_or(ButtonStyle::Secondary);
-            let (bg, _, _) = button_colors(preset, theme, hovered);
+            let show_hover = hovered && node.modifiers.hover_enabled.unwrap_or(true);
+            let (bg, _, _) = button_colors(preset, theme, show_hover);
             bg.a > 0.0
         }
         "Spacer" | "Divider" | "VDivider" | "Icon" | "Gradient" | "Image" | "Switch" | "Checkbox" | "Slider"

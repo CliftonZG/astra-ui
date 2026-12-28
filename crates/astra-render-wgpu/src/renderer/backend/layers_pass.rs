@@ -129,6 +129,35 @@ impl WgpuBackend {
                 label: Some("astra-full-encoder"),
             });
 
+        // Upload both backdrop and overlay image batches once into non-overlapping vbuf slices
+        // so Step 5 never overwrites Step 1b's vertices before `queue.submit`.
+        let backdrop_img_count = self.backdrop_image_batches.len();
+        let (backdrop_img_draws, overlay_img_draws) = if !self.backdrop_image_batches.is_empty()
+            || !self.overlay_image_batches.is_empty()
+        {
+            let mut combined =
+                Vec::with_capacity(backdrop_img_count + self.overlay_image_batches.len());
+            combined.extend(self.backdrop_image_batches.iter().cloned());
+            combined.extend(self.overlay_image_batches.iter().cloned());
+            let all_draws = if let Some(pipe) = self.image_pipeline.as_mut() {
+                pipe.upload_batches(&self.gpu.device, &self.gpu.queue, &combined)
+            } else {
+                Vec::new()
+            };
+            let mut bd = Vec::new();
+            let mut ov = Vec::new();
+            for (idx, tex_id, byte_offset, vert_count) in all_draws {
+                if idx < backdrop_img_count {
+                    bd.push((idx, tex_id, byte_offset, vert_count));
+                } else {
+                    ov.push((idx - backdrop_img_count, tex_id, byte_offset, vert_count));
+                }
+            }
+            (bd, ov)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
         // 1. Render backdrop into retained offscreen texture.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -153,47 +182,63 @@ impl WgpuBackend {
             );
         }
 
+        // 1b. Render pre-glass geometry (parent backgrounds/scrims) before pre-glass backdrop images
+        // so a container's `.background(...)` never paints over its own child backdrop image.
+        if !self.ov_pre_scratch.verts.is_empty() {
+            if let Some(layers) = self.layers.as_ref() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("astra-backdrop-pre-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &layers.backdrop_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                self.draw_ranges(
+                    &mut pass,
+                    self.overlay_pre_vbuf.buffer(),
+                    &self.ov_pre_scratch.ranges,
+                    draw_size,
+                );
+            }
+        }
+        if !backdrop_img_draws.is_empty() {
+            if let Some(layers) = self.layers.as_ref() {
+                self.record_image_batches(
+                    &mut encoder,
+                    &layers.backdrop_view,
+                    draw_size,
+                    &self.backdrop_image_batches,
+                    backdrop_img_draws,
+                );
+            }
+        }
+
         // 2. Copy retained backdrop -> composed layer & mark cached glass blur pyramid dirty.
         if let Some(glass) = self.glass.as_mut() {
             glass.mark_blur_dirty();
         }
-        encoder.copy_texture_to_texture(
-            layers.backdrop_tex.as_image_copy(),
-            layers.composed_tex.as_image_copy(),
-            wgpu::Extent3d {
-                width: draw_size.0,
-                height: draw_size.1,
-                depth_or_array_layers: 1,
-            },
-        );
-
-        // 3. Draw pre-glass overlay UI (e.g., soft shadows underneath glass cards).
-        if !self.ov_pre_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-overlay-pre-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_ranges(
-                &mut pass,
-                self.overlay_pre_vbuf.buffer(),
-                &self.ov_pre_scratch.ranges,
-                draw_size,
+        if let Some(layers) = self.layers.as_ref() {
+            encoder.copy_texture_to_texture(
+                layers.backdrop_tex.as_image_copy(),
+                layers.composed_tex.as_image_copy(),
+                wgpu::Extent3d {
+                    width: draw_size.0,
+                    height: draw_size.1,
+                    depth_or_array_layers: 1,
+                },
             );
         }
 
         // 4. Draw frosted / Liquid Glass backdrop surfaces (rebuilding Kawase pyramid only if needed).
         if !self.overlay_glass_batches.is_empty() {
-            if let Some(glass) = self.glass.as_mut() {
+            if let (Some(glass), Some(layers)) = (self.glass.as_mut(), self.layers.as_ref()) {
                 glass.rebuild_blur_if_needed(
                     &self.gpu.device,
                     &self.gpu.queue,
@@ -219,39 +264,37 @@ impl WgpuBackend {
 
         // 5. Draw overlay UI text/controls and images on top of composed layer.
         if !self.ov_scratch.verts.is_empty() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("astra-overlay-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &layers.composed_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            self.draw_ranges(
-                &mut pass,
-                self.overlay_vbuf.buffer(),
-                &self.ov_scratch.ranges,
-                draw_size,
-            );
-        }
-        if !self.overlay_image_batches.is_empty() {
-            if let Some(pipe) = self.image_pipeline.as_mut() {
-                let draws = pipe.upload_batches(
-                    &self.gpu.device,
-                    &self.gpu.queue,
-                    &self.overlay_image_batches,
+            if let Some(layers) = self.layers.as_ref() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("astra-overlay-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &layers.composed_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                self.draw_ranges(
+                    &mut pass,
+                    self.overlay_vbuf.buffer(),
+                    &self.ov_scratch.ranges,
+                    draw_size,
                 );
-                if !draws.is_empty() {
-                    if let Some(layers) = self.layers.as_ref() {
-                        self.record_overlay_images(&mut encoder, &layers.composed_view, draw_size, draws);
-                    }
-                }
+            }
+        }
+        if !overlay_img_draws.is_empty() {
+            if let Some(layers) = self.layers.as_ref() {
+                self.record_overlay_images(
+                    &mut encoder,
+                    &layers.composed_view,
+                    draw_size,
+                    overlay_img_draws,
+                );
             }
         }
         if let Some(view) = self.layers.as_ref().map(|l| l.composed_view.clone()) {
@@ -428,11 +471,28 @@ impl WgpuBackend {
         target_size: (u32, u32),
         draws: Vec<(usize, u64, u64, u32)>,
     ) {
+        self.record_image_batches(
+            encoder,
+            target_view,
+            target_size,
+            &self.overlay_image_batches,
+            draws,
+        );
+    }
+
+    pub(super) fn record_image_batches(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        target_size: (u32, u32),
+        batches: &[crate::ImageDrawBatch],
+        draws: Vec<(usize, u64, u64, u32)>,
+    ) {
         let Some(image_pipeline) = self.image_pipeline.as_ref() else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("astra-overlay-image-pass"),
+            label: Some("astra-image-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target_view,
                 resolve_target: None,
@@ -447,7 +507,7 @@ impl WgpuBackend {
         });
         pass.set_viewport(0.0, 0.0, target_size.0 as f32, target_size.1 as f32, 0.0, 1.0);
         for (batch_idx, tex_id, byte_offset, vert_count) in draws {
-            if let Some(clip) = self.overlay_image_batches[batch_idx].clip {
+            if let Some(clip) = batches[batch_idx].clip {
                 let Some((sx, sy, sw, sh)) = self.clamp_scissor_to(clip, target_size) else {
                     continue;
                 };

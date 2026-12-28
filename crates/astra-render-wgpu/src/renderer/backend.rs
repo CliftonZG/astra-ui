@@ -61,6 +61,7 @@ pub struct WgpuBackend {
     overlay_pre_batches: Vec<DrawBatch>,
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
+    backdrop_image_batches: Vec<ImageDrawBatch>,
     overlay_image_batches: Vec<ImageDrawBatch>,
     overlay_video_cmds: Vec<VideoDrawCmd>,
     bd_scratch: present::BatchScratch,
@@ -232,6 +233,7 @@ impl WgpuBackend {
         self.overlay_pre_batches.clear();
         self.overlay_batches.clear();
         self.overlay_glass_batches.clear();
+        self.backdrop_image_batches.clear();
         self.overlay_image_batches.clear();
         self.overlay_video_cmds.clear();
     }
@@ -285,6 +287,7 @@ impl WgpuBackend {
         }
         self.overlay_pre_batches.extend(layer.pre_glass);
         self.overlay_glass_batches.extend(layer.glass);
+        self.backdrop_image_batches.extend(layer.pre_glass_images);
         self.overlay_image_batches.extend(layer.images);
         self.overlay_video_cmds.extend(layer.videos);
         self.overlay_batches.extend(layer.post_glass);

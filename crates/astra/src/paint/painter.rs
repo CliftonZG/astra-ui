@@ -152,6 +152,101 @@ pub fn paint_view_node(node: &ViewNode, rect: Rect, ctx: PaintContext<'_>) -> Di
 }
 
 #[must_use]
+fn resolve_button_colors(
+    node: &ViewNode,
+    theme: &ThemeTokens,
+    hovered: bool,
+) -> (ColorRgba, ColorRgba, Option<ColorRgba>) {
+    let preset = node
+        .modifiers
+        .button_style
+        .unwrap_or(ButtonStyle::Secondary);
+    let selected = node.modifiers.selected == Some(true);
+    let hover_active = hovered && node.modifiers.hover_enabled.unwrap_or(true);
+    let (mut bg, mut fg, mut border) = button_colors(preset, theme, hover_active || selected);
+    if !hover_active {
+        return (bg, fg, border);
+    }
+    let hs = node.modifiers.hover_style;
+    if let Some([r, g, b, a]) = node
+        .modifiers
+        .hover_background
+        .or_else(|| hs.and_then(|s| s.background))
+    {
+        bg = ColorRgba { r, g, b, a };
+    }
+    if let Some([r, g, b, a]) = hs.and_then(|s| s.foreground) {
+        fg = ColorRgba { r, g, b, a };
+    }
+    if let Some([r, g, b, a]) = hs.and_then(|s| s.border) {
+        border = Some(ColorRgba { r, g, b, a });
+    }
+    if let Some(op) = hs.and_then(|s| s.opacity) {
+        let op = op.clamp(0.0, 1.0);
+        bg = bg.scale_alpha(op);
+        fg = fg.scale_alpha(op);
+        border = border.map(|c| c.scale_alpha(op));
+    }
+    (bg, fg, border)
+}
+
+fn resolve_hover_context(
+    node: &ViewNode,
+    hovered: bool,
+    text_col: ColorRgba,
+    explicit_bg: Option<ColorRgba>,
+) -> (bool, ColorRgba, Option<ColorRgba>) {
+    let hover_active = hovered && node.modifiers.hover_enabled.unwrap_or(true);
+    if !hover_active {
+        return (false, text_col, explicit_bg);
+    }
+    let hs = node.modifiers.hover_style;
+    let next_fg = hs
+        .and_then(|s| s.foreground)
+        .map_or(text_col, |[r, g, b, a]| ColorRgba { r, g, b, a });
+    let next_bg = node
+        .modifiers
+        .hover_background
+        .or_else(|| hs.and_then(|s| s.background))
+        .map(|[r, g, b, a]| ColorRgba { r, g, b, a })
+        .or(explicit_bg);
+    (true, next_fg, next_bg)
+}
+
+fn apply_hover_post_overrides(
+    dl: &mut DisplayList,
+    start: usize,
+    rect: Rect,
+    radius: f32,
+    kind: &astra_widgets::WidgetKind,
+    ctx: (bool, bool, Option<astra_widgets::HoverStyle>, &ThemeTokens),
+) {
+    use astra_widgets::WidgetKind as K;
+    let (hover_active, focused, hover_style, theme) = ctx;
+    if !hover_active || matches!(kind, K::Button | K::DockTab) {
+        return;
+    }
+    let explicit_border = hover_style.and_then(|s| s.border);
+    let border_col = explicit_border.map(|[r, g, b, a]| ColorRgba { r, g, b, a }).or_else(|| {
+        let is_text_input = matches!(kind, K::TextField | K::TextEditor | K::TextArea);
+        (is_text_input && !focused).then(|| with_alpha(to_rgba(theme.accent), 0.45))
+    });
+    if let Some(color) = border_col {
+        dl.push(DrawCommand::RoundedBorder {
+            rect,
+            radius,
+            width: 1.0,
+            color,
+        });
+    }
+    if let Some(op) = hover_style.and_then(|s| s.opacity) {
+        let op = op.clamp(0.0, 1.0);
+        for cmd in &mut dl.commands[start..] {
+            *cmd = cmd.scale_opacity(op);
+        }
+    }
+}
+
 pub(crate) fn paint_view_node_with_scrollbar(
     node: &ViewNode,
     rect: Rect,
@@ -214,6 +309,9 @@ pub(crate) fn paint_view_node_with_scrollbar(
 
     use astra_widgets::WidgetKind as K;
     let kind = node.typed_kind();
+    let (hover_active, text_col, explicit_bg) =
+        resolve_hover_context(node, flags.hovered, text_col, explicit_bg);
+    let cmd_start = dl.commands.len();
     match &kind {
         K::Spacer | K::DragWindowArea | K::DragResizeWindowArea => {}
         K::Divider => {
@@ -236,7 +334,12 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 color: text_col,
             });
         }
-        K::SplitDivider => paint_split_divider(rect, label, text_col, &mut dl),
+        K::SplitDivider => paint_split_divider(
+            rect,
+            label,
+            if hover_active { to_rgba(theme.accent) } else { text_col },
+            &mut dl,
+        ),
         K::Icon => {
             let icon_rect = match (node.modifiers.font_size, text_engine.as_deref()) {
                 (Some(paired_size), Some(engine)) => {
@@ -387,12 +490,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         | K::ModalBottomSheet
         | K::DockTabBar
         | K::DockTabItem => {
-            let hover_bg = node
-                .modifiers
-                .hover_background
-                .filter(|_| flags.hovered)
-                .map(|[r, g, b, a]| ColorRgba { r, g, b, a });
-            let bg = hover_bg.or(explicit_bg).or_else(|| {
+            let bg = explicit_bg.or_else(|| {
                 style
                     .filter(|s| s.background.a > 0.0)
                     .map(|s| to_rgba(s.background))
@@ -516,13 +614,8 @@ pub(crate) fn paint_view_node_with_scrollbar(
             crate::ui_widgets::rich_text::paint_rich_text(label, inner, text_col, &mut dl);
         }
         K::Button | K::DockTab => {
-            let preset = node
-                .modifiers
-                .button_style
-                .unwrap_or(ButtonStyle::Secondary);
-            let selected = node.modifiers.selected == Some(true);
             let btn_radius = node.modifiers.corner_radius.unwrap_or(theme.button_radius);
-            let (bg, fg, border) = button_colors(preset, theme, flags.hovered || selected);
+            let (bg, fg, border) = resolve_button_colors(node, theme, flags.hovered);
             if bg.a > 0.0 {
                 dl.push(DrawCommand::RoundedRect {
                     rect,
@@ -555,7 +648,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered,
+            hover_active,
             is_rtl,
             theme,
             &mut dl,
@@ -565,7 +658,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             is_rtl,
             theme,
             &mut dl,
@@ -573,7 +666,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         K::Slider => paint_slider(
             rect,
             label,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             is_rtl,
             theme,
             &mut dl,
@@ -586,7 +679,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             explicit_bg,
             text_col,
             node.modifiers.selected.unwrap_or(false),
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -595,7 +688,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -604,7 +697,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -616,7 +709,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             is_rtl,
             theme,
             &mut dl,
@@ -627,7 +720,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -635,7 +728,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             rect,
             label,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -643,7 +736,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             rect,
             label,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
@@ -652,11 +745,19 @@ pub(crate) fn paint_view_node_with_scrollbar(
             label,
             font_size,
             text_col,
-            flags.hovered || flags.focus_visible,
+            hover_active || flags.focus_visible,
             theme,
             &mut dl,
         ),
-        K::TabRow => extra_controls::paint_tab_row(rect, label, font_size, text_col, theme, &mut dl),
+        K::TabRow => extra_controls::paint_tab_row(
+            rect,
+            label,
+            font_size,
+            text_col,
+            hover_active || flags.focus_visible,
+            theme,
+            &mut dl,
+        ),
         K::ProgressBar => paint_progress_bar(rect, label, is_rtl, theme, &mut dl),
         K::TextField => paint_text_field(
             TextFieldPaintCtx {
@@ -686,6 +787,14 @@ pub(crate) fn paint_view_node_with_scrollbar(
             });
         }
     }
+    apply_hover_post_overrides(
+        &mut dl,
+        cmd_start,
+        rect,
+        radius,
+        &kind,
+        (hover_active, flags.focused, node.modifiers.hover_style, theme),
+    );
     if flags.focus_visible
         && !matches!(
             kind,

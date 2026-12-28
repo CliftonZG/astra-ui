@@ -293,6 +293,12 @@ impl LayoutTree {
         self.layout_node(id, origin_x, origin_y, constraints, parent_rtl, stats)
     }
 
+    pub(crate) fn is_fill_width(&self, id: u64) -> bool {
+        self.nodes
+            .get(&id)
+            .is_some_and(|n| matches!(n.width, Length::Fill))
+    }
+
     pub(crate) fn child_flex_meta(&self, id: u64, is_row: bool) -> ChildFlexMeta {
         let Some(n) = self.nodes.get(&id) else {
             return ChildFlexMeta::default();

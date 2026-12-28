@@ -83,7 +83,9 @@ pub struct TessellatedLayer {
     pub glass: Vec<GlassBatch>,
     /// UI commands emitted *after* glass surfaces (crisp text, inputs, borders on top of glass).
     pub post_glass: Vec<DrawBatch>,
-    /// Rounded-corner RGBA8 image quads emitted via [`DrawCommand::ImageBlit`] / [`DrawCommand::RoundedImage`].
+    /// Rounded-corner RGBA8 image quads emitted *before* any glass surface (backdrop images).
+    pub pre_glass_images: Vec<ImageDrawBatch>,
+    /// Rounded-corner RGBA8 image quads emitted *after* glass surfaces (or when no glass is active).
     pub images: Vec<ImageDrawBatch>,
     /// Video surfaces emitted via [`DrawCommand::VideoSurface`].
     pub videos: Vec<VideoDrawCmd>,
@@ -141,6 +143,7 @@ pub fn tessellate_display_list_with_effects(
         clip: None,
         vertices: Vec::new(),
     }];
+    let mut pre_image_batches: Vec<ImageDrawBatch> = Vec::new();
     let mut image_batches: Vec<ImageDrawBatch> = Vec::new();
     let mut video_cmds: Vec<VideoDrawCmd> = Vec::new();
 
@@ -734,7 +737,12 @@ pub fn tessellate_display_list_with_effects(
                 let mut vertices = Vec::with_capacity(6);
                 push_image_quad(&mut vertices, *rect, w, h, 0.0, opacity);
                 if !vertices.is_empty() {
-                    image_batches.push(ImageDrawBatch {
+                    let target = if seen_glass {
+                        &mut image_batches
+                    } else {
+                        &mut pre_image_batches
+                    };
+                    target.push(ImageDrawBatch {
                         clip: clip_stack.last().copied(),
                         texture_id: *texture_id,
                         vertices,
@@ -750,7 +758,12 @@ pub fn tessellate_display_list_with_effects(
                 let mut vertices = Vec::with_capacity(6);
                 push_image_quad(&mut vertices, *rect, w, h, *radius, tint.a * opacity);
                 if !vertices.is_empty() {
-                    image_batches.push(ImageDrawBatch {
+                    let target = if seen_glass {
+                        &mut image_batches
+                    } else {
+                        &mut pre_image_batches
+                    };
+                    target.push(ImageDrawBatch {
                         clip: clip_stack.last().copied(),
                         texture_id: *texture_id,
                         vertices,
@@ -784,11 +797,13 @@ pub fn tessellate_display_list_with_effects(
     if !seen_glass {
         // No glass in this layer: keep everything in post_glass for zero extra passes.
         pre_batches.extend(post_batches);
+        pre_image_batches.extend(image_batches);
         return TessellatedLayer {
             pre_glass: Vec::new(),
             glass: Vec::new(),
             post_glass: pre_batches,
-            images: image_batches,
+            pre_glass_images: Vec::new(),
+            images: pre_image_batches,
             videos: video_cmds,
         };
     }
@@ -796,6 +811,7 @@ pub fn tessellate_display_list_with_effects(
         pre_glass: pre_batches,
         glass: glass_batches,
         post_glass: post_batches,
+        pre_glass_images: pre_image_batches,
         images: image_batches,
         videos: video_cmds,
     }
