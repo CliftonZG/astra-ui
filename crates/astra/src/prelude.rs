@@ -41,7 +41,8 @@ pub use astra_animation::{
 };
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
 pub use astra_render::{
-    FillRule, GradientDirection, MotionGuide, MotionPose, ShapeTween, TextAlign, VectorPath,
+    hit_test_path, hit_test_stroke, path_bounds, FillRule, GradientDirection, MotionGuide,
+    MotionPose, Scale9Grid, Scale9Patch, ShapeTween, TextAlign, VectorPath,
 };
 pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};
 pub use astra_widgets::{

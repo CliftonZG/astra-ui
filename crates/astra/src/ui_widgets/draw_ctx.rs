@@ -5,7 +5,8 @@
 
 use crate::ui_widgets::canvas_paint::canvas_view;
 use astra_render::{
-    translate_path, ColorRgba, DisplayList, DrawCommand, FillRule, MotionPose, Rect, ShapeTween,
+    translate_path, ColorRgba, DisplayList, DrawCommand, FillRule, MotionPose, Rect, Scale9Grid,
+    ShapeTween,
     StrokeCap, StrokeJoin, TextAlign, TextWeightStyle, VectorPath,
 };
 use astra_style_layout::Color;
@@ -336,6 +337,33 @@ impl<'a> DrawCtx<'a> {
             .close();
         self.path_fill(&tri, FillRule::NonZero, color);
     }
+
+    /// Warps a canvas-local [`VectorPath`] from `src` to `dst` using 9-slice scaling and fills it.
+    pub fn scale9_path_fill(
+        &mut self,
+        path: &VectorPath,
+        src: Rect,
+        grid: Scale9Grid,
+        dst: Rect,
+        color: Color,
+    ) {
+        let warped = grid.warp_path(path, src, dst);
+        self.path_fill(&warped, FillRule::NonZero, color);
+    }
+
+    /// Warps a canvas-local [`VectorPath`] from `src` to `dst` using 9-slice scaling and strokes it.
+    pub fn scale9_path_stroke(
+        &mut self,
+        path: &VectorPath,
+        src: Rect,
+        grid: Scale9Grid,
+        dst: Rect,
+        width: f32,
+        color: Color,
+    ) {
+        let warped = grid.warp_path(path, src, dst);
+        self.path_stroke(&warped, width, color);
+    }
 }
 
 /// Builds a named [`Canvas`] using the ergonomic [`DrawCtx`] facade and optional [`Camera2D`].
@@ -386,7 +414,8 @@ mod tests {
         ctx.shape_tween_fill(&tween, 0.5, Color::rgba(0.2, 0.6, 1.0, 1.0));
         ctx.oriented_marker(pose, 8.0, Color::rgba(1.0, 0.4, 0.2, 1.0));
 
-        assert_eq!(dl.len(), 2);
+        ctx.scale9_path_stroke(&b, Rect::new(0.0, 0.0, 40.0, 40.0), Scale9Grid::uniform(8.0), Rect::new(0.0, 0.0, 120.0, 60.0), 2.0, Color::rgba(0.9, 0.9, 0.9, 1.0));
+        assert_eq!(dl.len(), 3);
         assert!(matches!(dl.commands[0], DrawCommand::PathFill { .. }));
         assert!(matches!(dl.commands[1], DrawCommand::PathFill { .. }));
     }
