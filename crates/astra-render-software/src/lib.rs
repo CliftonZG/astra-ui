@@ -36,10 +36,17 @@ pub mod raster;
 #[cfg(feature = "text")]
 mod text;
 mod vector;
+pub mod video;
 pub use golden::{
     assert_golden, capture, capture_snapshot_like, maybe_update_golden, PixelDiff, SIZE_MISMATCH,
 };
 pub use raster::RgbaCanvas;
+pub use video::{
+    blit_rgb565_to_canvas, blit_rgba_to_canvas, compute_fit_rects, i420_to_rgba8, nv12_to_rgba8,
+    place_video_overlay, punch_overlay_hole, rgb565_to_rgba8, DrmOverlayError, DrmOverlayPlane,
+    MockDrmOverlayPlane, OverlayFormat, OverlayPlaneConfig, OverlayPlaneRect, VideoConvertError,
+    VideoFit,
+};
 
 /// Adapter driving any [`DisplayDriver`] from Astra's retained [`DisplayList`].
 pub struct SoftwareDisplayBackend;

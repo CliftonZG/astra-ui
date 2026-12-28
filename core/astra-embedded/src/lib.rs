@@ -30,6 +30,7 @@ pub mod display;
 pub mod input;
 pub mod memory;
 pub mod renderer;
+pub mod video;
 
 pub use display::{
     DisplayDriver, DisplayRegion, MemoryDisplayDriver, PixelFormat, RefreshStrategy, Size,
@@ -37,6 +38,12 @@ pub use display::{
 pub use input::{EmbeddedInputEvent, HardwareButtonId, InputDeviceDriver, Point};
 pub use memory::{AllocationError, MemoryBudget, StaticDrawBuffer};
 pub use renderer::{EmbeddedOp, RgbColor, SoftwarePartialRenderer};
+#[cfg(feature = "std")]
+pub use video::encode_rle_rgb565_stream;
+pub use video::{
+    encode_rgb565_be, encode_rle_rgb565_frame, EmbeddedVideoDecoder, EmbeddedVideoFormat,
+    EmbeddedVideoPlayer, RawRgb565VideoDecoder, RleRgb565VideoDecoder, VideoDecodeError,
+};
 
 #[cfg(test)]
 mod tests {
