@@ -189,6 +189,59 @@ pub struct ShapedLine {
     pub line_height: f32,
 }
 
+impl ShapedLine {
+    /// Returns a copy of this shaped line with `letter_spacing` (logical px) applied
+    /// cumulatively between consecutive glyph clusters (positive widens, negative tightens).
+    #[must_use]
+    pub fn with_letter_spacing(&self, letter_spacing: f32) -> Self {
+        let mut out = self.clone();
+        out.apply_letter_spacing(letter_spacing);
+        out
+    }
+
+    /// Applies `letter_spacing` (logical px) in-place between consecutive glyph clusters.
+    pub fn apply_letter_spacing(&mut self, letter_spacing: f32) {
+        if !letter_spacing.is_finite() || letter_spacing.abs() <= 1e-5 {
+            return;
+        }
+        if !self.clusters.is_empty() {
+            for g in &mut self.glyphs {
+                let cluster_idx = self
+                    .clusters
+                    .iter()
+                    .position(|c| g.byte_index >= c.byte_start && g.byte_index < c.byte_end)
+                    .or_else(|| {
+                        self.clusters
+                            .iter()
+                            .position(|c| c.byte_start == g.byte_index)
+                    })
+                    .unwrap_or(0);
+                g.x += cluster_idx as f32 * letter_spacing;
+            }
+            for (idx, c) in self.clusters.iter_mut().enumerate() {
+                let shift = idx as f32 * letter_spacing;
+                c.x_start += shift;
+                c.x_end += shift;
+            }
+            let gaps = self.clusters.len().saturating_sub(1);
+            self.width = (self.width + gaps as f32 * letter_spacing).max(0.0);
+        } else {
+            let mut cluster_idx: usize = 0;
+            let mut prev_byte: Option<usize> = None;
+            for g in &mut self.glyphs {
+                if let Some(pb) = prev_byte {
+                    if g.byte_index != pb {
+                        cluster_idx += 1;
+                    }
+                }
+                prev_byte = Some(g.byte_index);
+                g.x += cluster_idx as f32 * letter_spacing;
+            }
+            self.width = (self.width + cluster_idx as f32 * letter_spacing).max(0.0);
+        }
+    }
+}
+
 /// Rasterized 8-bit coverage bitmap and baseline-relative bearings for a single glyph.
 #[derive(Debug, Clone)]
 pub struct RasterizedGlyph {

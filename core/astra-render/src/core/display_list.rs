@@ -317,6 +317,16 @@ pub enum DrawCommand {
         align: TextAlign,
         color: ColorRgba,
     },
+    /// Aligned text run with explicit per-cluster letter-spacing (tracking) in logical pixels.
+    TrackedTextRun {
+        rect: Rect,
+        text: String,
+        font_size: f32,
+        style: TextWeightStyle,
+        align: TextAlign,
+        letter_spacing: f32,
+        color: ColorRgba,
+    },
     /// Multi-span inline rich text run sharing one immutable [`crate::SharedText`] backing buffer.
     ///
     /// Supports per-span color, font style, rounded background/code-pill fills, and inline

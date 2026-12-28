@@ -637,6 +637,28 @@ pub fn tessellate_display_list_with_effects(
                 let out = &mut batches.last_mut().expect("batch").vertices;
                 push_shaped_line(out, &shaped, (origin_x, origin_y), c, surface);
             }
+            DrawCommand::TrackedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                letter_spacing,
+                color,
+            } => {
+                let c = scale_alpha(*color, opacity);
+                let base =
+                    text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
+                let shaped = base.with_letter_spacing(*letter_spacing);
+                let origin_x = match align {
+                    TextAlign::Start => rect.x,
+                    TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
+                    TextAlign::End => rect.x + rect.width - shaped.width,
+                };
+                let origin_y = rect.y + (rect.height - shaped.line_height) * 0.5;
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                push_shaped_line(out, &shaped, (origin_x, origin_y), c, surface);
+            }
             DrawCommand::RichTextRun {
                 origin,
                 text,

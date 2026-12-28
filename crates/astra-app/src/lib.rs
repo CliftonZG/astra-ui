@@ -9,6 +9,7 @@ pub mod capabilities;
 pub mod macos_menu;
 pub mod menu;
 pub mod multi_window;
+pub mod overlay;
 pub mod plugin;
 pub mod protocol;
 pub mod windows;
@@ -20,6 +21,7 @@ pub use macos_menu::{
 };
 pub use menu::{MenuItem, TrayConfig};
 pub use multi_window::MultiWindowApp;
+pub use overlay::OverlayWindowConfig;
 pub use plugin::{AstraPlugin, PluginRegistry};
 pub use protocol::ProtocolRegistry;
 pub use windows::{WindowEntry, WindowManager};

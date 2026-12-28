@@ -387,6 +387,17 @@ fn encode_command(
             let oy = rect.y + (rect.height - shaped.line_height) * 0.5;
             push_shaped_glyphs(plan.text(scissor), &shaped, (ox, oy), color_to_linear(*color, opacity), vp, dpi);
         }
+        DrawCommand::TrackedTextRun { rect, text, font_size, style, align, letter_spacing, color } => {
+            let base = text_engine.shape_line_cached_polarity(text, map_text_style(*style), *font_size, dpi, is_light_on_dark(*color));
+            let shaped = base.with_letter_spacing(*letter_spacing);
+            let ox = match align {
+                TextAlign::Start => rect.x,
+                TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
+                TextAlign::End => rect.x + rect.width - shaped.width,
+            };
+            let oy = rect.y + (rect.height - shaped.line_height) * 0.5;
+            push_shaped_glyphs(plan.text(scissor), &shaped, (ox, oy), color_to_linear(*color, opacity), vp, dpi);
+        }
         DrawCommand::RichTextRun { origin, text, font_size, default_style, default_color, spans } => {
             encode_rich_text(
                 plan,

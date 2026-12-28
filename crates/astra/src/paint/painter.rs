@@ -22,7 +22,7 @@ use crate::scroll::{
     paint_scroll_chrome_for_dir, paint_scroll_chrome_interactive, ScrollSpec, ScrollbarPaintState,
 };
 use crate::text_layout::{
-    resolve_font_style, resolve_text_align_for_dir, wrap_text_lines, WrapOptions,
+    resolve_font_style, resolve_text_align_for_dir, wrap_text_lines_with_spacing, WrapOptions,
 };
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Color, ComputedStyle, ThemeTokens};
@@ -56,6 +56,38 @@ fn blend(base: ColorRgba, toward: ColorRgba, t: f32) -> ColorRgba {
         g: base.g + (toward.g - base.g) * t,
         b: base.b + (toward.b - base.b) * t,
         a: base.a,
+    }
+}
+
+fn push_aligned_or_tracked_text(
+    dl: &mut DisplayList,
+    rect: Rect,
+    text: String,
+    font_size: f32,
+    style: TextWeightStyle,
+    align: TextAlign,
+    color: ColorRgba,
+    letter_spacing: Option<f32>,
+) {
+    if let Some(ls) = letter_spacing.filter(|ls| ls.is_finite() && ls.abs() > 1e-4) {
+        dl.push(DrawCommand::TrackedTextRun {
+            rect,
+            text,
+            font_size,
+            style,
+            align,
+            letter_spacing: ls,
+            color,
+        });
+    } else {
+        dl.push(DrawCommand::AlignedTextRun {
+            rect,
+            text,
+            font_size,
+            style,
+            align,
+            color,
+        });
     }
 }
 
@@ -396,6 +428,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
             };
             let align =
                 resolve_text_align_for_dir(node.modifiers.text_align, fallback_align, is_rtl);
+            let letter_spacing = node.modifiers.letter_spacing;
             let multiline = node.modifiers.wrap == Some(true)
                 || label.contains('\n')
                 || node.modifiers.max_lines.is_some()
@@ -406,7 +439,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 } else {
                     inner.width.max(1.0)
                 };
-                let lines = wrap_text_lines(
+                let lines = wrap_text_lines_with_spacing(
                     label,
                     WrapOptions {
                         max_width,
@@ -415,39 +448,46 @@ pub(crate) fn paint_view_node_with_scrollbar(
                         max_lines: node.modifiers.max_lines,
                         ellipsis: node.modifiers.ellipsis,
                     },
+                    letter_spacing.unwrap_or(0.0),
                     text_engine,
                 );
                 let lh = resolve_line_height(font_size, node.modifiers.line_height);
                 if lines.len() == 1 && node.modifiers.wrap != Some(true) {
-                    dl.push(DrawCommand::AlignedTextRun {
-                        rect: inner,
-                        text: lines.into_iter().next().unwrap_or_default(),
+                    push_aligned_or_tracked_text(
+                        &mut dl,
+                        inner,
+                        lines.into_iter().next().unwrap_or_default(),
                         font_size,
-                        style: weight,
+                        weight,
                         align,
-                        color: text_col,
-                    });
+                        text_col,
+                        letter_spacing,
+                    );
                 } else {
                     for (idx, line) in lines.into_iter().enumerate() {
-                        dl.push(DrawCommand::AlignedTextRun {
-                            rect: Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
-                            text: line,
+                        push_aligned_or_tracked_text(
+                            &mut dl,
+                            Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
+                            line,
                             font_size,
-                            style: weight,
+                            weight,
                             align,
-                            color: text_col,
-                        });
+                            text_col,
+                            letter_spacing,
+                        );
                     }
                 }
             } else {
-                dl.push(DrawCommand::AlignedTextRun {
-                    rect: inner,
-                    text: label.to_owned(),
+                push_aligned_or_tracked_text(
+                    &mut dl,
+                    inner,
+                    label.to_owned(),
                     font_size,
-                    style: weight,
+                    weight,
                     align,
-                    color: text_col,
-                });
+                    text_col,
+                    letter_spacing,
+                );
             }
         }
         K::RichText => {

@@ -357,6 +357,7 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
         || prev.modifiers.font_family != incoming.modifiers.font_family
         || prev.modifiers.font_weight != incoming.modifiers.font_weight
         || prev.modifiers.line_height != incoming.modifiers.line_height
+        || prev.modifiers.letter_spacing != incoming.modifiers.letter_spacing
         || prev.modifiers.max_lines != incoming.modifiers.max_lines
         || prev.modifiers.wrap != incoming.modifiers.wrap
         || prev.modifiers.width_fill != incoming.modifiers.width_fill

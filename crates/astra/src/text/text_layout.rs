@@ -82,6 +82,17 @@ pub fn resolve_text_align_for_dir(
 pub fn wrap_text_lines(
     text: &str,
     opts: WrapOptions,
+    engine: Option<&mut TextEngine>,
+) -> Vec<String> {
+    wrap_text_lines_with_spacing(text, opts, 0.0, engine)
+}
+
+/// Same as [`wrap_text_lines`] while accounting for per-character `letter_spacing` (logical px).
+#[must_use]
+pub fn wrap_text_lines_with_spacing(
+    text: &str,
+    opts: WrapOptions,
+    letter_spacing: f32,
     mut engine: Option<&mut TextEngine>,
 ) -> Vec<String> {
     if opts.max_lines == Some(0) {
@@ -96,7 +107,7 @@ pub fn wrap_text_lines(
         if !bounded {
             lines.push(para.to_owned());
         } else {
-            wrap_paragraph(para, opts, &mut engine, &mut lines);
+            wrap_paragraph(para, opts, letter_spacing, &mut engine, &mut lines);
         }
     }
 
@@ -105,7 +116,7 @@ pub fn wrap_text_lines(
             lines.truncate(limit);
             if opts.ellipsis {
                 if let Some(last) = lines.last_mut() {
-                    fit_with_ellipsis(last, opts, &mut engine);
+                    fit_with_ellipsis(last, opts, letter_spacing, &mut engine);
                 }
             }
         }
@@ -114,19 +125,31 @@ pub fn wrap_text_lines(
     lines
 }
 
-fn measure_width(text: &str, opts: WrapOptions, engine: &mut Option<&mut TextEngine>) -> f32 {
+fn measure_width(
+    text: &str,
+    opts: WrapOptions,
+    letter_spacing: f32,
+    engine: &mut Option<&mut TextEngine>,
+) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
-    match engine.as_deref_mut() {
+    let base = match engine.as_deref_mut() {
         Some(te) if te.has_fonts() => te.measure_width(text, opts.style, opts.font_size),
         _ => text.chars().count() as f32 * opts.font_size * FALLBACK_CHAR_WIDTH_RATIO,
-    }
+    };
+    let delta = if letter_spacing.is_finite() && letter_spacing.abs() > 1e-5 {
+        text.chars().count().saturating_sub(1) as f32 * letter_spacing
+    } else {
+        0.0
+    };
+    (base + delta).max(0.0)
 }
 
 fn wrap_paragraph(
     para: &str,
     opts: WrapOptions,
+    letter_spacing: f32,
     engine: &mut Option<&mut TextEngine>,
     out: &mut Vec<String>,
 ) {
@@ -137,16 +160,16 @@ fn wrap_paragraph(
     };
 
     let mut current = String::new();
-    push_word(first, opts, engine, &mut current, out);
+    push_word(first, opts, letter_spacing, engine, &mut current, out);
 
     for word in words {
         let prev_len = current.len();
         current.push(' ');
         current.push_str(word);
-        if measure_width(&current, opts, engine) > opts.max_width {
+        if measure_width(&current, opts, letter_spacing, engine) > opts.max_width {
             current.truncate(prev_len);
             out.push(std::mem::take(&mut current));
-            push_word(word, opts, engine, &mut current, out);
+            push_word(word, opts, letter_spacing, engine, &mut current, out);
         }
     }
 
@@ -156,18 +179,19 @@ fn wrap_paragraph(
 fn push_word(
     word: &str,
     opts: WrapOptions,
+    letter_spacing: f32,
     engine: &mut Option<&mut TextEngine>,
     current: &mut String,
     out: &mut Vec<String>,
 ) {
-    if measure_width(word, opts, engine) <= opts.max_width {
+    if measure_width(word, opts, letter_spacing, engine) <= opts.max_width {
         current.push_str(word);
         return;
     }
     for ch in word.chars() {
         let prev_len = current.len();
         current.push(ch);
-        if prev_len > 0 && measure_width(current, opts, engine) > opts.max_width {
+        if prev_len > 0 && measure_width(current, opts, letter_spacing, engine) > opts.max_width {
             current.truncate(prev_len);
             out.push(std::mem::take(current));
             current.push(ch);
@@ -175,7 +199,12 @@ fn push_word(
     }
 }
 
-fn fit_with_ellipsis(line: &mut String, opts: WrapOptions, engine: &mut Option<&mut TextEngine>) {
+fn fit_with_ellipsis(
+    line: &mut String,
+    opts: WrapOptions,
+    letter_spacing: f32,
+    engine: &mut Option<&mut TextEngine>,
+) {
     let bounded = opts.max_width.is_finite() && opts.max_width > 0.0;
     let trimmed_len = line.trim_end().len();
     line.truncate(trimmed_len);
@@ -189,7 +218,7 @@ fn fit_with_ellipsis(line: &mut String, opts: WrapOptions, engine: &mut Option<&
         let base_len = line.trim_end().len();
         line.truncate(base_len);
         line.push_str(ELLIPSIS);
-        if measure_width(line, opts, engine) <= opts.max_width || base_len == 0 {
+        if measure_width(line, opts, letter_spacing, engine) <= opts.max_width || base_len == 0 {
             return;
         }
         line.truncate(base_len);

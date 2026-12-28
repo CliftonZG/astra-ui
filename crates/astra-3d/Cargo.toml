@@ -1,0 +1,15 @@
+[package]
+name = "astra-3d"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Safe-Rust 3D math, procedural meshes, and backend-agnostic DisplayList scene renderer for Astra UI."
+
+[dependencies]
+astra-render = { path = "../../core/astra-render" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"

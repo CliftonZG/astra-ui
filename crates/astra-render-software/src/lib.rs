@@ -189,6 +189,14 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             align,
             color,
             ..
+        }
+        | DrawCommand::TrackedTextRun {
+            rect,
+            text,
+            font_size,
+            align,
+            color,
+            ..
         } => {
             let scale = (*font_size / 7.0).round().max(1.0) as u32;
             let text_w = text.chars().count() as f32 * 6.0 * scale as f32;

@@ -7,7 +7,7 @@ use crate::reconcile::node_padding_for_dir;
 use crate::resources::{resolve_node_label, ResourceEnv};
 use crate::rich_widgets::{decode_editor_spec, decode_image_spec};
 use crate::scroll::ScrollSpec;
-use crate::text_layout::{resolve_font_style, wrap_text_lines, WrapOptions};
+use crate::text_layout::{resolve_font_style, wrap_text_lines_with_spacing, WrapOptions};
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::ViewNode;
 
@@ -42,6 +42,15 @@ pub(crate) fn split_checkbox_state(raw: &str) -> (&str, bool, bool) {
         (prefix, false, false)
     } else {
         (raw, false, false)
+    }
+}
+
+pub(crate) fn letter_spacing_delta(label: &str, letter_spacing: Option<f32>) -> f32 {
+    match letter_spacing {
+        Some(ls) if ls.is_finite() && ls.abs() > 1e-5 => {
+            label.chars().count().saturating_sub(1) as f32 * ls
+        }
+        _ => 0.0,
     }
 }
 
@@ -116,6 +125,7 @@ fn measure_view_node_inner(
 
     let (w, h) = match kind {
         K::Text => {
+            let ls = node.modifiers.letter_spacing;
             let wrap_w = node
                 .modifiers
                 .width
@@ -130,7 +140,7 @@ fn measure_view_node_inner(
                 } else {
                     wrap_w.unwrap_or(f32::INFINITY)
                 };
-                let lines = wrap_text_lines(
+                let lines = wrap_text_lines_with_spacing(
                     display_label,
                     WrapOptions {
                         max_width,
@@ -139,17 +149,20 @@ fn measure_view_node_inner(
                         max_lines: node.modifiers.max_lines,
                         ellipsis: node.modifiers.ellipsis,
                     },
+                    ls.unwrap_or(0.0),
                     text_engine.as_deref_mut(),
                 );
                 let max_line_w = lines
                     .iter()
                     .map(|l| {
-                        measure_label_width(l, font_style, font_size, text_engine.as_deref_mut())
+                        (measure_label_width(l, font_style, font_size, text_engine.as_deref_mut())
+                            + letter_spacing_delta(l, ls))
+                            .max(0.0)
                     })
                     .fold(1.0_f32, f32::max);
                 (max_line_w, lines.len().max(1) as f32 * line_h)
             } else {
-                (text_w.max(1.0), line_h)
+                ((text_w + letter_spacing_delta(display_label, ls)).max(1.0), line_h)
             }
         }
         K::RichText => crate::ui_widgets::rich_text::measure_rich_text(

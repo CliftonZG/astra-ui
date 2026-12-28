@@ -202,6 +202,15 @@ impl RgbaCanvas {
                 style,
                 align,
                 color,
+            }
+            | DrawCommand::TrackedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                color,
+                ..
             } => {
                 let run = Run {
                     text,

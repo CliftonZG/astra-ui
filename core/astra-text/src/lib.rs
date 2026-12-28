@@ -462,3 +462,19 @@ fn neighboring_zoom_steps_have_distinct_cached_lines() {
         assert!(std::sync::Arc::ptr_eq(&a, &shape(lower)));
     }
 }
+
+#[test]
+fn shaped_line_letter_spacing_adjusts_width_and_glyph_positions() {
+    let mut engine = TextEngine::new();
+    let base = engine.shape_line("ASTRA", FontStyle::Sans, 16.0, 2.0);
+    let wide = base.with_letter_spacing(3.0);
+    let tight = base.with_letter_spacing(-1.0);
+    // 5 clusters -> 4 inter-cluster gaps.
+    assert!((wide.width - (base.width + 12.0)).abs() < 1e-3);
+    assert!((tight.width - (base.width - 4.0).max(0.0)).abs() < 1e-3);
+    if base.glyphs.len() >= 2 {
+        let last = base.glyphs.len() - 1;
+        assert!(wide.glyphs[last].x > base.glyphs[last].x);
+        assert!(tight.glyphs[last].x < base.glyphs[last].x);
+    }
+}

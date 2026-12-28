@@ -252,6 +252,49 @@ fn build_scissored_text_batches_once(
                     push_metal_glyph_quad(&mut current, gr, (r.u0, r.v0, r.u1, r.v1), viewport, c);
                 }
             }
+            DrawCommand::TrackedTextRun {
+                rect,
+                text,
+                font_size,
+                style,
+                align,
+                letter_spacing,
+                color,
+            } => {
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
+                    continue;
+                }
+                let c = color_to_linear(*color, opacity);
+                let base = text_engine.shape_line_cached_polarity(
+                    text,
+                    map_text_style(*style),
+                    *font_size,
+                    dpi,
+                    crate::encoders::frame::unified::is_light_on_dark(*color),
+                );
+                let shaped = base.with_letter_spacing(*letter_spacing);
+                let ox = (match align {
+                    TextAlign::Start => rect.x,
+                    TextAlign::Center => rect.x + (rect.width - shaped.width) * 0.5,
+                    TextAlign::End => rect.x + rect.width - shaped.width,
+                } * dpi)
+                    .round()
+                    / dpi;
+                let oy = ((rect.y + (rect.height - shaped.line_height) * 0.5) * dpi).round() / dpi;
+                for g in &shaped.glyphs {
+                    let r = &g.region;
+                    let gr = Rect::new(
+                        ox + g.x,
+                        oy + g.y,
+                        r.width as f32 * g.scale / dpi,
+                        r.height as f32 * g.scale / dpi,
+                    );
+                    push_metal_glyph_quad(&mut current, gr, (r.u0, r.v0, r.u1, r.v1), viewport, c);
+                }
+            }
             DrawCommand::Icon { rect, name, color } => {
                 if clips
                     .active_scissor(dpi, drawable_size.0, drawable_size.1)
