@@ -34,7 +34,7 @@ pub use backends::{
 pub use core::{dynamic_theme, platform, responsive, services, window};
 pub use i18n_sys::{i18n, i18n_format};
 pub use input_sys::{gestures, haptics, input, zoom};
-pub use os_services::{accessibility, alarm_dispatch, app_capabilities, audio_out, backends, notifications, os_apis, os_registry, storage, system};
+pub use os_services::{accessibility, alarm_dispatch, app_capabilities, audio_out, backends, device_capabilities, notifications, os_apis, os_registry, storage, system};
 
 pub use accessibility::{
     AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,
@@ -83,6 +83,11 @@ pub use notifications::{
     MacOsNotificationDriver, NativeNotificationDriver, NativeNotificationPayload,
     NotificationAction, NotificationPriority, NotificationSchedule, PermissionStatus,
     RichNotification, WindowsNotificationDriver,
+};
+pub use device_capabilities::{
+    BackgroundConstraints, BackgroundTaskPort, BackgroundTaskSpec, CameraFacing, LocationAccuracy,
+    LocationFix, LocationPort, MediaAsset, MediaCapturePort, MediaKind, MockDeviceCapabilities,
+    PushProvider, PushRegistration, PushTokenPort,
 };
 pub use os_registry::{OsApiPlugin, OsServiceRegistry};
 pub use system::{

@@ -45,6 +45,7 @@ impl OsServiceRegistry {
         reg.register_service(super::notifications::CrossPlatformNotificationService::for_current_os());
         reg.register_service(super::os_apis::MockOsBackend::default());
         reg.register_service(super::app_capabilities::MockAppCapabilities::default());
+        reg.register_service(super::device_capabilities::MockDeviceCapabilities::default());
         reg
     }
 
