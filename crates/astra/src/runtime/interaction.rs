@@ -17,6 +17,19 @@ pub(crate) struct ControlDrag {
     pub(crate) start_val: f64,
 }
 
+/// Active multi-touch contact tracked independently by contact `id`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveTouch {
+    pub id: u64,
+    pub target_id: Option<u64>,
+    pub action: Option<String>,
+    pub preserve_focus: bool,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub last_x: f32,
+    pub last_y: f32,
+}
+
 /// Grouped transient pointer/modifier interaction state on [`crate::AstraApp`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct InteractionState {
@@ -27,6 +40,8 @@ pub(crate) struct InteractionState {
     pub(crate) split_drag_origin: Option<(f32, f32, f32)>,
     /// Tab-drag capture (mirrors `dragging_split_id`); `None` when idle.
     pub(crate) dragging_tab: Option<crate::layout::dock_input::DragTab>,
+    /// Concurrent active touch contacts keyed by `pointer_id`.
+    pub(crate) active_touches: std::collections::BTreeMap<u64, ActiveTouch>,
     pub(crate) shift_held: bool,
 }
 
@@ -37,6 +52,7 @@ impl InteractionState {
         self.dragging_split_id = None;
         self.split_drag_origin = None;
         self.dragging_tab = None;
+        self.active_touches.clear();
     }
 
     pub(crate) fn clear_node(&mut self, id: u64) {
@@ -61,6 +77,8 @@ impl InteractionState {
         {
             self.dragging_control = None;
         }
+        self.active_touches
+            .retain(|_, touch| touch.target_id != Some(id));
     }
 
     #[must_use]

@@ -17,6 +17,14 @@ pub enum EmbeddedInputEvent {
     PointerMoved(Point),
     PointerPressed(Point),
     PointerReleased(Point),
+    /// Multi-touch contact began for hardware slot `id`.
+    TouchPressed { id: u8, point: Point },
+    /// Multi-touch contact moved for hardware slot `id`.
+    TouchMoved { id: u8, point: Point },
+    /// Multi-touch contact ended for hardware slot `id`.
+    TouchReleased { id: u8, point: Point },
+    /// Multi-touch contact cancelled for hardware slot `id`.
+    TouchCancelled { id: u8 },
     KeyPressed(u32),
     KeyReleased(u32),
     EncoderRotated(i32),

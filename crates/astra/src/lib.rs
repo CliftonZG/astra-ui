@@ -576,7 +576,9 @@ impl AstraApp {
                 self.render.mark_paint_dirty(id);
             }
         }
-        let action = if let Some(fid) = self.hit_targets.focused_id() {
+        let action = if outcome.preserved_focus {
+            outcome.action
+        } else if let Some(fid) = self.hit_targets.focused_id() {
             if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
                 if node.typed_kind() == astra_widgets::WidgetKind::TextField {
                     let host_rtl = self.layout.effective_rtl(fid);

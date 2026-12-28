@@ -90,6 +90,10 @@ pub struct ViewModifier {
     /// Enabled gate (`None` == enabled). `Some(false)` makes the node inert and announced disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    /// When `Some(true)`, activating this control does not move keyboard focus or relocate a
+    /// focused `TextField` caret (for on-screen keyboards, toolbars, and command palettes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve_focus: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<DropShadow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

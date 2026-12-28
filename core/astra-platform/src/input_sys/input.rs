@@ -52,6 +52,46 @@ pub enum PointerEvent {
     Pinch {
         magnification: f32,
     },
+    /// Multi-touch contact began for `id` (distinct from mouse pointer `0`).
+    TouchDown {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact moved for `id`.
+    TouchMove {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact ended for `id`.
+    TouchUp {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact was cancelled by the OS (palm rejection, gesture takeover).
+    TouchCancel {
+        id: u64,
+    },
+}
+
+impl PointerEvent {
+    /// Returns the contact identifier (`0` for mouse/trackpad events, `id` for `Touch*` events).
+    #[must_use]
+    pub const fn pointer_id(&self) -> u64 {
+        match *self {
+            Self::TouchDown { id, .. }
+            | Self::TouchMove { id, .. }
+            | Self::TouchUp { id, .. }
+            | Self::TouchCancel { id } => id,
+            Self::Move { .. }
+            | Self::Down { .. }
+            | Self::Up { .. }
+            | Self::Scroll { .. }
+            | Self::Pinch { .. } => 0,
+        }
+    }
 }
 
 /// Input-method editor (IME) composition event.

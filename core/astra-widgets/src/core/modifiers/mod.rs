@@ -372,6 +372,12 @@ pub trait ViewExt: View + Sized {
         ModifiedView::new(self, move |m| m.enabled = Some(enabled))
     }
 
+    /// Prevents pointer activation from stealing keyboard focus or moving an active `TextField`
+    /// caret. Useful for on-screen keyboard keys, formatting toolbars, and floating palettes.
+    fn preserve_focus(self, preserve: bool) -> ModifiedView<Self> {
+        ModifiedView::new(self, move |m| m.preserve_focus = Some(preserve))
+    }
+
     /// Sets the `flex_grow` factor for distributing free main-axis space inside a parent stack.
     fn flex_grow(self, grow: f32) -> ModifiedView<Self> {
         ModifiedView {

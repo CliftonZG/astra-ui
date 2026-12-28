@@ -22,6 +22,8 @@ pub struct HitTarget {
     /// Whether this target accepts activation/focus. Disabled controls stay in the list
     /// (so they still swallow clicks) but are inert and skipped by `Tab` traversal.
     pub enabled: bool,
+    /// When `true`, pointer activation leaves the currently focused control untouched.
+    pub preserve_focus: bool,
 }
 
 impl HitTarget {
@@ -39,6 +41,8 @@ impl HitTarget {
 pub struct ClickOutcome {
     pub action: Option<String>,
     pub focus_change: Option<(Option<u64>, Option<u64>)>,
+    /// `true` when the topmost enabled target had `preserve_focus` set, leaving focus untouched.
+    pub preserved_focus: bool,
 }
 
 /// Retained hit-test list rebuilt from layout geometry in paint order.
@@ -223,6 +227,18 @@ impl HitTestTree {
     /// Clears `focus_visible` so pointer clicks on non-text controls do not paint a keyboard ring.
     pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
         let target = self.hit_test(x, y).cloned();
+        // Controls marked `preserve_focus` (e.g. on-screen keyboard keys) fire their action
+        // without stealing focus from an active TextField or clearing focus-visible state.
+        if target
+            .as_ref()
+            .is_some_and(|t| t.enabled && t.preserve_focus)
+        {
+            return ClickOutcome {
+                action: target.and_then(|t| t.action),
+                focus_change: None,
+                preserved_focus: true,
+            };
+        }
         // A disabled control still swallows the click (it is the topmost hit), but yields no
         // focus and no action, so controls behind it are not activated.
         let next_focus = target
@@ -240,6 +256,7 @@ impl HitTestTree {
         ClickOutcome {
             action: target.filter(|t| t.enabled).and_then(|t| t.action),
             focus_change,
+            preserved_focus: false,
         }
     }
 
@@ -297,10 +314,12 @@ fn collect_targets(
     let scrollable = crate::scroll::is_scroll_kind(&node.kind);
     let role = node.modifiers.role;
     let enabled = node.modifiers.enabled != Some(false);
+    let preserve_focus = node.modifiers.preserve_focus.unwrap_or(false);
     let role_interactive = role.is_some_and(SemanticsRoleTag::is_interactive);
     let kind_focusable = kind.is_focusable_control();
-    // A container becomes a focusable control when it declares an interactive role (D5).
-    let focusable = kind_focusable || role_interactive;
+    // A container becomes a focusable control when it declares an interactive role (D5),
+    // unless `preserve_focus` opts it out of taking focus.
+    let focusable = (kind_focusable || role_interactive) && !preserve_focus;
     let hover_styled = node.modifiers.hover_enabled != Some(false)
         && (node.modifiers.hover_background.is_some() || node.modifiers.hover_style.is_some());
     let interactive = node.modifiers.on_click.is_some()
@@ -349,6 +368,7 @@ fn collect_targets(
                     scrollable,
                     role,
                     enabled,
+                    preserve_focus,
                 });
             }
         }

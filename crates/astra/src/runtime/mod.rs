@@ -27,3 +27,5 @@ pub(crate) mod structural;
 pub mod subscription;
 pub(crate) mod text_keymap;
 pub mod timers;
+pub mod touch;
+pub use interaction::ActiveTouch;

@@ -223,7 +223,36 @@ impl GestureRecognizer {
                     scale: self.pinch_scale,
                 });
             }
-            PointerEvent::Down { .. } | PointerEvent::Up { .. } | PointerEvent::Scroll { .. } => {}
+            PointerEvent::TouchDown { id: 0, x, y } => {
+                self.active = Some(ActivePointer {
+                    start_x: x,
+                    start_y: y,
+                    last_x: x,
+                    last_y: y,
+                    down_ms: timestamp_ms,
+                    last_ms: timestamp_ms,
+                    dragging: false,
+                    long_pressed: false,
+                    velocity_x: 0.0,
+                    velocity_y: 0.0,
+                });
+            }
+            PointerEvent::TouchMove { id: 0, x, y } => {
+                events.extend(self.handle_move(x, y, timestamp_ms));
+            }
+            PointerEvent::TouchUp { id: 0, x, y } => {
+                events.extend(self.handle_up(x, y, timestamp_ms));
+            }
+            PointerEvent::TouchCancel { id: 0 } => {
+                self.active = None;
+            }
+            PointerEvent::Down { .. }
+            | PointerEvent::Up { .. }
+            | PointerEvent::Scroll { .. }
+            | PointerEvent::TouchDown { .. }
+            | PointerEvent::TouchMove { .. }
+            | PointerEvent::TouchUp { .. }
+            | PointerEvent::TouchCancel { .. } => {}
         }
         events
     }

@@ -82,6 +82,29 @@ pub enum UiEvent {
         x: f32,
         y: f32,
     },
+    /// Multi-touch contact began for `id`. Multiple contacts stay independent so two-thumb
+    /// typing and chording work without clobbering each other.
+    TouchDown {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact moved for `id`.
+    TouchMove {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact ended for `id`.
+    TouchUp {
+        id: u64,
+        x: f32,
+        y: f32,
+    },
+    /// Multi-touch contact cancelled by the OS (no release action is committed).
+    TouchCancel {
+        id: u64,
+    },
     KeyDown {
         key: String,
         mods: KeyMods,
@@ -287,6 +310,10 @@ impl AstraApp {
                     handled: changed,
                 }
             }
+            UiEvent::TouchDown { id, x, y } => self.dispatch_touch_down(id, x, y),
+            UiEvent::TouchMove { id, x, y } => self.dispatch_touch_move(id, x, y),
+            UiEvent::TouchUp { id, x, y } => self.dispatch_touch_up(id, x, y),
+            UiEvent::TouchCancel { id } => self.dispatch_touch_cancel(id),
             UiEvent::KeyDown { key, mods } => self.dispatch_key_down(&key, mods),
         }
     }
