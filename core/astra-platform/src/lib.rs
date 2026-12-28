@@ -34,7 +34,7 @@ pub use backends::{
 pub use core::{dynamic_theme, platform, responsive, services, window};
 pub use i18n_sys::{i18n, i18n_format};
 pub use input_sys::{gestures, haptics, input, zoom};
-pub use os_services::{accessibility, backends, storage, system};
+pub use os_services::{accessibility, audio_out, backends, os_apis, os_registry, storage, system};
 
 pub use accessibility::{
     AccessibilityAction, AccessibilityAnnouncement, AccessibilityBridgePort, FocusManager,
@@ -65,6 +65,11 @@ pub use platform::{PlatformAdapter, PlatformCapabilities, PlatformTarget};
 pub use responsive::{PlatformKind, ResponsiveBreakpoint};
 pub use services::{AdaptiveTokens, DesignLanguage};
 pub use storage::{KeyValueStoragePort, MemoryKeyValueStorage};
+pub use os_apis::{
+    AlarmSpec, AppBadgeTrayPort, BatteryStatus, ClockAlarmPort, MockOsBackend, OsApiError,
+    PowerSleepPort, SystemLauncherPort, SystemSettingsPort, SystemSound, TimerSpec, WakeLockId,
+};
+pub use os_registry::{OsApiPlugin, OsServiceRegistry};
 pub use system::{
     DragDropPayload, NotificationPort, NotificationRequest, SystemPreferences, WindowChrome,
 };
