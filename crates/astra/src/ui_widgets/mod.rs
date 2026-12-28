@@ -14,6 +14,7 @@ pub mod gradient;
 pub mod interactive;
 pub mod kit;
 pub mod media;
+pub mod menus;
 pub mod motion;
 pub mod os_controls;
 pub mod overlay_hud;
