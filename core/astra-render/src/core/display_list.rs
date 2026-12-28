@@ -225,6 +225,30 @@ pub enum DrawCommand {
         blur: f32,
         color: ColorRgba,
     },
+    /// Rectangle with 45-degree chamfered (cut) corners.
+    ChamferRect {
+        rect: Rect,
+        cut: f32,
+        color: ColorRgba,
+    },
+    /// Text run tinted with a horizontal two-stop linear gradient.
+    GradientTextRun {
+        rect: Rect,
+        text: String,
+        font_size: f32,
+        start_color: ColorRgba,
+        end_color: ColorRgba,
+        weight: TextWeightStyle,
+    },
+    /// Text run rotated around `origin` by `angle_deg` (e.g. `-90.0` for vertical micro-labels).
+    RotatedTextRun {
+        origin: [f32; 2],
+        angle_deg: f32,
+        text: String,
+        font_size: f32,
+        color: ColorRgba,
+        weight: TextWeightStyle,
+    },
     /// Radial ink ripple clipped to a rounded rectangle for touch/press feedback.
     Ripple {
         rect: Rect,

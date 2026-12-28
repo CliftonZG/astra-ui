@@ -306,6 +306,26 @@ fn encode_command(
                 *blur,
             );
         }
+        DrawCommand::ChamferRect { rect, cut, color } => {
+            let c = color_to_linear(*color, opacity);
+            let k = cut.max(0.0).min(rect.width.min(rect.height) * 0.5);
+            let out = plan.quads(scissor);
+            if k <= 0.5 {
+                push_metal_quad(out, *rect, vp, c, 0.0);
+            } else {
+                // Center horizontal body + 1px stepped 45-degree chamfer caps top and bottom.
+                push_metal_quad(out, Rect::new(rect.x, rect.y + k, rect.width, (rect.height - 2.0 * k).max(0.0)), vp, c, 0.0);
+                let steps = k.ceil() as i32;
+                for i in 0..steps {
+                    let inset = (k - i as f32).max(0.0);
+                    let w = (rect.width - 2.0 * inset).max(0.0);
+                    let x = rect.x + inset;
+                    push_metal_quad(out, Rect::new(x, rect.y + i as f32, w, 1.0), vp, c, 0.0);
+                    push_metal_quad(out, Rect::new(x, rect.y + rect.height - 1.0 - i as f32, w, 1.0), vp, c, 0.0);
+                }
+            }
+        }
+        DrawCommand::GradientTextRun { .. } | DrawCommand::RotatedTextRun { .. } => {}
         DrawCommand::Hairline { x0, y0, x1, y1, color } => {
             push_metal_hairline(plan.quads(scissor), (*x0, *y0), (*x1, *y1), vp, dpi, color_to_linear(*color, opacity));
         }

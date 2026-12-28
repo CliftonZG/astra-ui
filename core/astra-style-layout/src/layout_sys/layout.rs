@@ -417,11 +417,44 @@ impl LayoutTree {
         let mut max_w = 0.0_f32;
         let mut max_h = 0.0_f32;
         let mut measured = Vec::with_capacity(node.children.len());
+        let mut fill_children = Vec::new();
+        let has_non_fill_child = node.children.iter().any(|&cid| {
+            self.nodes.get(&cid).is_some_and(|c| {
+                !(matches!(c.width, Length::Fill) && matches!(c.height, Length::Fill))
+            })
+        });
         for &child_id in &node.children {
+            let is_full_fill = has_non_fill_child
+                && self.nodes.get(&child_id).is_some_and(|c| {
+                    matches!(c.width, Length::Fill) && matches!(c.height, Length::Fill)
+                });
+            if is_full_fill {
+                fill_children.push(child_id);
+                continue;
+            }
             let (cw, ch) = self.layout_node(child_id, cx, cy, child_constraints, ctx.is_rtl, stats);
             max_w = max_w.max(cw);
             max_h = max_h.max(ch);
             measured.push((child_id, cw, ch));
+        }
+        if !fill_children.is_empty() {
+            let fill_constraints = Constraints {
+                max_width: if matches!(node.width, Length::Fill | Length::Px(_)) {
+                    ctx.inner_max_w
+                } else {
+                    max_w
+                },
+                max_height: if matches!(node.height, Length::Fill | Length::Px(_)) {
+                    ctx.inner_max_h
+                } else {
+                    max_h
+                },
+            };
+            for child_id in fill_children {
+                let (cw, ch) =
+                    self.layout_node(child_id, cx, cy, fill_constraints, ctx.is_rtl, stats);
+                measured.push((child_id, cw, ch));
+            }
         }
         if node.justify_content != JustifyContent::Start
             || node.align_items != AlignItems::Start

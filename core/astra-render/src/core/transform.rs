@@ -69,6 +69,17 @@ impl DrawCommand {
             Self::Shadow { rect, radius, blur, color } => Self::Shadow {
                 rect: rect.translate(dx, dy), radius: *radius, blur: *blur, color: *color,
             },
+            Self::ChamferRect { rect, cut, color } => Self::ChamferRect {
+                rect: rect.translate(dx, dy), cut: *cut, color: *color,
+            },
+            Self::GradientTextRun { rect, text, font_size, start_color, end_color, weight } => Self::GradientTextRun {
+                rect: rect.translate(dx, dy), text: text.clone(), font_size: *font_size,
+                start_color: *start_color, end_color: *end_color, weight: *weight,
+            },
+            Self::RotatedTextRun { origin, angle_deg, text, font_size, color, weight } => Self::RotatedTextRun {
+                origin: [origin[0] + dx, origin[1] + dy], angle_deg: *angle_deg,
+                text: text.clone(), font_size: *font_size, color: *color, weight: *weight,
+            },
             Self::Ripple { rect, radius, center: (cx, cy), ripple_radius, color } => Self::Ripple {
                 rect: rect.translate(dx, dy), radius: *radius, center: (*cx + dx, *cy + dy),
                 ripple_radius: *ripple_radius, color: *color,
@@ -191,6 +202,27 @@ impl DrawCommand {
             Self::FillRect { rect, color } => Self::FillRect {
                 rect: *rect,
                 color: color.scale_alpha(factor),
+            },
+            Self::ChamferRect { rect, cut, color } => Self::ChamferRect {
+                rect: *rect,
+                cut: *cut,
+                color: color.scale_alpha(factor),
+            },
+            Self::GradientTextRun { rect, text, font_size, start_color, end_color, weight } => Self::GradientTextRun {
+                rect: *rect,
+                text: text.clone(),
+                font_size: *font_size,
+                start_color: start_color.scale_alpha(factor),
+                end_color: end_color.scale_alpha(factor),
+                weight: *weight,
+            },
+            Self::RotatedTextRun { origin, angle_deg, text, font_size, color, weight } => Self::RotatedTextRun {
+                origin: *origin,
+                angle_deg: *angle_deg,
+                text: text.clone(),
+                font_size: *font_size,
+                color: color.scale_alpha(factor),
+                weight: *weight,
             },
             Self::RoundedRect {
                 rect,

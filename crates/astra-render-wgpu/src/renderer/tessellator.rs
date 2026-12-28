@@ -281,6 +281,42 @@ pub fn tessellate_display_list_with_effects(
                     surface,
                 );
             }
+            DrawCommand::ChamferRect { rect, cut, color } => {
+                let c = scale_alpha(*color, opacity);
+                let k = cut.max(0.0).min(rect.width.min(rect.height) * 0.5);
+                let verts = &mut batches.last_mut().expect("batch").vertices;
+                let params = SdfParams {
+                    radius: 0.0,
+                    param1: 0.0,
+                    mode: 0.0,
+                };
+                if k <= 0.5 {
+                    push_sdf_quad(verts, *rect, c, params, surface);
+                } else {
+                    push_sdf_quad(
+                        verts,
+                        Rect::new(rect.x, rect.y + k, rect.width, (rect.height - 2.0 * k).max(0.0)),
+                        c,
+                        params,
+                        surface,
+                    );
+                    let steps = k.ceil() as i32;
+                    for i in 0..steps {
+                        let inset = (k - i as f32).max(0.0);
+                        let w = (rect.width - 2.0 * inset).max(0.0);
+                        let x = rect.x + inset;
+                        push_sdf_quad(verts, Rect::new(x, rect.y + i as f32, w, 1.0), c, params, surface);
+                        push_sdf_quad(
+                            verts,
+                            Rect::new(x, rect.y + rect.height - 1.0 - i as f32, w, 1.0),
+                            c,
+                            params,
+                            surface,
+                        );
+                    }
+                }
+            }
+            DrawCommand::GradientTextRun { .. } | DrawCommand::RotatedTextRun { .. } => {}
             DrawCommand::StrokeRect { rect, width, color } => {
                 push_sdf_quad(
                     &mut batches.last_mut().expect("batch").vertices,

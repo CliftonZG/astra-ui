@@ -147,6 +147,7 @@ impl Material3ColorScheme {
             foreground: self.on_surface,
             accent: self.primary,
             default_font_size: 14.0,
+            button_radius: 8.0,
         }
     }
 }

@@ -145,6 +145,9 @@ pub struct ViewModifier {
     pub on_drag: Option<String>,
     #[serde(default)]
     pub cursor: Option<String>,
+    /// Opt-in frosted glass backdrop blur radius (logical px) rendered via `DrawCommand::BackdropSurface`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glass_blur: Option<f32>,
 }
 
 /// Declarative view node descriptor lowered by Astra's runtime pipeline.

@@ -60,6 +60,8 @@ impl View for Gradient {
         let modifiers = ViewModifier {
             width: self.width,
             height: self.height,
+            width_fill: self.width.is_none(),
+            height_fill: self.height.is_none(),
             corner_radius: (self.radius > 0.0).then_some(self.radius),
             ..ViewModifier::default()
         };
@@ -71,6 +73,32 @@ impl View for Gradient {
             modifiers,
             children: Vec::new(),
         }
+    }
+}
+
+/// Creates a declarative linear gradient that fills its parent container (`0°` = left→right, `90°` = top→bottom).
+#[must_use]
+pub fn linear_gradient_fill(angle_deg: f32, start: [f32; 4], end: [f32; 4]) -> Gradient {
+    Gradient {
+        kind: GradientKind::Linear {
+            angle_deg,
+            start,
+            end,
+        },
+        width: None,
+        height: None,
+        radius: 0.0,
+    }
+}
+
+/// Creates a radial glow that fills its parent container (opt-in ambient spotlight behind cards/heroes).
+#[must_use]
+pub fn radial_glow_fill(inner: [f32; 4], outer: [f32; 4]) -> Gradient {
+    Gradient {
+        kind: GradientKind::Radial { inner, outer },
+        width: None,
+        height: None,
+        radius: 0.0,
     }
 }
 

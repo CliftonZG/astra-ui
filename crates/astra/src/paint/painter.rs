@@ -338,7 +338,25 @@ pub(crate) fn paint_view_node_with_scrollbar(
                     .filter(|s| s.background.a > 0.0)
                     .map(|s| to_rgba(s.background))
             });
-            if let Some(color) = bg {
+            if let Some(blur_radius) = node.modifiers.glass_blur {
+                let tint = bg.unwrap_or(ColorRgba {
+                    r: 0.08,
+                    g: 0.10,
+                    b: 0.14,
+                    a: 0.55,
+                });
+                dl.push(DrawCommand::BackdropSurface {
+                    rect,
+                    radius,
+                    material: astra_render::effects::BackdropMaterial::Frosted {
+                        tint,
+                        blur_radius: blur_radius.max(0.0),
+                        saturation: 1.2,
+                        rim_light: 0.25,
+                    },
+                    policy: astra_render::effects::EffectPolicy::default(),
+                });
+            } else if let Some(color) = bg {
                 dl.push(DrawCommand::RoundedRect {
                     rect,
                     radius,
@@ -448,18 +466,19 @@ pub(crate) fn paint_view_node_with_scrollbar(
                 .button_style
                 .unwrap_or(ButtonStyle::Secondary);
             let selected = node.modifiers.selected == Some(true);
+            let btn_radius = node.modifiers.corner_radius.unwrap_or(theme.button_radius);
             let (bg, fg, border) = button_colors(preset, theme, flags.hovered || selected);
             if bg.a > 0.0 {
                 dl.push(DrawCommand::RoundedRect {
                     rect,
-                    radius,
+                    radius: btn_radius,
                     color: bg,
                 });
             }
             if let Some(bc) = border {
                 dl.push(DrawCommand::RoundedBorder {
                     rect,
-                    radius,
+                    radius: btn_radius,
                     width: 1.0,
                     color: bc,
                 });

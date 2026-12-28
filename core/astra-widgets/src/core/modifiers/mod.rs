@@ -392,6 +392,14 @@ pub trait ViewExt: View + Sized {
         }
     }
 
+    /// Opt-in frosted glass backdrop blur (logical px) rendered via `DrawCommand::BackdropSurface`.
+    fn frosted_glass(self, blur_radius: f32) -> ModifiedView<Self> {
+        ModifiedView {
+            inner: self,
+            apply: Box::new(move |m| m.glass_blur = Some(blur_radius.max(0.0))),
+        }
+    }
+
     /// Paints `rgba` behind a container while the pointer is over it (rows, custom buttons).
     fn hover_background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();

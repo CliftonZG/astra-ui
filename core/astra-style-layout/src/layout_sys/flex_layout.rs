@@ -61,9 +61,24 @@ fn build_flex_lines(
 
     for &child_id in &node.children {
         let meta = tree.child_flex_meta(child_id, is_row);
-        let child_constraints = Constraints {
-            max_width: (ctx.inner_max_w - meta.margin.left - meta.margin.right).max(0.0),
-            max_height: (ctx.inner_max_h - meta.margin.top - meta.margin.bottom).max(0.0),
+        let gap_before = if current.is_empty() { 0.0 } else { node.gap };
+        // Bound NoWrap children to remaining main-axis space so fill/grow siblings do not overflow.
+        let remaining_main =
+            if node.flex_wrap == FlexWrap::NoWrap && meta.grow > 0.0 && main_max.is_finite() {
+                (main_max - used_main - gap_before).max(0.0)
+            } else {
+                main_max
+            };
+        let child_constraints = if is_row {
+            Constraints {
+                max_width: (remaining_main - meta.margin.left - meta.margin.right).max(0.0),
+                max_height: (ctx.inner_max_h - meta.margin.top - meta.margin.bottom).max(0.0),
+            }
+        } else {
+            Constraints {
+                max_width: (ctx.inner_max_w - meta.margin.left - meta.margin.right).max(0.0),
+                max_height: (remaining_main - meta.margin.top - meta.margin.bottom).max(0.0),
+            }
         };
         let (cw, ch) =
             tree.layout_node_at(child_id, 0.0, 0.0, child_constraints, ctx.is_rtl, stats);

@@ -24,12 +24,17 @@ pub use crate::ui_widgets::extra_ui::{
     filter_chip, knob, range_slider, segmented_control, skeleton, spinbox, tab_row,
 };
 pub use crate::ui_widgets::gradient::{
-    linear_gradient, radial_glow, scroll_edge_fade_bottom, scroll_edge_fade_top, Gradient,
+    linear_gradient, linear_gradient_fill, radial_glow, radial_glow_fill, scroll_edge_fade_bottom,
+    scroll_edge_fade_top, Gradient,
 };
 pub use crate::ui_widgets::bindings::{
     checkbox_bind, slider_bind, switch_bind, text_field_bind, text_field_bind_id,
 };
 pub use crate::{col, component, row, txt, AstraApp};
+pub use astra_animation::{
+    AnimationClock, CubicBezier, MotionScheme, ReducedMotionPolicy, SpringSpec, StaggerConfig,
+    TweenSpec,
+};
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
 pub use astra_render::{GradientDirection, TextAlign};
 pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};

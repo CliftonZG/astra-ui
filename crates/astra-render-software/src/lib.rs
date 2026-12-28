@@ -242,7 +242,13 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
                 color: to_rgb(soft),
             })
         }
-        DrawCommand::Ripple { .. }
+        DrawCommand::ChamferRect { rect, color, .. } => Some(EmbeddedOp::FillRect {
+            region: rect_to_display_region(*rect),
+            color: to_rgb(*color),
+        }),
+        DrawCommand::GradientTextRun { .. }
+        | DrawCommand::RotatedTextRun { .. }
+        | DrawCommand::Ripple { .. }
         | DrawCommand::Line { .. }
         | DrawCommand::CubicBezier { .. }
         | DrawCommand::Circle { .. }

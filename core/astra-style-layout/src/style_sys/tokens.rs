@@ -156,6 +156,12 @@ pub struct ThemeTokens {
     pub foreground: Color,
     pub accent: Color,
     pub default_font_size: f32,
+    #[serde(default = "default_button_radius")]
+    pub button_radius: f32,
+}
+
+fn default_button_radius() -> f32 {
+    8.0
 }
 
 impl ThemeTokens {
@@ -168,6 +174,7 @@ impl ThemeTokens {
             foreground: Color::rgba(0.93, 0.94, 0.96, 1.0),
             accent: Color::BLUE,
             default_font_size: 14.0,
+            button_radius: 8.0,
         }
     }
 
@@ -180,7 +187,63 @@ impl ThemeTokens {
             foreground: Color::rgba(0.10, 0.12, 0.15, 1.0),
             accent: Color::BLUE,
             default_font_size: 14.0,
+            button_radius: 8.0,
         }
+    }
+
+    /// Subtle hairline border color derived from the active theme mode.
+    #[must_use]
+    pub const fn border(&self) -> Color {
+        match self.mode {
+            ThemeMode::Dark => Color::rgba(1.0, 1.0, 1.0, 0.10),
+            ThemeMode::Light => Color::rgba(0.0, 0.0, 0.0, 0.10),
+        }
+    }
+
+    /// Secondary/muted foreground color for captions and metadata.
+    #[must_use]
+    pub const fn muted_foreground(&self) -> Color {
+        match self.mode {
+            ThemeMode::Dark => Color::rgba(0.60, 0.65, 0.72, 1.0),
+            ThemeMode::Light => Color::rgba(0.42, 0.46, 0.52, 1.0),
+        }
+    }
+
+    /// Semantic status colors (opt-in helpers; safe defaults for both modes).
+    #[must_use]
+    pub const fn success(&self) -> Color {
+        Color::rgba(0.063, 0.725, 0.506, 1.0)
+    }
+
+    #[must_use]
+    pub const fn warning(&self) -> Color {
+        Color::rgba(0.961, 0.620, 0.043, 1.0)
+    }
+
+    #[must_use]
+    pub const fn danger(&self) -> Color {
+        Color::rgba(0.937, 0.267, 0.267, 1.0)
+    }
+
+    /// Optional radius scale helpers (`sm` / `md` / `lg` / `pill`).
+    #[must_use]
+    pub const fn radius_sm(&self) -> f32 {
+        6.0
+    }
+
+    #[must_use]
+    pub const fn radius_md(&self) -> f32 {
+        10.0
+    }
+
+    #[must_use]
+    pub const fn radius_lg(&self) -> f32 {
+        14.0
+    }
+
+    #[must_use]
+    pub const fn radius_pill(&self) -> f32 {
+        999.0
     }
 }
 
