@@ -209,6 +209,7 @@ impl WgpuBackend {
                     GlassPassTargets {
                         backdrop_view: &layers.backdrop_view,
                         target_view: &layers.composed_view,
+                        viewport: draw_size,
                     },
                     &self.overlay_glass_batches,
                     &full_scissor,
@@ -373,6 +374,7 @@ impl WgpuBackend {
                     GlassPassTargets {
                         backdrop_view: &layers.backdrop_view,
                         target_view: &layers.composed_view,
+                        viewport: draw_size,
                     },
                     &self.overlay_glass_batches,
                     &glass_scissors,

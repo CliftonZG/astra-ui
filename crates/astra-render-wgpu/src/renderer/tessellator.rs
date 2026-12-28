@@ -316,7 +316,47 @@ pub fn tessellate_display_list_with_effects(
                     }
                 }
             }
-            DrawCommand::GradientTextRun { .. } | DrawCommand::RotatedTextRun { .. } => {}
+            DrawCommand::GradientTextRun {
+                rect,
+                text,
+                font_size,
+                start_color,
+                end_color,
+                ..
+            } => {
+                let c0 = scale_alpha(*start_color, opacity);
+                let c1 = scale_alpha(*end_color, opacity);
+                let shaped = text_engine.shape_line_cached(text, text_style, *font_size, dpi);
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                super::tessellator_geom::push_gradient_shaped_line(
+                    out,
+                    &shaped,
+                    (rect.x, rect.y + *font_size),
+                    c0,
+                    c1,
+                    surface,
+                );
+            }
+            DrawCommand::RotatedTextRun {
+                origin,
+                angle_deg,
+                text,
+                font_size,
+                color,
+                ..
+            } => {
+                let c = scale_alpha(*color, opacity);
+                let shaped = text_engine.shape_line_cached(text, text_style, *font_size, dpi);
+                let out = &mut batches.last_mut().expect("batch").vertices;
+                super::tessellator_geom::push_rotated_shaped_line(
+                    out,
+                    &shaped,
+                    *origin,
+                    *angle_deg,
+                    c,
+                    surface,
+                );
+            }
             DrawCommand::StrokeRect { rect, width, color } => {
                 push_sdf_quad(
                     &mut batches.last_mut().expect("batch").vertices,

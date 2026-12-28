@@ -68,6 +68,7 @@ fn glass_softens_text_scale_stripes_without_rebuilding_per_surface() {
         GlassPassTargets {
             backdrop_view,
             target_view,
+            viewport: (256, 128),
         },
         &[GlassBatch {
             clip: None,

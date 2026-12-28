@@ -192,6 +192,92 @@ pub(crate) fn push_shaped_line(
     }
 }
 
+pub(crate) fn push_gradient_shaped_line(
+    out: &mut Vec<Vertex>,
+    shaped: &ShapedLine,
+    origin: (f32, f32),
+    start_color: [f32; 4],
+    end_color: [f32; 4],
+    surface: SurfaceMetrics,
+) {
+    let total_w = shaped.width.max(1.0);
+    let lerp = |a: [f32; 4], b: [f32; 4], t: f32| -> [f32; 4] {
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+            a[3] + (b[3] - a[3]) * t,
+        ]
+    };
+    let params = [0.0, 0.0, 3.0, 0.0];
+    for g in &shaped.glyphs {
+        let gw = g.region.width as f32 * g.scale / surface.dpi;
+        let gh = g.region.height as f32 * g.scale / surface.dpi;
+        if gw <= 0.0 || gh <= 0.0 {
+            continue;
+        }
+        let x0 = origin.0 + g.x;
+        let y0 = origin.1 + g.y;
+        let t0 = (g.x / total_w).clamp(0.0, 1.0);
+        let t1 = ((g.x + gw) / total_w).clamp(0.0, 1.0);
+        let c0 = lerp(start_color, end_color, t0);
+        let c1 = lerp(start_color, end_color, t1);
+        let tl = to_ndc(x0, y0, surface);
+        let tr = to_ndc(x0 + gw, y0, surface);
+        let br = to_ndc(x0 + gw, y0 + gh, surface);
+        let bl = to_ndc(x0, y0 + gh, surface);
+        let half = [gw * 0.5, gh * 0.5];
+        let uvs = [g.region.u0, g.region.v0, g.region.u1, g.region.v1];
+        out.extend_from_slice(&[
+            Vertex { pos: tl, color: c0, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
+            Vertex { pos: bl, color: c0, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: br, color: c1, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: tl, color: c0, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
+            Vertex { pos: br, color: c1, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: tr, color: c1, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
+        ]);
+    }
+}
+
+pub(crate) fn push_rotated_shaped_line(
+    out: &mut Vec<Vertex>,
+    shaped: &ShapedLine,
+    origin: [f32; 2],
+    angle_deg: f32,
+    color: [f32; 4],
+    surface: SurfaceMetrics,
+) {
+    let rad = angle_deg.to_radians();
+    let (sin_a, cos_a) = rad.sin_cos();
+    let rot = |lx: f32, ly: f32| -> [f32; 2] {
+        let rx = origin[0] + lx * cos_a - ly * sin_a;
+        let ry = origin[1] + lx * sin_a + ly * cos_a;
+        to_ndc(rx, ry, surface)
+    };
+    let params = [0.0, 0.0, 3.0, 0.0];
+    for g in &shaped.glyphs {
+        let gw = g.region.width as f32 * g.scale / surface.dpi;
+        let gh = g.region.height as f32 * g.scale / surface.dpi;
+        if gw <= 0.0 || gh <= 0.0 {
+            continue;
+        }
+        let tl = rot(g.x, g.y);
+        let tr = rot(g.x + gw, g.y);
+        let br = rot(g.x + gw, g.y + gh);
+        let bl = rot(g.x, g.y + gh);
+        let half = [gw * 0.5, gh * 0.5];
+        let uvs = [g.region.u0, g.region.v0, g.region.u1, g.region.v1];
+        out.extend_from_slice(&[
+            Vertex { pos: tl, color, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
+            Vertex { pos: bl, color, uv: [uvs[0], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: br, color, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: tl, color, uv: [uvs[0], uvs[1]], rect_half_size: half, params },
+            Vertex { pos: br, color, uv: [uvs[2], uvs[3]], rect_half_size: half, params },
+            Vertex { pos: tr, color, uv: [uvs[2], uvs[1]], rect_half_size: half, params },
+        ]);
+    }
+}
+
 pub(crate) fn to_ndc(x: f32, y: f32, surface: SurfaceMetrics) -> [f32; 2] {
     [(x / surface.w) * 2.0 - 1.0, 1.0 - (y / surface.h) * 2.0]
 }

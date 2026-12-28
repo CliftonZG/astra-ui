@@ -75,6 +75,7 @@ impl GlassVertex {
 pub struct GlassPassTargets<'a> {
     pub backdrop_view: &'a wgpu::TextureView,
     pub target_view: &'a wgpu::TextureView,
+    pub viewport: (u32, u32),
 }
 
 /// Scissor-grouped glass quads rendered over the cached backdrop.
@@ -403,6 +404,14 @@ impl GlassPipeline {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
+        pass.set_viewport(
+            0.0,
+            0.0,
+            targets.viewport.0.max(1) as f32,
+            targets.viewport.1.max(1) as f32,
+            0.0,
+            1.0,
+        );
         pass.set_pipeline(&self.glass_pipeline);
         pass.set_bind_group(0, &bg, &[]);
         pass.set_vertex_buffer(0, self.glass_vbuf.slice(..));
