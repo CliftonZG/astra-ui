@@ -9,6 +9,7 @@ pub mod compose_scoped;
 pub mod data_viz;
 pub mod extra_ui;
 pub(crate) mod fields;
+pub mod frame_rate;
 pub mod fx;
 pub mod gradient;
 pub mod interactive;
