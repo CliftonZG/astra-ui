@@ -19,6 +19,7 @@ pub(crate) mod rect_map;
 pub(crate) mod resource_runtime;
 pub mod resources;
 pub(crate) mod retained;
+pub mod nav_stack;
 pub mod router;
 pub(crate) mod structural;
 pub mod subscription;
