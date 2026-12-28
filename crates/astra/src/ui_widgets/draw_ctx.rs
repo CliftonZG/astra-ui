@@ -5,8 +5,8 @@
 
 use crate::ui_widgets::canvas_paint::canvas_view;
 use astra_render::{
-    ColorRgba, DisplayList, DrawCommand, Rect, StrokeCap, StrokeJoin, TextAlign, TextWeightStyle,
-    VectorPath,
+    translate_path, ColorRgba, DisplayList, DrawCommand, FillRule, MotionPose, Rect, ShapeTween,
+    StrokeCap, StrokeJoin, TextAlign, TextWeightStyle, VectorPath,
 };
 use astra_style_layout::Color;
 use astra_widgets::Canvas;
@@ -286,6 +286,56 @@ impl<'a> DrawCtx<'a> {
         let (sx1, sy1) = self.project(x1, y1);
         self.arrow(sx0, sy0, sx1, sy1, width, color);
     }
+
+    /// Fills a canvas-local [`VectorPath`] using `fill_rule`.
+    pub fn path_fill(&mut self, path: &VectorPath, fill_rule: FillRule, color: Color) {
+        let translated = translate_path(path, self.rect.x, self.rect.y);
+        self.dl.push(DrawCommand::PathFill {
+            path: translated,
+            fill_rule,
+            color: rgba(color),
+        });
+    }
+
+    /// Strokes a canvas-local [`VectorPath`] with rounded caps and joins.
+    pub fn path_stroke(&mut self, path: &VectorPath, width: f32, color: Color) {
+        let translated = translate_path(path, self.rect.x, self.rect.y);
+        self.dl.push(DrawCommand::PathStroke {
+            path: translated,
+            width,
+            cap: StrokeCap::Round,
+            join: StrokeJoin::Round,
+            color: rgba(color),
+        });
+    }
+
+    /// Renders a filled [`ShapeTween`] morphed to progress `t` in `[0.0, 1.0]`.
+    pub fn shape_tween_fill(&mut self, tween: &ShapeTween, t: f32, color: Color) {
+        let morphed = tween.morph(t);
+        self.path_fill(&morphed, FillRule::NonZero, color);
+    }
+
+    /// Renders a stroked [`ShapeTween`] morphed to progress `t` in `[0.0, 1.0]`.
+    pub fn shape_tween_stroke(&mut self, tween: &ShapeTween, t: f32, width: f32, color: Color) {
+        let morphed = tween.morph(t);
+        self.path_stroke(&morphed, width, color);
+    }
+
+    /// Draws a directional triangle marker positioned and rotated to `pose` ("Orient to path").
+    pub fn oriented_marker(&mut self, pose: MotionPose, size: f32, color: Color) {
+        let r = size.max(2.0);
+        let (sin_a, cos_a) = pose.angle_rad.sin_cos();
+        let rot = |lx: f32, ly: f32| (pose.x + lx * cos_a - ly * sin_a, pose.y + lx * sin_a + ly * cos_a);
+        let tip = rot(r, 0.0);
+        let left = rot(-r * 0.75, -r * 0.6);
+        let right = rot(-r * 0.75, r * 0.6);
+        let mut tri = VectorPath::new();
+        tri.move_to(tip.0, tip.1)
+            .line_to(left.0, left.1)
+            .line_to(right.0, right.1)
+            .close();
+        self.path_fill(&tri, FillRule::NonZero, color);
+    }
 }
 
 /// Builds a named [`Canvas`] using the ergonomic [`DrawCtx`] facade and optional [`Camera2D`].
@@ -316,5 +366,28 @@ mod tests {
         let after = cam.screen_to_world(310.0, 90.0, rect);
         assert!((before.0 - after.0).abs() < 1e-4);
         assert!((before.1 - after.1).abs() < 1e-4);
+    }
+
+    #[test]
+    fn draw_ctx_renders_shape_tween_and_oriented_marker() {
+        use astra_render::MotionGuide;
+
+        let mut a = VectorPath::new();
+        a.move_to(0.0, 0.0).line_to(40.0, 0.0).line_to(20.0, 40.0).close();
+        let mut b = VectorPath::new();
+        b.move_to(0.0, 0.0).line_to(40.0, 0.0).line_to(40.0, 40.0).line_to(0.0, 40.0).close();
+
+        let tween = ShapeTween::from_paths(&a, &b, 16, true);
+        let guide = MotionGuide::from_path(&b, 8);
+        let pose = guide.sample(0.25);
+
+        let mut dl = DisplayList::new();
+        let mut ctx = DrawCtx::new(Rect::new(10.0, 20.0, 200.0, 200.0), &mut dl, None);
+        ctx.shape_tween_fill(&tween, 0.5, Color::rgba(0.2, 0.6, 1.0, 1.0));
+        ctx.oriented_marker(pose, 8.0, Color::rgba(1.0, 0.4, 0.2, 1.0));
+
+        assert_eq!(dl.len(), 2);
+        assert!(matches!(dl.commands[0], DrawCommand::PathFill { .. }));
+        assert!(matches!(dl.commands[1], DrawCommand::PathFill { .. }));
     }
 }

@@ -36,11 +36,13 @@ pub use crate::ui_widgets::bindings::{
 };
 pub use crate::{col, component, row, txt, AstraApp};
 pub use astra_animation::{
-    AnimationClock, CubicBezier, MotionScheme, ReducedMotionPolicy, SpringSpec, StaggerConfig,
-    TweenSpec,
+    AnimationClock, CubicBezier, FrameAction, MotionScheme, MovieClip, ReducedMotionPolicy,
+    SpringSpec, StaggerConfig, TrackEasing, TrackKeyframe, TweenSpec,
 };
 pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
-pub use astra_render::{GradientDirection, TextAlign};
+pub use astra_render::{
+    FillRule, GradientDirection, MotionGuide, MotionPose, ShapeTween, TextAlign, VectorPath,
+};
 pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};
 pub use astra_widgets::{
     clear_click_handlers, dock_titled, dock_view as dock, either_view, invoke_click_handler,

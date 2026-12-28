@@ -25,6 +25,7 @@ pub mod animatable;
 pub mod easing;
 pub mod keyframes;
 pub mod motion_scheme;
+pub mod movie_clip;
 pub use keyframes::{AnimationTrack, TimingFunction};
 pub mod spring;
 pub mod transitions;
@@ -32,6 +33,7 @@ pub mod transitions;
 pub use animatable::{Animatable, AnimatedVisibilityState, AnimationClock, AnimationId, Lerp};
 pub use easing::{CubicBezier, TweenSpec};
 pub use motion_scheme::MotionScheme;
+pub use movie_clip::{FrameAction, MovieClip, TrackEasing, TrackKeyframe};
 pub use spring::{SpringSpec, SpringState};
 pub use transitions::{Keyframe, KeyframeTrack, ReducedMotionPolicy, StaggerConfig};
 
