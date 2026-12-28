@@ -56,6 +56,18 @@ impl Color {
     pub const fn to_array(self) -> [f32; 4] {
         [self.r, self.g, self.b, self.a]
     }
+
+    /// Linearly mixes `self` toward `other` by `t` in `0.0..=1.0`.
+    #[must_use]
+    pub fn mix(self, other: Self, t: f32) -> Self {
+        let k = t.clamp(0.0, 1.0);
+        Self::rgba(
+            self.r + (other.r - self.r) * k,
+            self.g + (other.g - self.g) * k,
+            self.b + (other.b - self.b) * k,
+            self.a + (other.a - self.a) * k,
+        )
+    }
 }
 
 impl From<[f32; 4]> for Color {
@@ -191,6 +203,115 @@ impl ThemeTokens {
         }
     }
 
+    /// Warm low-glare sepia theme for extended reading, lab notebooks, and research tools.
+    #[must_use]
+    pub const fn sepia() -> Self {
+        Self {
+            mode: ThemeMode::Light,
+            background: Color::rgba(0.96, 0.93, 0.86, 1.0),
+            surface: Color::rgba(0.99, 0.96, 0.90, 1.0),
+            foreground: Color::rgba(0.19, 0.15, 0.11, 1.0),
+            accent: Color::rgba(0.58, 0.34, 0.16, 1.0),
+            default_font_size: 14.0,
+            button_radius: 8.0,
+        }
+    }
+
+    /// High-contrast dark theme tuned for WCAG AAA legibility and outdoor/field readability.
+    #[must_use]
+    pub const fn high_contrast_dark() -> Self {
+        Self {
+            mode: ThemeMode::Dark,
+            background: Color::rgba(0.02, 0.02, 0.03, 1.0),
+            surface: Color::rgba(0.08, 0.09, 0.11, 1.0),
+            foreground: Color::WHITE,
+            accent: Color::rgba(0.35, 0.72, 1.0, 1.0),
+            default_font_size: 15.0,
+            button_radius: 6.0,
+        }
+    }
+
+    /// Colorblind-safe scientific light theme (Okabe–Ito inspired blue accent).
+    #[must_use]
+    pub const fn colorblind_safe() -> Self {
+        Self {
+            mode: ThemeMode::Light,
+            background: Color::rgba(0.97, 0.98, 0.99, 1.0),
+            surface: Color::WHITE,
+            foreground: Color::rgba(0.06, 0.08, 0.12, 1.0),
+            accent: Color::rgba(0.0, 0.45, 0.70, 1.0),
+            default_font_size: 14.0,
+            button_radius: 8.0,
+        }
+    }
+
+    /// Derives a harmonious dark or light theme tinted subtly from any brand `seed` color.
+    #[must_use]
+    pub fn from_seed(seed: Color, mode: ThemeMode) -> Self {
+        match mode {
+            ThemeMode::Dark => Self {
+                mode,
+                background: Color::rgba(0.07, 0.08, 0.10, 1.0).mix(seed, 0.06),
+                surface: Color::rgba(0.12, 0.14, 0.17, 1.0).mix(seed, 0.09),
+                foreground: Color::rgba(0.94, 0.95, 0.97, 1.0),
+                accent: seed,
+                default_font_size: 14.0,
+                button_radius: 8.0,
+            },
+            ThemeMode::Light => Self {
+                mode,
+                background: Color::rgba(0.98, 0.98, 0.99, 1.0).mix(seed, 0.04),
+                surface: Color::WHITE,
+                foreground: Color::rgba(0.09, 0.11, 0.14, 1.0),
+                accent: seed,
+                default_font_size: 14.0,
+                button_radius: 8.0,
+            },
+        }
+    }
+
+    /// Fluent builder overriding `accent` across all primitives using this theme.
+    #[must_use]
+    pub const fn with_accent(mut self, accent: Color) -> Self {
+        self.accent = accent;
+        self
+    }
+
+    /// Fluent builder overriding `surface` across cards, inputs, and plots.
+    #[must_use]
+    pub const fn with_surface(mut self, surface: Color) -> Self {
+        self.surface = surface;
+        self
+    }
+
+    /// Fluent builder overriding `background`.
+    #[must_use]
+    pub const fn with_background(mut self, background: Color) -> Self {
+        self.background = background;
+        self
+    }
+
+    /// Fluent builder overriding `foreground`.
+    #[must_use]
+    pub const fn with_foreground(mut self, foreground: Color) -> Self {
+        self.foreground = foreground;
+        self
+    }
+
+    /// Fluent builder overriding `button_radius`.
+    #[must_use]
+    pub fn with_button_radius(mut self, radius: f32) -> Self {
+        self.button_radius = radius.max(0.0);
+        self
+    }
+
+    /// Fluent builder overriding `default_font_size`.
+    #[must_use]
+    pub fn with_font_size(mut self, size: f32) -> Self {
+        self.default_font_size = size.clamp(9.0, 48.0);
+        self
+    }
+
     /// Subtle hairline border color derived from the active theme mode.
     #[must_use]
     pub const fn border(&self) -> Color {
@@ -312,5 +433,24 @@ impl StyleSheet {
             }
         }
         Self { rules }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_presets_and_seed_builders_work_cleanly() {
+        let seed = Color::from_hex("#10b981").unwrap();
+        let themed = ThemeTokens::from_seed(seed, ThemeMode::Dark)
+            .with_button_radius(14.0)
+            .with_font_size(15.0);
+        assert_eq!(themed.accent, seed);
+        assert_eq!(themed.button_radius, 14.0);
+        assert_eq!(themed.default_font_size, 15.0);
+        assert_eq!(ThemeTokens::sepia().mode, ThemeMode::Light);
+        assert_eq!(ThemeTokens::high_contrast_dark().foreground, Color::WHITE);
+        assert_eq!(ThemeTokens::colorblind_safe().mode, ThemeMode::Light);
     }
 }
