@@ -419,6 +419,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "astra-video-native"
+version = "0.1.0"
+
+[[package]]
 name = "astra-widgets"
 version = "0.10.0"
 dependencies = [

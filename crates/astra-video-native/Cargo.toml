@@ -1,0 +1,28 @@
+[package]
+name = "astra-video-native"
+version = "0.1.0"
+edition = "2021"
+description = "OS-native hardware video decoder backends and zero-copy surface handle contracts for Astra UI."
+license = "MIT OR Apache-2.0"
+
+[features]
+default = []
+# Optional platform FFI feature gates. Default builds require zero external C
+# libraries so Linux CI and macOS hosts always compile and test cleanly.
+avfoundation = []
+media-foundation = []
+gstreamer-sys = []
+android-jni = []
+web = []
+
+[dependencies]
+
+# FFI-permitted crate: OS-native video adapters may declare minimal, cfg-gated
+# FFI boundaries for CoreVideo/IOSurface, DXGI, DMA-BUF, and AHardwareBuffer.
+# Workspace clippy rules (including `cognitive_complexity = "deny"`) still apply.
+[lints.rust]
+unsafe_code = "allow"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }
+
+[lints.clippy]
+cognitive_complexity = "deny"

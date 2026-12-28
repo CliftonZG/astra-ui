@@ -11,6 +11,7 @@ members = [
     "crates/astra-render-wgpu",
     "crates/astra-render-metal",
     "crates/astra-render-software",
+    "crates/astra-video-native",
     "crates/astra-app",
     "crates/astra-ide-demo",
 ]
