@@ -154,6 +154,14 @@ impl RgbaCanvas {
         (b.x0, b.y0, b.x1, b.y1)
     }
 
+    pub(crate) fn is_unclipped_full_opacity(&self) -> bool {
+        self.opacity >= 0.999
+            && self.clip.x0 == 0
+            && self.clip.y0 == 0
+            && self.clip.x1 == self.width as i32
+            && self.clip.y1 == self.height as i32
+    }
+
     fn bounds(&self, r: Rect, pad: f32) -> IRect {
         IRect {
             x0: (r.x - pad).floor() as i32,
@@ -495,6 +503,22 @@ impl RgbaCanvas {
                     if let Some(prev) = self.opacity_stack.pop() {
                         self.opacity = prev;
                     }
+                }
+                DrawCommand::VideoSurface {
+                    rect,
+                    radius,
+                    surface_id,
+                    fit,
+                    opacity,
+                } => {
+                    crate::video::render_video_surface(
+                        self,
+                        *surface_id,
+                        s(*rect),
+                        radius * scale,
+                        *fit,
+                        *opacity,
+                    );
                 }
                 other => hook(self, other),
             }

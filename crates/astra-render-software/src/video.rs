@@ -1,6 +1,7 @@
 //! CPU video color-space conversion, aspect-fit software blitting, and embedded Linux
 //! DRM/KMS hardware overlay plane abstractions.
 
+mod cache;
 mod drm;
 
 use std::fmt;
@@ -9,6 +10,7 @@ use astra_render::Rect;
 
 use crate::raster::RgbaCanvas;
 
+pub use cache::{remove_cached_video_surface, render_video_surface, sync_pending_video_frames};
 pub use drm::{
     place_video_overlay, punch_overlay_hole, DrmOverlayError, DrmOverlayPlane,
     MockDrmOverlayPlane, OverlayFormat, OverlayPlaneConfig, OverlayPlaneRect,

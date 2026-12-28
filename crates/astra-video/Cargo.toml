@@ -11,6 +11,7 @@ astra-render = { path = "../../core/astra-render" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+astra-render-software = { path = "../astra-render-software" }
 serde_json = "1"
 
 [lints]

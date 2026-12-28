@@ -6,6 +6,7 @@ mod layers_pass;
 mod mailbox;
 mod present;
 pub mod threaded;
+pub(crate) mod video_pass;
 
 pub use threaded::ThreadedWgpuRenderer;
 
@@ -20,6 +21,8 @@ use crate::gpu_context::GpuContext;
 use crate::image_pipeline::{ImageDrawBatch, ImagePipeline};
 use crate::node_cache::{tessellate_epoch_safe, BackdropNodeCache, NodeUpdateCtx};
 use crate::tessellator::{srgb_to_linear, tessellate_display_list_with_effects, DrawBatch};
+use crate::video::{VideoPipeline, VideoTexturePool};
+use video_pass::VideoDrawCmd;
 
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
@@ -41,6 +44,8 @@ pub struct WgpuBackend {
     backdrop_vbuf_atlas_epoch: u64,
     glass: Option<GlassPipeline>,
     image_pipeline: Option<ImagePipeline>,
+    video_pool: Option<VideoTexturePool>,
+    video_pipeline: Option<VideoPipeline>,
     effect_quality: EffectQuality,
     backdrop_vbuf: ReusableVertexBuffer,
     overlay_pre_vbuf: ReusableVertexBuffer,
@@ -57,6 +62,7 @@ pub struct WgpuBackend {
     overlay_batches: Vec<DrawBatch>,
     overlay_glass_batches: Vec<GlassBatch>,
     overlay_image_batches: Vec<ImageDrawBatch>,
+    overlay_video_cmds: Vec<VideoDrawCmd>,
     bd_scratch: present::BatchScratch,
     ov_pre_scratch: present::BatchScratch,
     ov_scratch: present::BatchScratch,
@@ -227,6 +233,7 @@ impl WgpuBackend {
         self.overlay_batches.clear();
         self.overlay_glass_batches.clear();
         self.overlay_image_batches.clear();
+        self.overlay_video_cmds.clear();
     }
 
     pub fn submit_backdrop_styled(
@@ -279,6 +286,7 @@ impl WgpuBackend {
         self.overlay_pre_batches.extend(layer.pre_glass);
         self.overlay_glass_batches.extend(layer.glass);
         self.overlay_image_batches.extend(layer.images);
+        self.overlay_video_cmds.extend(layer.videos);
         self.overlay_batches.extend(layer.post_glass);
     }
 

@@ -15,6 +15,7 @@ pub mod native {
     use crate::pipelines::ripple::native::RipplePipeline;
     use crate::pipelines::text::native::TextPipeline;
     use crate::surface::native::MetalSurface;
+    use crate::video::native::{MetalVideoPipeline, MetalVideoTexturePool};
     use crate::MetalBackend;
     use astra_render::{DisplayList, EffectQuality};
     use astra_text::{FontStyle, TextEngine};
@@ -34,6 +35,8 @@ pub mod native {
         images: ImagePipeline,
         text_pipe: TextPipeline,
         ripples: RipplePipeline,
+        video_pipe: MetalVideoPipeline,
+        video_pool: MetalVideoTexturePool,
         vertex_ring: MetalBufferRing,
         atlas_tex: Option<Texture>,
         atlas_size: (u64, u64),
@@ -53,6 +56,7 @@ pub mod native {
             let images = ImagePipeline::new(backend.device(), fmt)?;
             let text_pipe = TextPipeline::new(backend.device(), fmt)?;
             let ripples = RipplePipeline::new(backend.device(), fmt)?;
+            let video_pipe = MetalVideoPipeline::new(backend.device(), fmt)?;
             Ok(Self {
                 backend,
                 surface,
@@ -61,6 +65,8 @@ pub mod native {
                 images,
                 text_pipe,
                 ripples,
+                video_pipe,
+                video_pool: MetalVideoTexturePool::new(),
                 vertex_ring: MetalBufferRing::new(),
                 atlas_tex: None,
                 atlas_size: (0, 0),
@@ -145,6 +151,17 @@ pub mod native {
             self.textures.remove(&texture_id);
         }
 
+        /// Drains pending video frames from [`astra_render::take_pending_video_frames`]
+        /// into the Metal video texture pool.
+        pub fn drain_pending_video_frames(&mut self) -> usize {
+            self.video_pool.drain_pending_frames(self.backend.device())
+        }
+
+        /// Mutably borrows the Metal video texture pool (e.g. for zero-copy `IOSurface` binding).
+        pub fn video_pool_mut(&mut self) -> &mut MetalVideoTexturePool {
+            &mut self.video_pool
+        }
+
         /// Renders `list` in strict painter order and presents the drawable.
         ///
         /// Returns `false` if no drawable was available for this frame.
@@ -156,6 +173,7 @@ pub mod native {
             scale_factor: f32,
             default_style: FontStyle,
         ) -> bool {
+            let _ = self.drain_pending_video_frames();
             let aw = u64::from(text_engine.atlas().width());
             let ah = u64::from(text_engine.atlas().height());
             if self.atlas_tex.is_none() || self.atlas_size != (aw, ah) {
@@ -189,6 +207,7 @@ pub mod native {
                 image: &self.images,
                 text: &self.text_pipe,
                 ripple: &self.ripples,
+                video: Some((&self.video_pipe, &self.video_pool)),
             };
             let device = self.backend.device();
             let textures = &self.textures;

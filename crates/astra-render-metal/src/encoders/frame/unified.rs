@@ -19,7 +19,7 @@ use crate::pipelines::text::MetalTextVertex;
 use crate::scissor::{ClipStack, ScissorBounds};
 use astra_render::{
     resolve_rich_segments, BackdropMaterial, ColorRgba, DisplayList, DrawCommand, EffectQuality,
-    Rect, RichSpan, TextAlign, TextDecoration, TextWeightStyle,
+    Rect, RichSpan, TextAlign, TextDecoration, TextWeightStyle, VideoFit,
 };
 use astra_text::{FontStyle, TextEngine, VectorIcon};
 
@@ -50,6 +50,15 @@ pub enum OrderedDrawBatch {
     Glass {
         scissor: ScissorBounds,
         vertices: Vec<MetalGlassVertex>,
+    },
+    Video {
+        scissor: ScissorBounds,
+        surface_id: u64,
+        rect: Rect,
+        radius: f32,
+        fit: VideoFit,
+        opacity: f32,
+        viewport: (f32, f32),
     },
 }
 
@@ -368,6 +377,17 @@ fn encode_command(
         }
         DrawCommand::RoundedImage { rect, radius, texture_id, tint } => {
             encode_image(plan.image(scissor, *texture_id), *rect, *radius, color_to_linear(*tint, opacity), vp);
+        }
+        DrawCommand::VideoSurface { rect, radius, surface_id, fit, opacity: vid_opacity } => {
+            plan.batches.push(OrderedDrawBatch::Video {
+                scissor,
+                surface_id: *surface_id,
+                rect: *rect,
+                radius: *radius,
+                fit: *fit,
+                opacity: (*vid_opacity * opacity).clamp(0.0, 1.0),
+                viewport: vp,
+            });
         }
         DrawCommand::TextRun { origin, text, font_size, color } => {
             let shaped = text_engine.shape_line_cached_polarity(text, cfg.default_style, *font_size, dpi, is_light_on_dark(*color));

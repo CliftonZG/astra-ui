@@ -9,6 +9,7 @@
 //!   and `I420` (`R8` + `R8` + `R8`) planes while recycling GPU textures when dimensions match
 //!   for zero steady-state allocations.
 
+mod drain;
 pub mod external;
 pub mod pipeline;
 pub mod pool;

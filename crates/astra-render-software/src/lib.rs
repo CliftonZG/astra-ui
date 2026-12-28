@@ -43,7 +43,8 @@ pub use golden::{
 pub use raster::RgbaCanvas;
 pub use video::{
     blit_rgb565_to_canvas, blit_rgba_to_canvas, compute_fit_rects, i420_to_rgba8, nv12_to_rgba8,
-    place_video_overlay, punch_overlay_hole, rgb565_to_rgba8, DrmOverlayError, DrmOverlayPlane,
+    place_video_overlay, punch_overlay_hole, remove_cached_video_surface, render_video_surface,
+    rgb565_to_rgba8, sync_pending_video_frames, DrmOverlayError, DrmOverlayPlane,
     MockDrmOverlayPlane, OverlayFormat, OverlayPlaneConfig, OverlayPlaneRect, VideoConvertError,
     VideoFit,
 };
@@ -270,6 +271,7 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
         | DrawCommand::Icon { .. }
         | DrawCommand::ImageBlit { .. }
         | DrawCommand::RoundedImage { .. }
+        | DrawCommand::VideoSurface { .. }
         | DrawCommand::PushClip { .. }
         | DrawCommand::PopClip
         | DrawCommand::PushLayer { .. }

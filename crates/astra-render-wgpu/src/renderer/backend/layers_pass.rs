@@ -249,15 +249,13 @@ impl WgpuBackend {
                 );
                 if !draws.is_empty() {
                     if let Some(layers) = self.layers.as_ref() {
-                        self.record_overlay_images(
-                            &mut encoder,
-                            &layers.composed_view,
-                            draw_size,
-                            draws,
-                        );
+                        self.record_overlay_images(&mut encoder, &layers.composed_view, draw_size, draws);
                     }
                 }
             }
+        }
+        if let Some(view) = self.layers.as_ref().map(|l| l.composed_view.clone()) {
+            self.render_overlay_videos(&mut encoder, &view, draw_size);
         }
 
         // 6. Present composed texture to swapchain.

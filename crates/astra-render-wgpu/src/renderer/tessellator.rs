@@ -1,6 +1,7 @@
 //! Converts `astra_render::DisplayList` commands into clip-batched SDF + glyph-atlas vertices.
 
 use crate::glass::{push_glass_quad, GlassBatch};
+use crate::backend::video_pass::VideoDrawCmd;
 use crate::image_pipeline::{push_image_quad, ImageDrawBatch};
 pub use crate::tessellator_geom::srgb_to_linear;
 use crate::tessellator_geom::{
@@ -84,6 +85,8 @@ pub struct TessellatedLayer {
     pub post_glass: Vec<DrawBatch>,
     /// Rounded-corner RGBA8 image quads emitted via [`DrawCommand::ImageBlit`] / [`DrawCommand::RoundedImage`].
     pub images: Vec<ImageDrawBatch>,
+    /// Video surfaces emitted via [`DrawCommand::VideoSurface`].
+    pub videos: Vec<VideoDrawCmd>,
 }
 
 /// Tessellates a [`DisplayList`] into clip-grouped SDF & Swash glyph-atlas draw batches
@@ -139,6 +142,7 @@ pub fn tessellate_display_list_with_effects(
         vertices: Vec::new(),
     }];
     let mut image_batches: Vec<ImageDrawBatch> = Vec::new();
+    let mut video_cmds: Vec<VideoDrawCmd> = Vec::new();
 
     for cmd in &list.commands {
         let opacity = *opacity_stack.last().unwrap_or(&1.0);
@@ -753,6 +757,24 @@ pub fn tessellate_display_list_with_effects(
                     });
                 }
             }
+            DrawCommand::VideoSurface {
+                rect,
+                radius,
+                surface_id,
+                fit,
+                opacity: vid_opacity,
+            } => {
+                video_cmds.push(VideoDrawCmd {
+                    clip: clip_stack.last().copied(),
+                    rect: *rect,
+                    radius: *radius,
+                    surface_id: *surface_id,
+                    fit: *fit,
+                    opacity: (*vid_opacity * opacity).clamp(0.0, 1.0),
+                    surface_w: w,
+                    surface_h: h,
+                });
+            }
         }
     }
 
@@ -767,6 +789,7 @@ pub fn tessellate_display_list_with_effects(
             glass: Vec::new(),
             post_glass: pre_batches,
             images: image_batches,
+            videos: video_cmds,
         };
     }
     TessellatedLayer {
@@ -774,5 +797,6 @@ pub fn tessellate_display_list_with_effects(
         glass: glass_batches,
         post_glass: post_batches,
         images: image_batches,
+        videos: video_cmds,
     }
 }

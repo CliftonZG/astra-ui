@@ -82,34 +82,38 @@ fn blend(base: ColorRgba, toward: ColorRgba, t: f32) -> ColorRgba {
     }
 }
 
+struct TextRunStyle {
+    font_size: f32,
+    weight: TextWeightStyle,
+    align: TextAlign,
+    color: ColorRgba,
+    letter_spacing: Option<f32>,
+}
+
 fn push_aligned_or_tracked_text(
     dl: &mut DisplayList,
     rect: Rect,
     text: String,
-    font_size: f32,
-    style: TextWeightStyle,
-    align: TextAlign,
-    color: ColorRgba,
-    letter_spacing: Option<f32>,
+    run: TextRunStyle,
 ) {
-    if let Some(ls) = letter_spacing.filter(|ls| ls.is_finite() && ls.abs() > 1e-4) {
+    if let Some(ls) = run.letter_spacing.filter(|ls| ls.is_finite() && ls.abs() > 1e-4) {
         dl.push(DrawCommand::TrackedTextRun {
             rect,
             text,
-            font_size,
-            style,
-            align,
+            font_size: run.font_size,
+            style: run.weight,
+            align: run.align,
             letter_spacing: ls,
-            color,
+            color: run.color,
         });
     } else {
         dl.push(DrawCommand::AlignedTextRun {
             rect,
             text,
-            font_size,
-            style,
-            align,
-            color,
+            font_size: run.font_size,
+            style: run.weight,
+            align: run.align,
+            color: run.color,
         });
     }
 }
@@ -480,11 +484,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                         &mut dl,
                         inner,
                         lines.into_iter().next().unwrap_or_default(),
-                        font_size,
-                        weight,
-                        align,
-                        text_col,
-                        letter_spacing,
+                        TextRunStyle { font_size, weight, align, color: text_col, letter_spacing },
                     );
                 } else {
                     for (idx, line) in lines.into_iter().enumerate() {
@@ -492,11 +492,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                             &mut dl,
                             Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
                             line,
-                            font_size,
-                            weight,
-                            align,
-                            text_col,
-                            letter_spacing,
+                            TextRunStyle { font_size, weight, align, color: text_col, letter_spacing },
                         );
                     }
                 }
@@ -505,11 +501,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
                     &mut dl,
                     inner,
                     label.to_owned(),
-                    font_size,
-                    weight,
-                    align,
-                    text_col,
-                    letter_spacing,
+                    TextRunStyle { font_size, weight, align, color: text_col, letter_spacing },
                 );
             }
         }

@@ -5,6 +5,8 @@
 //! (including Linux CI); Metal API calls are gated behind `#[cfg(any(target_os = "macos", target_os = "ios"))]`.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
+mod drain;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod native;
 
 use astra_render::Rect;

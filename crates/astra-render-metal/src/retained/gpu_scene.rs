@@ -302,7 +302,7 @@ pub(crate) mod native {
             OrderedDrawBatch::Ripples { scissor, vertices } => {
                 Some((BatchKind::Ripples, *scissor, as_bytes(vertices), vertices.len() as u64))
             }
-            OrderedDrawBatch::Glass { .. } => None,
+            OrderedDrawBatch::Glass { .. } | OrderedDrawBatch::Video { .. } => None,
         }
     }
 

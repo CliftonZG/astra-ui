@@ -382,7 +382,9 @@ pub mod native {
     use crate::pipelines::ripple::native::RipplePipeline;
     use crate::pipelines::text::native::TextPipeline;
     use crate::scissor::apply_scissor;
-    use astra_render::DisplayList;
+    use crate::video::native::{MetalVideoPipeline, MetalVideoTexturePool};
+    use crate::video::{build_metal_video_instance, MetalVideoFit};
+    use astra_render::{DisplayList, VideoFit};
     use astra_text::TextEngine;
     use metal::{Device, MTLPrimitiveType, RenderCommandEncoderRef, Texture};
     use std::collections::HashMap;
@@ -402,6 +404,7 @@ pub mod native {
         pub image: &'a ImagePipeline,
         pub text: &'a TextPipeline,
         pub ripple: &'a RipplePipeline,
+        pub video: Option<(&'a MetalVideoPipeline, &'a MetalVideoTexturePool)>,
     }
 
     /// Per-frame inputs for [`encode_display_list_unified_ring`].
@@ -485,6 +488,43 @@ pub mod native {
                         vertices.len() as u64,
                     );
                     draws += 1;
+                }
+                OrderedDrawBatch::Video {
+                    scissor,
+                    surface_id,
+                    rect,
+                    radius,
+                    fit,
+                    opacity,
+                    viewport,
+                } => {
+                    let Some((video_pipe, video_pool)) = pipelines.video else {
+                        continue;
+                    };
+                    let Some(surface) = video_pool.get(surface_id) else {
+                        continue;
+                    };
+                    let m_fit = match fit {
+                        VideoFit::Contain => MetalVideoFit::Contain,
+                        VideoFit::Cover => MetalVideoFit::Cover,
+                        VideoFit::Fill => MetalVideoFit::Fill,
+                    };
+                    if let Some(inst) = build_metal_video_instance(
+                        rect,
+                        viewport.0,
+                        viewport.1,
+                        surface.width,
+                        surface.height,
+                        radius,
+                        m_fit,
+                        opacity,
+                        surface.color_space,
+                        surface.color_range,
+                    ) {
+                        apply_scissor(encoder, scissor);
+                        video_pipe.encode_draw(encoder, surface, &inst);
+                        draws += 1;
+                    }
                 }
                 _ => {}
             }

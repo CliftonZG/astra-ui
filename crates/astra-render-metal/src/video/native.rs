@@ -152,9 +152,9 @@ pub unsafe fn bind_iosurface_plane(
 /// and Tier 2 planar `NV12`/`I420` reuse with zero steady-state reallocations.
 #[derive(Default)]
 pub struct MetalVideoTexturePool {
-    surfaces: HashMap<u64, MetalVideoSurface>,
-    allocations: u64,
-    reuses: u64,
+    pub(super) surfaces: HashMap<u64, MetalVideoSurface>,
+    pub(super) allocations: u64,
+    pub(super) reuses: u64,
 }
 
 impl MetalVideoTexturePool {
@@ -384,7 +384,7 @@ fn build_state(
         .map_err(|e| format!("{label} creation failed: {e}"))
 }
 
-fn alloc_plane(device: &Device, width: u32, height: u32, format: MTLPixelFormat) -> Texture {
+pub(super) fn alloc_plane(device: &Device, width: u32, height: u32, format: MTLPixelFormat) -> Texture {
     let desc = TextureDescriptor::new();
     desc.set_pixel_format(format);
     desc.set_width(u64::from(width.max(1)));
@@ -393,14 +393,14 @@ fn alloc_plane(device: &Device, width: u32, height: u32, format: MTLPixelFormat)
     device.new_texture(&desc)
 }
 
-fn valid_plane(data: &[u8], stride: u32, min_row: u32, rows: u32) -> bool {
+pub(super) fn valid_plane(data: &[u8], stride: u32, min_row: u32, rows: u32) -> bool {
     min_row > 0
         && rows > 0
         && stride >= min_row
         && data.len() >= (stride as usize).saturating_mul(rows as usize)
 }
 
-fn upload_region(tex: &Texture, width: u32, height: u32, data: &[u8], stride: u32) {
+pub(super) fn upload_region(tex: &Texture, width: u32, height: u32, data: &[u8], stride: u32) {
     let region = MTLRegion {
         origin: MTLOrigin { x: 0, y: 0, z: 0 },
         size: MTLSize {

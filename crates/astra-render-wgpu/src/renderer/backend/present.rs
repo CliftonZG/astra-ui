@@ -110,6 +110,7 @@ impl WgpuBackend {
             return;
         }
         self.sync_surface_if_dirty();
+        self.drain_pending_video_frames();
         self.upload_atlas_if_dirty();
         self.bd_scratch.flatten(&self.backdrop_batches);
         self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
@@ -185,6 +186,7 @@ impl WgpuBackend {
 
         // Direct-to-swapchain overlay path (no offscreen layers allocated).
         self.sync_surface_if_dirty();
+        self.drain_pending_video_frames();
         if self.text_engine.atlas_epoch() != self.backdrop_vbuf_atlas_epoch {
             self.refresh_backdrop_if_cached();
             self.present_full_backdrop();
@@ -280,6 +282,7 @@ impl WgpuBackend {
                 }
             }
         }
+        self.render_overlay_videos(&mut encoder, &swap_view, target_size);
 
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
         frame.present();

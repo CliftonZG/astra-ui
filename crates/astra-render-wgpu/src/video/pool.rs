@@ -78,10 +78,10 @@ pub(crate) struct GpuVideoSlot {
 
 /// GPU texture pool for Tier 2 planar YUV (`NV12`/`I420`) and Tier 1 external GPU video frames.
 pub struct VideoTexturePool {
-    layouts: VideoBindGroupLayouts,
-    tracker: VideoPoolTracker,
-    active: HashMap<u64, GpuVideoSlot>,
-    idle: VecDeque<GpuVideoSlot>,
+    pub(super) layouts: VideoBindGroupLayouts,
+    pub(super) tracker: VideoPoolTracker,
+    pub(super) active: HashMap<u64, GpuVideoSlot>,
+    pub(super) idle: VecDeque<GpuVideoSlot>,
     max_idle_slots: usize,
 }
 
@@ -285,7 +285,7 @@ impl VideoTexturePool {
         self.active.get(&surface_id)
     }
 
-    fn park_replaced(&mut self, surface_id: u64) {
+    pub(super) fn park_replaced(&mut self, surface_id: u64) {
         if let Some(old) = self.active.remove(&surface_id) {
             if old.external_source.is_none() {
                 self.push_idle_slot(old);
@@ -293,7 +293,7 @@ impl VideoTexturePool {
         }
     }
 
-    fn apply_evictions(&mut self, evicted: &[u64]) {
+    pub(super) fn apply_evictions(&mut self, evicted: &[u64]) {
         for &id in evicted {
             if let Some(slot) = self.active.remove(&id) {
                 if slot.external_source.is_none() {
@@ -314,14 +314,14 @@ impl VideoTexturePool {
     }
 }
 
-fn validate_plane(data: &[u8], stride: u32, min_row_bytes: u32, rows: u32) -> bool {
+pub(super) fn validate_plane(data: &[u8], stride: u32, min_row_bytes: u32, rows: u32) -> bool {
     min_row_bytes > 0
         && rows > 0
         && stride >= min_row_bytes
         && data.len() >= (stride as usize).saturating_mul(rows as usize)
 }
 
-fn create_plane_texture(
+pub(super) fn create_plane_texture(
     device: &wgpu::Device,
     label: &str,
     width: u32,
@@ -344,14 +344,14 @@ fn create_plane_texture(
     })
 }
 
-fn tex_binding(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+pub(super) fn tex_binding(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: wgpu::BindingResource::TextureView(view),
     }
 }
 
-fn samp_binding(sampler: &wgpu::Sampler) -> wgpu::BindGroupEntry<'_> {
+pub(super) fn samp_binding(sampler: &wgpu::Sampler) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding: 3,
         resource: wgpu::BindingResource::Sampler(sampler),
@@ -456,7 +456,7 @@ fn allocate_i420_slot(
     }
 }
 
-fn write_plane(
+pub(super) fn write_plane(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     data: &[u8],
