@@ -52,7 +52,7 @@ pub fn alert_dialog(
     dismiss_btn: impl View + 'static,
     confirm_btn: impl View + 'static,
 ) -> impl View {
-    let mut header = col![8.0;];
+    let mut header = vstack(8.0);
     if let Some(name) = icon_name {
         header = header.push(icon(name, 22.0));
     }
@@ -100,11 +100,7 @@ pub fn snackbar(
     action_label: Option<&str>,
     on_action: impl Fn() + 'static,
 ) -> impl View {
-    let mut content = row![14.0;
-        txt!("{}", message).font_size(13.0).flex_grow(1.0),
-    ]
-    .align_items(CrossAlign::Center)
-    .fill_width();
+    let mut content = hstack(14.0).push(txt!("{}", message).font_size(13.0).flex_grow(1.0));
 
     if let Some(label) = action_label {
         content = content.push(
@@ -114,7 +110,7 @@ pub fn snackbar(
         );
     }
 
-    container(content)
+    container(content.align_items(CrossAlign::Center).fill_width())
         .pad_xy(16.0, 11.0)
         .rounded(theme.radius_md())
         .background(with_alpha(theme.surface, 0.96))
@@ -139,8 +135,8 @@ pub fn animated_visibility(
 
     either_view(
         alpha > 0.001,
-        container(child).opacity(alpha).fill_width(),
-        container(spacer()).width(0.0).height(0.0),
+        move || container(child).opacity(alpha).fill_width(),
+        || container(spacer()).width(0.0).height(0.0),
     )
 }
 
@@ -191,15 +187,14 @@ pub fn announcement_bar(
     on_action: impl Fn() + 'static,
     on_dismiss: impl Fn() + 'static,
 ) -> impl View {
-    let mut inner = row![10.0;
-        container(txt!("{}", badge_text).font_size(10.0).bold().color(Color::WHITE))
-            .pad_xy(8.0, 3.0)
-            .rounded(theme.radius_pill())
-            .background(theme.accent),
-        txt!("{}", message).font_size(12.0).flex_grow(1.0),
-    ]
-    .align_items(CrossAlign::Center)
-    .fill_width();
+    let mut inner = hstack(10.0)
+        .push(
+            container(txt!("{}", badge_text).font_size(10.0).bold().color(Color::WHITE))
+                .pad_xy(8.0, 3.0)
+                .rounded(theme.radius_pill())
+                .background(theme.accent),
+        )
+        .push(txt!("{}", message).font_size(12.0).flex_grow(1.0));
 
     if let Some(label) = action_label {
         inner = inner.push(button(label).style(ButtonStyle::Ghost).on_click(on_action));
@@ -212,7 +207,7 @@ pub fn announcement_bar(
             .on_click(on_dismiss),
     );
 
-    container(inner)
+    container(inner.align_items(CrossAlign::Center).fill_width())
         .pad_xy(14.0, 8.0)
         .background(with_alpha(theme.accent, 0.14))
         .border(1.0, with_alpha(theme.accent, 0.32))
@@ -227,16 +222,13 @@ pub fn floating_action_button(
     label: Option<&str>,
     on_click: impl Fn() + 'static,
 ) -> impl View {
-    let mut inner = row![8.0;
-        icon(icon_name, 18.0),
-    ]
-    .align_items(CrossAlign::Center);
+    let mut inner = hstack(8.0).push(icon(icon_name, 18.0));
 
     if let Some(text_label) = label {
         inner = inner.push(txt!("{}", text_label).font_size(13.0).bold().color(Color::WHITE));
     }
 
-    container(inner)
+    container(inner.align_items(CrossAlign::Center))
         .pad_xy(if label.is_some() { 18.0 } else { 14.0 }, 14.0)
         .rounded(if label.is_some() { theme.radius_lg() } else { theme.radius_pill() })
         .background(theme.accent)
@@ -253,7 +245,7 @@ pub fn list_item(
     supporting_text: &str,
     trailing: impl View + 'static,
 ) -> impl View {
-    let mut row_view = hstack(12.0).align_items(CrossAlign::Center).fill_width();
+    let mut row_view = hstack(12.0);
     if let Some(name) = leading_icon {
         row_view = row_view.push(
             container(icon(name, 16.0))
@@ -263,17 +255,14 @@ pub fn list_item(
         );
     }
 
-    let mut text_col = col![2.0;
-        txt!("{}", headline).font_size(13.5).semibold(),
-    ]
-    .flex_grow(1.0);
+    let mut text_col = vstack(2.0).push(txt!("{}", headline).font_size(13.5).semibold());
     if !supporting_text.is_empty() {
         text_col = text_col.push(txt!("{}", supporting_text).font_size(11.5).muted());
     }
 
-    row_view = row_view.push(text_col).push(trailing);
+    row_view = row_view.push(text_col.flex_grow(1.0)).push(trailing);
 
-    container(row_view)
+    container(row_view.align_items(CrossAlign::Center).fill_width())
         .pad_xy(14.0, 10.0)
         .rounded(theme.radius_sm())
         .background(with_alpha(theme.surface, 0.72))
@@ -290,7 +279,7 @@ pub fn bottom_nav_bar(
     on_select: impl Fn(usize) + Clone + 'static,
 ) -> impl View {
     let clear = Color::rgba(0.0, 0.0, 0.0, 0.0);
-    let mut bar = hstack(8.0).align_items(CrossAlign::Center).fill_width();
+    let mut bar = hstack(8.0);
 
     for (idx, &(icon_name, label)) in items.iter().enumerate() {
         let active = idx == active_idx;
@@ -315,7 +304,7 @@ pub fn bottom_nav_bar(
         );
     }
 
-    container(bar)
+    container(bar.align_items(CrossAlign::Center).fill_width())
         .pad_xy(12.0, 8.0)
         .background(theme.surface)
         .border(1.0, theme.border())
