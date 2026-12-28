@@ -69,3 +69,16 @@ pub use crate::ui_widgets::porting::{
     PlatformKeymap, PlatformMetrics, PlatformStrategy, PortingKit, SettingRow, SymbolResolver,
     SystemPattern, WindowsStrategy,
 };
+pub use crate::ui_widgets::knowledge::{
+    block_editor_view, code_block_view, database_view_switcher, db_calendar_view, db_gallery_view,
+    db_kanban_view, db_table_view, db_timeline_view, detect_active_trigger, flashcard_review_view,
+    obsidian_graph_hud, paint_math_box, parse_inline_spans, parse_math_preview, ActiveTrigger,
+    BacklinkIndex, BlockDoc, BlockDropTarget, BlockEditorState, BlockId, BlockKind, BlockNode,
+    BlockPlugin, BlockPluginRegistry, CalloutTone, CodeToken, ColumnAggregation,
+    CrossBlockSelection, DatabaseCollection, DatabaseColumn, DatabaseRecord, DatabaseViewKind,
+    DatabaseViewRegistry, DatabaseViewRenderer, DatabaseViewSpec, DefaultCodeHighlighter,
+    EditorMode, FlashcardCard, GraphEdge, GraphEdgeKind, GraphFilter, GraphNode, GraphNodeKind,
+    GraphPhysicsConfig, InlineMark, InlineSpan, KnowledgeGraph, MathBox, PdfAnnotationOverlay,
+    PdfHighlightRect, PropertyType, PropertyValue, ReviewRating, SlashCommandItem,
+    SyntaxHighlighter, TokenKind, TriggerKind, VisibleBlockRow,
+};

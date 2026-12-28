@@ -19,6 +19,7 @@ pub mod geo_map;
 pub mod gradient;
 pub mod interactive;
 pub mod kit;
+pub mod knowledge;
 pub mod lab_controls;
 pub mod media;
 pub mod menus;
