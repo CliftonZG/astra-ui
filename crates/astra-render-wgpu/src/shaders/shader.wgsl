@@ -27,6 +27,23 @@ fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
     return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// Continuous-curvature superellipse (squircle) SDF.
+// `smoothing` in 0.0..=1.0 morphs from circular arc (n=2.0) to Apple-style squircle (n=4.5).
+fn sd_squircle(p: vec2<f32>, b: vec2<f32>, r: f32, smoothing: f32) -> f32 {
+    let n = 2.0 + clamp(smoothing, 0.0, 1.0) * 2.5;
+    let q = abs(p) - b + vec2<f32>(r, r);
+    let corner = max(q, vec2<f32>(0.0, 0.0));
+    let lp = pow(pow(corner.x, n) + pow(corner.y, n), 1.0 / n);
+    return lp + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Deterministic per-pixel hash for anti-banding procedural film grain.
+fn hash21(p: vec2<f32>, seed: f32) -> f32 {
+    var q = fract((p + vec2<f32>(seed * 17.3, seed * 31.7)) * vec2<f32>(0.1031, 0.1030));
+    q = q + vec2<f32>(dot(q, q.yx + vec2<f32>(33.33, 33.33)));
+    return fract((q.x + q.y) * q.x);
+}
+
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
@@ -61,7 +78,32 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(in.color.rgb, in.color.a * alpha * alpha);
     }
 
+    // Mode 6: native continuous-curvature squircle fill.
+    if mode == 6 {
+        let smoothing = in.params.y;
+        let d = sd_squircle(local, in.rect_half_size, r, smoothing);
+        let alpha = 1.0 - smoothstep(-0.6, 0.6, d);
+        return vec4<f32>(in.color.rgb, in.color.a * alpha);
+    }
+
     let d = sd_rounded_box(local, in.rect_half_size, r);
+
+    // Mode 7: true inset inner shadow / inner glow clipped inside rounded rect.
+    if mode == 7 {
+        let blur = max(1.0, in.params.y);
+        let clip = 1.0 - smoothstep(-0.6, 0.6, d);
+        let rim = 1.0 - smoothstep(0.0, blur, -d);
+        return vec4<f32>(in.color.rgb, in.color.a * rim * rim * clip);
+    }
+
+    // Mode 8: procedural film-grain anti-banding overlay.
+    if mode == 8 {
+        let clip = 1.0 - smoothstep(-0.6, 0.6, d);
+        let n = hash21(in.clip_position.xy, in.params.y);
+        let shade = select(0.0, 1.0, n >= 0.5);
+        let strength = abs(n - 0.5) * 2.0 * in.color.a * clip;
+        return vec4<f32>(shade, shade, shade, strength);
+    }
 
     if mode == 4 || mode == 5 {
         let packed = in.params.w;

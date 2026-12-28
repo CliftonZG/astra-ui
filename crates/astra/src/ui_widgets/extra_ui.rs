@@ -1,6 +1,6 @@
 //! Ergonomic shorthand constructors for extended `astra-widgets` controls.
 //!
-//! Pairs with [`crate::paint::painter::extra_controls`] and [`crate::measure`] so every control
+//! Pairs with `paint::painter::extra_controls` and [`crate::measure`] so every control
 //! in `astra::prelude` mounts, measures, paints, and exposes accessibility roles out of the box.
 
 use astra_widgets::{

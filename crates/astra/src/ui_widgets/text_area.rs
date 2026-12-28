@@ -70,7 +70,7 @@ impl View for TextArea {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
         let id = ViewId(*next_id);
         *next_id += 1;
-        let max_s = self.max_lines.map_or(0, |n| n);
+        let max_s = self.max_lines.unwrap_or(0);
         let label = format!(
             "{:.1},{:.1},{:.1},{max_s}|{}",
             self.width, self.height, self.font_size, self.placeholder

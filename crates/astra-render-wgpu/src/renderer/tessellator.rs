@@ -304,62 +304,29 @@ pub fn tessellate_display_list_with_effects(
                 );
             }
             DrawCommand::SquircleRect { rect, radius, smoothing, color } => {
-                let eff_r = (*radius * (1.0 + 0.14 * smoothing.clamp(0.0, 1.0)))
-                    .min(rect.width.min(rect.height) * 0.5);
                 push_sdf_quad(
                     &mut batches.last_mut().expect("batch").vertices,
                     *rect,
                     scale_alpha(*color, opacity),
-                    SdfParams { radius: eff_r, param1: 0.0, mode: 0.0 },
+                    SdfParams { radius: *radius, param1: smoothing.clamp(0.0, 1.0), mode: 6.0 },
                     surface,
                 );
             }
             DrawCommand::BorderSides { rect, radius: _, edges } => {
-                let verts = &mut batches.last_mut().expect("batch").vertices;
-                let flat = SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 };
-                let (tw, tc) = edges.top;
-                let (rw, rc) = edges.right;
-                let (bw, bc) = edges.bottom;
-                let (lw, lc) = edges.left;
-                if tw > 0.0 {
-                    push_sdf_quad(verts, Rect::new(rect.x, rect.y, rect.width, tw), scale_alpha(tc, opacity), flat, surface);
-                }
-                if bw > 0.0 {
-                    push_sdf_quad(verts, Rect::new(rect.x, rect.y + rect.height - bw, rect.width, bw), scale_alpha(bc, opacity), flat, surface);
-                }
-                if lw > 0.0 {
-                    push_sdf_quad(verts, Rect::new(rect.x, rect.y + tw, lw, (rect.height - tw - bw).max(0.0)), scale_alpha(lc, opacity), flat, surface);
-                }
-                if rw > 0.0 {
-                    push_sdf_quad(verts, Rect::new(rect.x + rect.width - rw, rect.y + tw, rw, (rect.height - tw - bw).max(0.0)), scale_alpha(rc, opacity), flat, surface);
-                }
+                tessellate_border_sides(&mut batches.last_mut().expect("batch").vertices, *rect, *edges, opacity, surface);
             }
             DrawCommand::InnerShadow { rect, radius, blur, spread, offset: _, color } => {
-                let band = (blur.max(1.0) * 0.5 + spread.max(0.0)).min(rect.width.min(rect.height) * 0.5);
+                let eff_blur = (blur.max(1.0) + spread.max(0.0)).min(rect.width.min(rect.height));
                 push_sdf_quad(
                     &mut batches.last_mut().expect("batch").vertices,
                     *rect,
-                    scale_alpha(*color, opacity * 0.65),
-                    SdfParams { radius: *radius, param1: band, mode: 1.0 },
+                    scale_alpha(*color, opacity),
+                    SdfParams { radius: *radius, param1: eff_blur, mode: 7.0 },
                     surface,
                 );
             }
             DrawCommand::MultiLinearGradient { rect, radius, angle_deg, stops } => {
-                let verts = &mut batches.last_mut().expect("batch").vertices;
-                let steps = 16usize;
-                let vertical = (angle_deg.rem_euclid(180.0) - 90.0).abs() < 45.0;
-                for i in 0..steps {
-                    let t0 = i as f32 / steps as f32;
-                    let t1 = (i + 1) as f32 / steps as f32;
-                    let c = scale_alpha(astra_render::sample_gradient_stops(stops, (t0 + t1) * 0.5), opacity);
-                    let slice = if vertical {
-                        Rect::new(rect.x, rect.y + rect.height * t0, rect.width, rect.height * (t1 - t0) + 0.5)
-                    } else {
-                        Rect::new(rect.x + rect.width * t0, rect.y, rect.width * (t1 - t0) + 0.5, rect.height)
-                    };
-                    let r = if i == 0 || i + 1 == steps { *radius * 0.5 } else { 0.0 };
-                    push_sdf_quad(verts, slice, c, SdfParams { radius: r, param1: 0.0, mode: 0.0 }, surface);
-                }
+                tessellate_multi_linear_gradient(&mut batches.last_mut().expect("batch").vertices, *rect, *radius, *angle_deg, stops, opacity, surface);
             }
             DrawCommand::ConicGradient { rect, radius, center: _, start_angle_deg: _, stops } => {
                 let mid = astra_render::sample_gradient_stops(stops, 0.5);
@@ -374,31 +341,18 @@ pub fn tessellate_display_list_with_effects(
             DrawCommand::GrainOverlay { rect, radius, intensity, seed } => {
                 let alpha = (intensity.clamp(0.0, 0.15) * opacity).max(0.0);
                 if alpha > 1e-4 {
-                    let tint = if seed % 2 == 0 {
-                        ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: alpha }
-                    } else {
-                        ColorRgba { r: 0.0, g: 0.0, b: 0.0, a: alpha }
-                    };
+                    let tint = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: alpha };
                     push_sdf_quad(
                         &mut batches.last_mut().expect("batch").vertices,
                         *rect,
                         scale_alpha(tint, 1.0),
-                        SdfParams { radius: *radius, param1: 0.0, mode: 0.0 },
+                        SdfParams { radius: *radius, param1: (*seed % 1024) as f32, mode: 8.0 },
                         surface,
                     );
                 }
             }
             DrawCommand::GradientMask { .. } => {}
             DrawCommand::PathFill { path, fill_rule: _, color } => {
-                if let Some(b) = path.bounds() {
-                    push_sdf_quad(
-                        &mut batches.last_mut().expect("batch").vertices,
-                        b,
-                        scale_alpha(*color, opacity * 0.0),
-                        SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 },
-                        surface,
-                    );
-                }
                 let verts = &mut batches.last_mut().expect("batch").vertices;
                 let c = scale_alpha(*color, opacity);
                 for (a, b) in path.flatten(12) {
@@ -1001,5 +955,57 @@ pub fn tessellate_display_list_with_effects(
         pre_order,
         post_order,
         videos: video_cmds,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tessellate_border_sides(
+    verts: &mut Vec<Vertex>,
+    rect: Rect,
+    edges: astra_render::BorderEdges,
+    opacity: f32,
+    surface: SurfaceMetrics,
+) {
+    let flat = SdfParams { radius: 0.0, param1: 0.0, mode: 0.0 };
+    let (tw, tc) = edges.top;
+    let (rw, rc) = edges.right;
+    let (bw, bc) = edges.bottom;
+    let (lw, lc) = edges.left;
+    if tw > 0.0 {
+        push_sdf_quad(verts, Rect::new(rect.x, rect.y, rect.width, tw), scale_alpha(tc, opacity), flat, surface);
+    }
+    if bw > 0.0 {
+        push_sdf_quad(verts, Rect::new(rect.x, rect.y + rect.height - bw, rect.width, bw), scale_alpha(bc, opacity), flat, surface);
+    }
+    if lw > 0.0 {
+        push_sdf_quad(verts, Rect::new(rect.x, rect.y + tw, lw, (rect.height - tw - bw).max(0.0)), scale_alpha(lc, opacity), flat, surface);
+    }
+    if rw > 0.0 {
+        push_sdf_quad(verts, Rect::new(rect.x + rect.width - rw, rect.y + tw, rw, (rect.height - tw - bw).max(0.0)), scale_alpha(rc, opacity), flat, surface);
+    }
+}
+
+fn tessellate_multi_linear_gradient(
+    verts: &mut Vec<Vertex>,
+    rect: Rect,
+    radius: f32,
+    angle_deg: f32,
+    stops: &[astra_render::GradientStop],
+    opacity: f32,
+    surface: SurfaceMetrics,
+) {
+    let steps = 16usize;
+    let vertical = (angle_deg.rem_euclid(180.0) - 90.0).abs() < 45.0;
+    for i in 0..steps {
+        let t0 = i as f32 / steps as f32;
+        let t1 = (i + 1) as f32 / steps as f32;
+        let c = scale_alpha(astra_render::sample_gradient_stops(stops, (t0 + t1) * 0.5), opacity);
+        let slice = if vertical {
+            Rect::new(rect.x, rect.y + rect.height * t0, rect.width, rect.height * (t1 - t0) + 0.5)
+        } else {
+            Rect::new(rect.x + rect.width * t0, rect.y, rect.width * (t1 - t0) + 0.5, rect.height)
+        };
+        let r = if i == 0 || i + 1 == steps { radius * 0.5 } else { 0.0 };
+        push_sdf_quad(verts, slice, c, SdfParams { radius: r, param1: 0.0, mode: 0.0 }, surface);
     }
 }

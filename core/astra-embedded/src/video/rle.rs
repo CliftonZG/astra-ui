@@ -176,7 +176,7 @@ impl EmbeddedVideoDecoder for RleRgb565VideoDecoder<'_> {
         let end_px = start_px + usize::from(strip_h) * usize::from(self.width);
         let mut px_cursor = 0usize;
 
-        for packet in payload.chunks_exact(3) {
+        for packet in payload.as_chunks::<3>().0 {
             let run = usize::from(packet[0]);
             if run == 0 {
                 return Err(VideoDecodeError::CorruptStream);
