@@ -8,6 +8,7 @@ pub mod app_runner;
 pub mod platform;
 pub mod readback;
 pub mod renderer;
+pub mod video;
 
 pub use readback::readback_rgba;
 
@@ -35,6 +36,12 @@ pub use gpu_context::GpuContext;
 pub use haptics::NativeHapticPort;
 pub use image_bridge::{GpuImageBridge, ImageSyncStats};
 pub use image_pipeline::{push_image_quad, ImageDrawBatch, ImagePipeline, ImageVertex};
+pub use video::{
+    compute_video_uv_fit, push_video_quad, ExternalTextureSource, ExternalVideoTexture,
+    VideoBindGroupLayouts, VideoColorRange, VideoColorSpace, VideoDrawBatch, VideoFit,
+    VideoPipeline, VideoPlaneFormat, VideoPoolConfig, VideoPoolStats, VideoPoolTracker,
+    VideoQuadParams, VideoTexturePool, VideoUvRect, VideoVertex,
+};
 pub use tessellator::{
     srgb_to_linear, tessellate_display_list, tessellate_display_list_with_effects, DrawBatch,
     TessellatedLayer, Vertex,

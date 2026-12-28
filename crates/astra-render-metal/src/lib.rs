@@ -11,6 +11,7 @@ pub mod scissor;
 pub mod surface;
 pub mod svg;
 pub mod vector_path;
+pub mod video;
 pub mod window;
 
 #[cfg(target_os = "macos")]
@@ -67,6 +68,15 @@ pub use surface::native::MetalSurface;
 pub use window::native::MetalWindowRenderer;
 pub use svg::{parse_svg_path_d, parse_svg_paths, SvgPathElement};
 pub use vector_path::{tessellate_path_fill, tessellate_path_stroke, PathCmd};
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use video::native::{
+    bind_iosurface_plane, MetalVideoPipeline, MetalVideoSurface, MetalVideoTexturePool,
+};
+pub use video::{
+    build_metal_video_instance, compute_metal_video_uv, CvPixelBufferPlaneDesc,
+    MetalVideoColorRange, MetalVideoColorSpace, MetalVideoFit, MetalVideoPlaneFormat,
+    MetalVideoVertex, VIDEO_YUV_MSL,
+};
 
 use astra_render::{DisplayList, RenderBackend};
 

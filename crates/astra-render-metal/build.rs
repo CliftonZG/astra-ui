@@ -15,6 +15,7 @@ const SHADERS: &[&str] = &[
     "rounded_image.metal",
     "kawase.metal",
     "glass.metal",
+    "video_yuv.metal",
 ];
 
 fn main() {

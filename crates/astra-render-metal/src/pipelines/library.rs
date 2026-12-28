@@ -64,6 +64,10 @@ pub mod native {
                 "fs_blit",
                 "vs_glass",
                 "fs_glass",
+                "vs_video",
+                "fs_video_nv12",
+                "fs_video_i420",
+                "fs_video_rgba",
             ] {
                 assert!(
                     lib.get_function(name, None).is_ok(),
