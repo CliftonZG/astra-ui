@@ -126,3 +126,65 @@ pub fn status_badge(theme: &ThemeTokens, label: &str, color: Color) -> impl View
     .background(with_alpha(color, 0.16))
     .border(1.0, with_alpha(color, 0.40))
 }
+
+/// Rich-media hero card layering a `Cover`-fitted texture beneath a gradient scrim and content slot.
+pub fn media_hero_card(
+    theme: &ThemeTokens,
+    texture_id: u64,
+    width: f32,
+    height: f32,
+    overlay: impl View,
+) -> impl View {
+    container(
+        zstack()
+            .push(
+                image_view(texture_id, width, height)
+                    .fit(crate::ui_widgets::rich_widgets::ImageFit::Cover),
+            )
+            .push(
+                linear_gradient_fill(
+                    180.0,
+                    [0.04, 0.05, 0.08, 0.15],
+                    [0.04, 0.05, 0.08, 0.88],
+                )
+                .rounded(theme.radius_lg()),
+            )
+            .push(container(overlay).pad(20.0).fill_width()),
+    )
+    .rounded(theme.radius_lg())
+    .border(1.0, with_alpha(theme.accent, 0.40))
+    .fill_width()
+}
+
+/// Centered floating pill navigation bar (Inspo / macOS utility-bar pattern).
+pub fn floating_pill_nav(theme: &ThemeTokens, items: impl View + 'static) -> impl View {
+    container(
+        row![6.0;
+            items,
+        ]
+        .align_items(CrossAlign::Center),
+    )
+    .pad_xy(8.0, 6.0)
+    .rounded(theme.radius_pill())
+    .background(with_alpha(theme.surface, 0.86))
+    .border(1.0, theme.border())
+}
+
+/// Centered `⌘K` command-palette shell card with hairline border and search header slot.
+pub fn command_palette_shell(
+    theme: &ThemeTokens,
+    search_header: impl View,
+    results: impl View,
+) -> impl View {
+    container(
+        col![10.0;
+            container(search_header).pad_xy(14.0, 10.0).fill_width(),
+            divider(),
+            container(results).pad_xy(10.0, 8.0).fill_width(),
+        ],
+    )
+    .width(560.0)
+    .rounded(theme.radius_lg())
+    .background(with_alpha(theme.surface, 0.94))
+    .border(1.0, theme.border())
+}

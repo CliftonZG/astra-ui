@@ -148,6 +148,9 @@ pub struct ViewModifier {
     /// Opt-in frosted glass backdrop blur radius (logical px) rendered via `DrawCommand::BackdropSurface`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glass_blur: Option<f32>,
+    /// Optional character tracking / letter spacing in logical pixels (negative tightens display headings).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter_spacing: Option<f32>,
 }
 
 /// Declarative view node descriptor lowered by Astra's runtime pipeline.

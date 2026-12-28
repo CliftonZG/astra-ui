@@ -400,6 +400,14 @@ pub trait ViewExt: View + Sized {
         }
     }
 
+    /// Sets optional letter-spacing / tracking in logical pixels (negative tightens display headings).
+    fn letter_spacing(self, px: f32) -> ModifiedView<Self> {
+        ModifiedView {
+            inner: self,
+            apply: Box::new(move |m| m.letter_spacing = Some(px)),
+        }
+    }
+
     /// Paints `rgba` behind a container while the pointer is over it (rows, custom buttons).
     fn hover_background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();
