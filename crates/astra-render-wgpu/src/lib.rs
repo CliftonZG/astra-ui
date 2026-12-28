@@ -382,4 +382,67 @@ mod tests {
         // Line (6) + CubicBezier (>= 8*6) + Circle fill+stroke (12) >= 66 verts.
         assert!(batches[0].vertices.len() >= 66);
     }
+
+    #[test]
+    fn rich_surface_commands_emit_expected_modes_and_geometry() {
+        let mut engine = TextEngine::new();
+        let rect = Rect::new(10.0, 10.0, 120.0, 80.0);
+        let cyan = ColorRgba { r: 0.2, g: 0.85, b: 0.95, a: 1.0 };
+        let white = ColorRgba { r: 1.0, g: 1.0, b: 1.0, a: 0.25 };
+        let dark = ColorRgba { r: 0.08, g: 0.09, b: 0.12, a: 1.0 };
+        let stops = vec![
+            astra_render::GradientStop::new(0.0, cyan),
+            astra_render::GradientStop::new(1.0, dark),
+        ];
+
+        let mut dl_modes = DisplayList::new();
+        dl_modes.push(DrawCommand::SquircleRect { rect, radius: 16.0, smoothing: 0.6, color: dark });
+        dl_modes.push(DrawCommand::InnerShadow { rect, radius: 16.0, blur: 6.0, spread: 0.0, offset: (0.0, 1.0), color: white });
+        dl_modes.push(DrawCommand::GrainOverlay { rect, radius: 16.0, intensity: 0.04, seed: 7 });
+        let batches = tessellate_display_list(&dl_modes, 200.0, 120.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].vertices.len(), 18);
+        assert_eq!(batches[0].vertices[0].params[2], 6.0);
+        assert_eq!(batches[0].vertices[6].params[2], 7.0);
+        assert_eq!(batches[0].vertices[12].params[2], 8.0);
+
+        let mut dl_geom = DisplayList::new();
+        dl_geom.push(DrawCommand::BorderSides {
+            rect,
+            radius: 0.0,
+            edges: astra_render::BorderEdges::specular(1.0, white, dark),
+        });
+        dl_geom.push(DrawCommand::MultiLinearGradient {
+            rect,
+            radius: 12.0,
+            angle_deg: 90.0,
+            stops: stops.clone(),
+        });
+        dl_geom.push(DrawCommand::ConicGradient {
+            rect,
+            radius: 40.0,
+            center: (70.0, 50.0),
+            start_angle_deg: -90.0,
+            stops,
+        });
+        let mut p = astra_render::VectorPath::new();
+        p.move_to(12.0, 12.0).line_to(40.0, 24.0).quad_to(50.0, 10.0, 64.0, 28.0);
+        dl_geom.push(DrawCommand::PathStroke {
+            path: p,
+            width: 2.0,
+            cap: astra_render::StrokeCap::Round,
+            join: astra_render::StrokeJoin::Round,
+            color: cyan,
+        });
+        let g_batches = tessellate_display_list(&dl_geom, 200.0, 120.0, 2.0, &mut engine, FontStyle::Sans);
+        assert_eq!(g_batches.len(), 1);
+        // 4 border sides (24) + 16 gradient strips (96) + 36 conic segments (216) + 13 path segments (78) = 414 verts.
+        assert_eq!(g_batches[0].vertices.len(), 414);
+
+        let wgsl = include_str!("shaders/shader.wgsl");
+        assert!(wgsl.contains("fn sd_squircle"));
+        assert!(wgsl.contains("if mode == 6"));
+        assert!(wgsl.contains("if mode == 7"));
+        assert!(wgsl.contains("if mode == 8"));
+    }
 }

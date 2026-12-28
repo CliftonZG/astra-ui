@@ -328,13 +328,15 @@ pub fn tessellate_display_list_with_effects(
             DrawCommand::MultiLinearGradient { rect, radius, angle_deg, stops } => {
                 tessellate_multi_linear_gradient(&mut batches.last_mut().expect("batch").vertices, *rect, *radius, *angle_deg, stops, opacity, surface);
             }
-            DrawCommand::ConicGradient { rect, radius, center: _, start_angle_deg: _, stops } => {
-                let mid = astra_render::sample_gradient_stops(stops, 0.5);
-                push_sdf_quad(
+            DrawCommand::ConicGradient { rect, radius, center, start_angle_deg, stops } => {
+                tessellate_conic_gradient(
                     &mut batches.last_mut().expect("batch").vertices,
                     *rect,
-                    scale_alpha(mid, opacity),
-                    SdfParams { radius: *radius, param1: 0.0, mode: 0.0 },
+                    *radius,
+                    *center,
+                    *start_angle_deg,
+                    stops,
+                    opacity,
                     surface,
                 );
             }
@@ -1007,5 +1009,34 @@ fn tessellate_multi_linear_gradient(
         };
         let r = if i == 0 || i + 1 == steps { radius * 0.5 } else { 0.0 };
         push_sdf_quad(verts, slice, c, SdfParams { radius: r, param1: 0.0, mode: 0.0 }, surface);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tessellate_conic_gradient(
+    verts: &mut Vec<Vertex>,
+    rect: Rect,
+    _radius: f32,
+    center: (f32, f32),
+    start_angle_deg: f32,
+    stops: &[astra_render::GradientStop],
+    opacity: f32,
+    surface: SurfaceMetrics,
+) {
+    let segments = 36usize;
+    let r = (rect.width.min(rect.height) * 0.5).max(1.0);
+    let inner_r = r * 0.62;
+    let start_rad = start_angle_deg.to_radians();
+    let stroke_w = (r - inner_r).max(1.5);
+    let mid_r = (r + inner_r) * 0.5;
+    for i in 0..segments {
+        let t0 = i as f32 / segments as f32;
+        let t1 = (i + 1) as f32 / segments as f32;
+        let a0 = start_rad + t0 * std::f32::consts::TAU;
+        let a1 = start_rad + t1 * std::f32::consts::TAU;
+        let p0 = (center.0 + a0.cos() * mid_r, center.1 + a0.sin() * mid_r);
+        let p1 = (center.0 + a1.cos() * mid_r, center.1 + a1.sin() * mid_r);
+        let c = scale_alpha(astra_render::sample_gradient_stops(stops, (t0 + t1) * 0.5), opacity);
+        push_line_segment(verts, p0, p1, stroke_w, c, surface);
     }
 }
