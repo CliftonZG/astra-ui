@@ -55,6 +55,6 @@ pub use crate::ui_widgets::classics::{
     render_hyper_stack, render_zui, BackgroundSpec, CardSpec, Command, CommandResult,
     ConstraintSystem, GeoConstraint, GeoPoint, GeoPointId, HaloAction, HyperStack, MorphicHalo,
     MorphicOverlayState, PatchError, PatchGraph, PatchNodeId, PatchOp, PieItem, PieMenuConfig,
-    PieMenuState, PieOutcome, ResponderChain,
-    ResponderId, SemanticZoomPolicy, ZoomLevel, ZuiNode,
+    PieMenuState, PieOutcome, PlumbPattern, PlumbPayload, PlumbRoute, Plumber, ResponderChain,
+    ResponderId, SemanticZoomPolicy, TangleDoc, TangleModel, TangleVar, ZoomLevel, ZuiNode,
 };
