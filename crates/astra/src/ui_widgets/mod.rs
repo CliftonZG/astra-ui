@@ -28,6 +28,7 @@ pub mod os_controls;
 pub mod osk;
 pub mod overlay_hud;
 pub mod patterns;
+pub mod porting;
 pub mod rich_surface;
 pub mod rich_text;
 pub mod rich_widgets;

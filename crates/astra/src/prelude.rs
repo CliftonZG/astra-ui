@@ -63,3 +63,9 @@ pub use crate::ui_widgets::whiteboard::{
     ConnectorEndpoint, ConnectorRouting, ElementId, FillStyle, GroupId, InkSample, InkStyle,
     RoughStyle, SnapGuide,
 };
+pub use crate::ui_widgets::porting::{
+    builtin_strategy, AndroidStrategy, CrossOsSymbolMap, DialogButtonOrder, ForeignNode,
+    ForeignNodeAdapter, IOsStrategy, MacOsStrategy, NavChromeStyle, PlatformFamily,
+    PlatformKeymap, PlatformMetrics, PlatformStrategy, PortingKit, SettingRow, SymbolResolver,
+    SystemPattern, WindowsStrategy,
+};
