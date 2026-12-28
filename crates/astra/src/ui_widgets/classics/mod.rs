@@ -10,6 +10,7 @@ pub mod constraint_canvas;
 pub mod hyper_stack;
 pub mod morphic_halo;
 pub mod patch_graph;
+pub mod pie_menu;
 pub mod responder_chain;
 pub mod semantic_zoom;
 
@@ -17,5 +18,6 @@ pub use constraint_canvas::{ConstraintSystem, GeoConstraint, GeoPoint, GeoPointI
 pub use hyper_stack::{render_hyper_stack, BackgroundSpec, CardSpec, HyperStack};
 pub use morphic_halo::{HaloAction, HaloHandle, MorphOverride, MorphicHalo, MorphicOverlayState};
 pub use patch_graph::{PatchError, PatchGraph, PatchNodeId, PatchOp, PatchWire};
+pub use pie_menu::{slice_index_for_angle, PieItem, PieMenuConfig, PieMenuState, PieOutcome};
 pub use responder_chain::{Command, CommandResult, ResponderChain, ResponderId};
 pub use semantic_zoom::{render_zui, SemanticZoomPolicy, ZoomLevel, ZuiNode};
