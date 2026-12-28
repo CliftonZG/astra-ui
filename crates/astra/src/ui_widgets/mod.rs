@@ -1,12 +1,17 @@
 pub mod bindings;
 pub mod canvas_paint;
+pub mod components;
+pub mod data_viz;
 pub mod extra_ui;
 pub(crate) mod fields;
 pub mod fx;
 pub mod gradient;
+pub mod interactive;
 pub mod kit;
+pub mod media;
 pub mod motion;
 pub mod overlay_hud;
+pub mod patterns;
 pub mod rich_text;
 pub mod rich_widgets;
 pub mod shaders;

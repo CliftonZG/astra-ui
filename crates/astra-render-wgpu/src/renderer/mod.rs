@@ -1,6 +1,7 @@
 //! GPU rendering pipeline, glass effects, image bridge, glyph cache, and display-list tessellator.
 
 pub mod backend;
+pub mod custom_shader;
 pub mod glass;
 pub mod glyphs;
 pub mod gpu_cache;

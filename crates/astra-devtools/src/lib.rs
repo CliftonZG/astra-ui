@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 pub mod automation;
 pub mod inspector;
+pub mod inspector_ui;
 pub mod server;
 pub use automation::{
     dispatch_automation_json, AutomationCommand, AutomationHandler, AutomationNode,
@@ -43,6 +44,10 @@ pub mod overlays;
 pub mod profiler;
 
 pub use inspector::{InspectedNode, InspectorRect, InspectorSnapshot};
+pub use inspector_ui::{
+    apply_hex_color, parse_key_value_patch, BoxModelSnapshot, DevToolsInspectorState,
+    InspectorNode, LiveTokenPatch,
+};
 pub use overlays::{DebugOverlays, OverlayKind};
 pub use profiler::{FrameBudget, FrameSample, RefreshTarget};
 

@@ -22,11 +22,12 @@
 pub mod layout_sys;
 pub mod style_sys;
 
-pub use layout_sys::{bidi_layout, layout, responsive_grid};
+pub use layout_sys::{bidi_layout, css_grid, layout, responsive_grid};
 pub(crate) use layout_sys::{flex_layout, layout_node};
 pub use style_sys::{material3, style, tokens};
 
 pub use bidi_layout::{mirror_rect_x, LogicalEdges};
+pub use css_grid::{auto_fit_columns, resolve_grid_tracks, GridTrack};
 pub use layout::{
     AlignItems, Constraints, DisplayMode, FlexDirection, FlexWrap, JustifyContent, LayoutNode,
     LayoutRect, LayoutStats, LayoutTree,

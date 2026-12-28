@@ -33,7 +33,7 @@ pub use chrome::{DragResizeWindowArea, DragWindowArea, ResizeEdge};
 pub use core::identity;
 pub use core::{
     callbacks, keymap, modifier_types, modifiers, payload, pseudoclass, semantics, shared_string,
-    shortcuts, view,
+    shortcuts, transform_spec, view,
 };
 pub use payload::{
     ControlState, DragValueState, DropdownState, KnobState, RadioGroupState, RangeSliderState,
@@ -115,6 +115,7 @@ pub use shortcuts::{FormFieldState, Shortcut, ShortcutRegistry, ValidationState}
 pub use split_pane::{
     hsplit, split_pane, vsplit, DividerStyle, SplitOrientation, SplitPane, SplitPaneView, SplitSpec,
 };
+pub use transform_spec::{NodeTransform2D, OverflowClip, PositionMode};
 pub use view::{ButtonStyle, DropShadow, View, ViewId, ViewModifier, ViewNode, WidgetTree};
 pub use virtual_list::{DataGridModel, LazyMetrics, VirtualListModel, VirtualRange};
 

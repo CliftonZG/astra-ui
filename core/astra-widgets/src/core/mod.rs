@@ -8,4 +8,5 @@ pub mod pseudoclass;
 pub mod semantics;
 pub mod shared_string;
 pub mod shortcuts;
+pub mod transform_spec;
 pub mod view;

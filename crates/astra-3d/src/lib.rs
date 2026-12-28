@@ -6,11 +6,16 @@
 
 #![forbid(unsafe_code)]
 
+pub mod gltf_loader;
 pub mod lighting;
 pub mod math;
 pub mod mesh;
 pub mod scene;
 
+pub use gltf_loader::{
+    parse_gltf_embedded_json, parse_obj_mesh, GltfMaterialInfo, GltfMeshInfo, GltfNodeInfo,
+    GltfSceneInfo, GpuMesh3D, GpuVertex3D,
+};
 pub use lighting::{
     reflect, schlick_fresnel, shade_surface, EnvironmentMap, LightingEnv, Material3D, PointLight,
     SpotLight,
