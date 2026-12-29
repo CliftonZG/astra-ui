@@ -90,6 +90,7 @@ astra = { path = "crates/astra", default-features = false, features = ["spreadsh
 | `productivity` | 3-pane Mail reader, Week Time-Grid Calendar (overlap lanes + 15m snap), Miller-column Finder + QuickLook | `demo_productivity` |
 | `trading` | OHLCV candlesticks (SMA/VWAP + crosshair), L2 DOM ladder, depth chart, order ticket & PnL blotter | `demo_trading` |
 | `observability` | Distributed trace waterfall (critical path), CPU flamegraph (zoom/search), structured logs | `demo_observability` |
+| `sql-studio` | Interactive ER schema diagram, `EXPLAIN ANALYZE` plan tree, SQL result grid & JSONB inspector | `demo_sql_studio` |
 
 Additional core demo: `demo_osk_devtools` (on-screen keyboard & frame-budget devtools HUD).
 

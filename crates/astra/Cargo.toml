@@ -27,6 +27,7 @@ full = [
     "productivity",
     "trading",
     "observability",
+    "sql-studio",
 ]
 classics = []
 whiteboard = []
@@ -47,6 +48,7 @@ terminal = []
 productivity = []
 trading = []
 observability = []
+sql-studio = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]

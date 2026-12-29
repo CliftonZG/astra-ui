@@ -88,3 +88,5 @@ pub mod productivity;
 pub mod trading;
 #[cfg(feature = "observability")]
 pub mod observability;
+#[cfg(feature = "sql-studio")]
+pub mod sql_studio;

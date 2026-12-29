@@ -166,3 +166,9 @@ pub use crate::ui_widgets::observability::{
     LogLevel, LogRecord, SpanStatus, TraceSpan, TraceWaterfallState, FLAME_HEADER_H, FLAME_ROW_H,
     TRACE_LABEL_W, TRACE_ROW_H, TRACE_RULER_H,
 };
+#[cfg(feature = "sql-studio")]
+pub use crate::ui_widgets::sql_studio::{
+    hit_test_er_table, paint_er_diagram, query_plan_view, row_inspector_view, sql_result_grid_view,
+    ColumnDef, ErDiagramState, ForeignKeyEdge, PlanNode, PlanNodeKind, QueryPlanState,
+    RelationKind, SqlCell, SqlResultSet, TableSchema, ER_COL_ROW_H, ER_HEADER_H, ER_TABLE_W,
+};
