@@ -220,6 +220,100 @@ fn rects_overlap_meaningfully(a: [f32; 4], b: [f32; 4]) -> bool {
     ow > 2.0 && oh > 2.0
 }
 
+/// One behavioral diff entry produced by comparing snapshots before and after an action.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotChange {
+    pub kind: String,
+    pub role: String,
+    pub detail: String,
+}
+
+/// Compact summary of what changed in the UI after executing an action.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SnapshotDiff {
+    pub changed: bool,
+    pub entries: Vec<SnapshotChange>,
+}
+
+/// Computes a concise behavioral diff between `before` and `after` snapshots.
+#[must_use]
+pub fn diff_snapshots(before: &[SnapshotElement], after: &[SnapshotElement]) -> SnapshotDiff {
+    use std::collections::BTreeMap;
+    let b_map: BTreeMap<u64, &SnapshotElement> = before.iter().map(|e| (e.id, e)).collect();
+    let a_map: BTreeMap<u64, &SnapshotElement> = after.iter().map(|e| (e.id, e)).collect();
+    let mut entries = Vec::new();
+
+    for (&id, a) in &a_map {
+        match b_map.get(&id) {
+            None => entries.push(SnapshotChange {
+                kind: "added".into(),
+                role: a.role.clone(),
+                detail: format!("[{}] {} \"{}\"", a.ref_id, a.role, a.label),
+            }),
+            Some(b) => {
+                let mut diffs = Vec::new();
+                if b.label != a.label {
+                    diffs.push(format!("label: \"{}\" -> \"{}\"", b.label, a.label));
+                }
+                if b.focused != a.focused {
+                    diffs.push(format!("focused: {} -> {}", b.focused, a.focused));
+                }
+                if b.selected != a.selected {
+                    diffs.push(format!("selected: {} -> {}", b.selected, a.selected));
+                }
+                if b.checked != a.checked {
+                    diffs.push(format!("checked: {:?} -> {:?}", b.checked, a.checked));
+                }
+                if b.disabled != a.disabled {
+                    diffs.push(format!("disabled: {} -> {}", b.disabled, a.disabled));
+                }
+                if !diffs.is_empty() {
+                    entries.push(SnapshotChange {
+                        kind: "updated".into(),
+                        role: a.role.clone(),
+                        detail: format!("[{}] {} {}", a.ref_id, a.role, diffs.join(", ")),
+                    });
+                }
+            }
+        }
+    }
+    for (&id, b) in &b_map {
+        if !a_map.contains_key(&id) {
+            entries.push(SnapshotChange {
+                kind: "removed".into(),
+                role: b.role.clone(),
+                detail: format!("{} \"{}\"", b.role, b.label),
+            });
+        }
+    }
+    SnapshotDiff {
+        changed: !entries.is_empty(),
+        entries,
+    }
+}
+
+/// Formats a [`SnapshotDiff`] into a crisp 1-line-per-change summary for agent responses.
+#[must_use]
+pub fn format_diff_text(diff: &SnapshotDiff) -> String {
+    if !diff.changed {
+        return "diff: NO_OP (no semantic state, label, or element changes)".to_owned();
+    }
+    let mut out = format!("diff: {} change(s)\n", diff.entries.len());
+    for entry in &diff.entries {
+        let _ = writeln!(out, "  {} {}", entry.kind, entry.detail);
+    }
+    out
+}
+
+/// Recent behavioral event recorded by the live automation bridge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceEntry {
+    pub action: String,
+    pub target: String,
+    pub fired_action_id: Option<String>,
+    pub change_count: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +351,24 @@ mod tests {
         assert!(codes.contains(&"unlabeled_interactive"));
         assert!(codes.contains(&"offscreen_interactive"));
         assert!(codes.contains(&"overlapping_interactive"));
+    }
+
+    #[test]
+    fn diff_snapshots_detects_added_removed_updated_and_noop() {
+        let before = vec![
+            elem("e1", 1, "text", "Count: 0", [0.0, 0.0, 80.0, 20.0], &[]),
+            elem("e2", 2, "button", "Old", [0.0, 30.0, 60.0, 30.0], &["click"]),
+        ];
+        assert!(!diff_snapshots(&before, &before).changed);
+        let after = vec![
+            elem("e1", 1, "text", "Count: 1", [0.0, 0.0, 80.0, 20.0], &[]),
+            elem("e3", 3, "text", "Saved", [0.0, 70.0, 60.0, 20.0], &[]),
+        ];
+        let diff = diff_snapshots(&before, &after);
+        assert!(diff.changed);
+        let text = format_diff_text(&diff);
+        assert!(text.contains("updated"));
+        assert!(text.contains("added"));
+        assert!(text.contains("removed"));
     }
 }

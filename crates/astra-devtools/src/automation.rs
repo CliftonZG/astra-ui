@@ -63,6 +63,16 @@ pub enum AutomationCommand {
     },
     /// Runs automated layout, clipping, overlap, and accessibility checks without a screenshot.
     Audit,
+    /// Evaluates a behavioral assertion against the live semantic tree.
+    Expect {
+        assertion: String,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        count: Option<usize>,
+    },
+    /// Returns the recent action/event trace recorded by the host.
+    Trace,
 }
 
 /// Compact semantic node entry returned in [`AutomationResponse::Nodes`].
@@ -104,6 +114,15 @@ pub enum AutomationResponse {
     ActionResult {
         message: String,
         snapshot: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diff: Option<crate::snapshot::SnapshotDiff>,
+    },
+    ExpectResult {
+        passed: bool,
+        detail: String,
+    },
+    Trace {
+        entries: Vec<crate::snapshot::TraceEntry>,
     },
     Audit {
         issues: Vec<crate::snapshot::AuditIssue>,

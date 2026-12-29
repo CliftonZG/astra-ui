@@ -7,8 +7,9 @@
 use astra::events::{KeyMods, PointerButton, UiEvent};
 use astra::AstraApp;
 use astra_devtools::{
-    audit_elements, format_snapshot_text, AutomationCommand, AutomationHandler, AutomationNode,
-    AutomationResponse, DevtoolsServer, SnapshotElement,
+    audit_elements, diff_snapshots, format_diff_text, format_snapshot_text, AutomationCommand,
+    AutomationHandler, AutomationNode, AutomationResponse, DevtoolsServer, SnapshotElement,
+    TraceEntry,
 };
 use astra_platform::SemanticsRole;
 use astra_widgets::{invoke_click_handler, View};
@@ -16,14 +17,23 @@ use std::collections::BTreeMap;
 
 type RefMap = BTreeMap<String, (u64, [f32; 4])>;
 
+const MAX_TRACE_ENTRIES: usize = 50;
+
 /// Maps short snapshot refs (`"e1"`, `"e2"`, ...) to live node IDs and centers.
 #[derive(Default)]
 pub(crate) struct AutomationState {
     server: Option<DevtoolsServer>,
     refs: RefMap,
+    trace: Vec<TraceEntry>,
 }
 
 impl AutomationState {
+    pub(crate) fn record_trace(&mut self, entry: TraceEntry) {
+        if self.trace.len() >= MAX_TRACE_ENTRIES {
+            self.trace.remove(0);
+        }
+        self.trace.push(entry);
+    }
     pub(crate) fn from_env() -> Self {
         let port = std::env::var("ASTRA_DEVTOOLS_PORT")
             .ok()
@@ -44,6 +54,7 @@ impl AutomationState {
         Self {
             server,
             refs: BTreeMap::new(),
+            trace: Vec::new(),
         }
     }
 
@@ -237,12 +248,57 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                 let Some(&(_id, bounds)) = self.app.automation.refs.get(&ref_id) else {
                     return AutomationResponse::NotFound { query: ref_id };
                 };
+                let (before, _) = build_snapshot(&self.app.astra, self.app.size, None, false);
                 let cx = bounds[0] + bounds[2] * 0.5;
                 let cy = bounds[1] + bounds[3] * 0.5;
+                let mut fired_id: Option<String> = None;
                 let msg = match action.as_str() {
                     "click" | "toggle" | "focus" => {
-                        let fired = self.click_center(bounds);
-                        format!("{} {ref_id} (action={})", action, fired.as_deref().unwrap_or("none"))
+                        fired_id = self.click_center(bounds);
+                        format!(
+                            "{action} {ref_id} (action={})",
+                            fired_id.as_deref().unwrap_or("none")
+                        )
+                    }
+                    "double_click" => {
+                        let out = self.app.astra.dispatch_event(UiEvent::PointerButtonDown {
+                            x: cx,
+                            y: cy,
+                            button: PointerButton::Primary,
+                            click_count: 2,
+                        });
+                        fired_id = out.action.clone();
+                        if let Some(ref id) = fired_id {
+                            let _ = invoke_click_handler(id);
+                        }
+                        self.app.render_now();
+                        format!("double_click {ref_id}")
+                    }
+                    "right_click" => {
+                        let out = self.app.astra.dispatch_event(UiEvent::PointerButtonDown {
+                            x: cx,
+                            y: cy,
+                            button: PointerButton::Secondary,
+                            click_count: 1,
+                        });
+                        fired_id = out.action.clone();
+                        if let Some(ref id) = fired_id {
+                            let _ = invoke_click_handler(id);
+                        }
+                        self.app.render_now();
+                        format!("right_click {ref_id}")
+                    }
+                    "drag" => {
+                        let ddx = dx.unwrap_or(40.0);
+                        let ddy = dy.unwrap_or(0.0);
+                        let _ = self.app.astra.dispatch_event(UiEvent::PointerDown { x: cx, y: cy });
+                        let _ = self
+                            .app
+                            .astra
+                            .dispatch_event(UiEvent::PointerMove { x: cx + ddx, y: cy + ddy });
+                        let _ = self.app.astra.dispatch_event(UiEvent::PointerUp);
+                        self.app.render_now();
+                        format!("dragged {ref_id} by ({ddx:.0}, {ddy:.0})")
                     }
                     "hover" => {
                         let _ = self.app.astra.dispatch_event(UiEvent::PointerMove { x: cx, y: cy });
@@ -250,7 +306,7 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                         format!("hovered {ref_id}")
                     }
                     "type" => {
-                        let _ = self.click_center(bounds);
+                        fired_id = self.click_center(bounds);
                         let payload = text.unwrap_or_default();
                         let _ = self.app.astra.dispatch_event(UiEvent::Text(
                             astra::text_input::TextInputEvent::Insert(payload.clone()),
@@ -276,14 +332,62 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                     }
                 };
                 let (elements, refs) = build_snapshot(&self.app.astra, self.app.size, None, false);
+                let diff = diff_snapshots(&before, &elements);
+                self.app.automation.record_trace(TraceEntry {
+                    action: action.clone(),
+                    target: ref_id.clone(),
+                    fired_action_id: fired_id,
+                    change_count: diff.entries.len(),
+                });
                 self.app.automation.refs = refs;
+                let diff_text = format_diff_text(&diff);
                 let snapshot =
                     format_snapshot_text(&self.app.config.title, self.app.size, &elements);
                 AutomationResponse::ActionResult {
-                    message: msg,
+                    message: format!("{msg}\n{diff_text}"),
                     snapshot,
+                    diff: Some(diff),
                 }
             }
+            AutomationCommand::Expect {
+                assertion,
+                query,
+                count,
+            } => {
+                let (elements, _) = build_snapshot(&self.app.astra, self.app.size, None, false);
+                let q = query.as_deref().unwrap_or("").to_ascii_lowercase();
+                let matches: Vec<&SnapshotElement> = elements
+                    .iter()
+                    .filter(|e| {
+                        q.is_empty()
+                            || e.label.to_ascii_lowercase().contains(&q)
+                            || e.role.contains(&q)
+                            || e.ref_id == q
+                    })
+                    .collect();
+                let (passed, detail) = match assertion.as_str() {
+                    "exists" => (!matches.is_empty(), format!("matched {} element(s)", matches.len())),
+                    "not_exists" => (matches.is_empty(), format!("matched {} element(s)", matches.len())),
+                    "focused" => (matches.iter().any(|e| e.focused), "checked focused state".into()),
+                    "selected" => (matches.iter().any(|e| e.selected), "checked selected state".into()),
+                    "checked" => (matches.iter().any(|e| e.checked == Some(true)), "checked checked state".into()),
+                    "disabled" => (matches.iter().any(|e| e.disabled), "checked disabled state".into()),
+                    "enabled" => (matches.iter().any(|e| !e.disabled), "checked enabled state".into()),
+                    "min_count" => {
+                        let min = count.unwrap_or(1);
+                        (matches.len() >= min, format!("found {}, expected >= {min}", matches.len()))
+                    }
+                    "max_count" => {
+                        let max = count.unwrap_or(0);
+                        (matches.len() <= max, format!("found {}, expected <= {max}", matches.len()))
+                    }
+                    other => (false, format!("unknown assertion '{other}'")),
+                };
+                AutomationResponse::ExpectResult { passed, detail }
+            }
+            AutomationCommand::Trace => AutomationResponse::Trace {
+                entries: self.app.automation.trace.clone(),
+            },
             AutomationCommand::QueryNodes { filter } => {
                 let (elements, _) =
                     build_snapshot(&self.app.astra, self.app.size, filter.as_deref(), false);

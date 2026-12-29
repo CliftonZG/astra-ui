@@ -219,6 +219,13 @@ impl AutomationHandler for TestScene {
                 }
             }
             AutomationCommand::Act { ref_id, .. } => AutomationResponse::NotFound { query: ref_id },
+            AutomationCommand::Expect { .. } => AutomationResponse::ExpectResult {
+                passed: false,
+                detail: "expect is supported on live astra-app windows".into(),
+            },
+            AutomationCommand::Trace => AutomationResponse::Trace {
+                entries: Vec::new(),
+            },
         }
     }
 }

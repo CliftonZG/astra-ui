@@ -24,7 +24,10 @@ pub use automation::{
     AutomationResponse,
 };
 pub use server::DevtoolsServer;
-pub use snapshot::{audit_elements, format_snapshot_text, AuditIssue, AuditSeverity, SnapshotElement};
+pub use snapshot::{
+    audit_elements, diff_snapshots, format_diff_text, format_snapshot_text, AuditIssue,
+    AuditSeverity, SnapshotChange, SnapshotDiff, SnapshotElement, TraceEntry,
+};
 #[cfg(feature = "hot-reload")]
 mod live_file;
 #[cfg(feature = "hot-reload")]

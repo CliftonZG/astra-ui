@@ -45,18 +45,36 @@ fn tool_list() -> Value {
             },
             {
                 "name": "astra_act",
-                "description": "Act on a snapshot element ref (click, hover, toggle, focus, type, scroll) and return the updated snapshot.",
+                "description": "Act on a snapshot element ref (click, double_click, right_click, drag, hover, toggle, focus, type, scroll) and return a behavioral diff + updated snapshot.",
                 "inputSchema": {
                     "type": "object",
                     "required": ["ref_id", "action"],
                     "properties": {
                         "ref_id": { "type": "string" },
-                        "action": { "type": "string", "enum": ["click", "hover", "toggle", "focus", "type", "scroll"] },
+                        "action": { "type": "string", "enum": ["click", "double_click", "right_click", "drag", "hover", "toggle", "focus", "type", "scroll"] },
                         "text": { "type": "string" },
                         "dx": { "type": "number" },
                         "dy": { "type": "number" }
                     }
                 }
+            },
+            {
+                "name": "astra_expect",
+                "description": "Assert UI state/behavior (exists, not_exists, focused, selected, checked, disabled, enabled, min_count, max_count).",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["assertion"],
+                    "properties": {
+                        "assertion": { "type": "string" },
+                        "query": { "type": "string" },
+                        "count": { "type": "integer" }
+                    }
+                }
+            },
+            {
+                "name": "astra_trace",
+                "description": "Return the recent action/event trace (action, target ref, fired callback ID, semantic change count).",
+                "inputSchema": { "type": "object", "properties": {} }
             },
             {
                 "name": "astra_audit",
@@ -123,6 +141,13 @@ fn translate_tool_call(name: &str, args: &Value) -> Result<Value, String> {
             "dy": args.get("dy").and_then(Value::as_f64),
         })),
         "astra_audit" => Ok(json!({ "cmd": "audit" })),
+        "astra_expect" => Ok(json!({
+            "cmd": "expect",
+            "assertion": args.get("assertion").and_then(Value::as_str).unwrap_or("exists"),
+            "query": args.get("query").and_then(Value::as_str),
+            "count": args.get("count").and_then(Value::as_u64),
+        })),
+        "astra_trace" => Ok(json!({ "cmd": "trace" })),
         "astra_click_label" => Ok(json!({
             "cmd": "click_label",
             "label": args.get("label").and_then(Value::as_str).unwrap_or(""),
