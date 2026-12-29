@@ -179,3 +179,9 @@ pub use crate::ui_widgets::network_workbench::{
     HexInspectorState, HttpMethod, NetworkEntry, NetworkWaterfallState, TimingBreakdown,
     NET_HEADER_H, NET_LABEL_W, NET_ROW_H,
 };
+#[cfg(feature = "cad-pcb")]
+pub use crate::ui_widgets::cad_pcb::{
+    eval_cubic_bezier, hit_test_anchor, paint_cad_vector_canvas, paint_pcb_layout,
+    pcb_layer_stackup_view, snap_point, BezierAnchor, CadPoint, CadVectorState, CopperLayer,
+    DimensionCallout, PcbBoardState, PcbPad, PcbTrace,
+};

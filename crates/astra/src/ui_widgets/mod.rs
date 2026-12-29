@@ -92,3 +92,5 @@ pub mod observability;
 pub mod sql_studio;
 #[cfg(feature = "network-workbench")]
 pub mod network_workbench;
+#[cfg(feature = "cad-pcb")]
+pub mod cad_pcb;
