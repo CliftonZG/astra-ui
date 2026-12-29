@@ -51,6 +51,7 @@ pub use astra_widgets::{
     DockView, EitherView, FlowDirection, FontWeightMode, HStack, MainJustify, PaneId, PaneRect,
     SemanticsRoleTag, SplitAxis, Text, TextAlignMode, TextField, VStack, View, ViewExt, ZStack,
 };
+#[cfg(feature = "classics")]
 pub use crate::ui_widgets::classics::{
     render_hyper_stack, render_zui, BackgroundSpec, CardSpec, Command, CommandResult,
     ConstraintSystem, GeoConstraint, GeoPoint, GeoPointId, HaloAction, HyperStack, MorphicHalo,
@@ -58,11 +59,13 @@ pub use crate::ui_widgets::classics::{
     PieMenuState, PieOutcome, PlumbPattern, PlumbPayload, PlumbRoute, Plumber, ResponderChain,
     ResponderId, SemanticZoomPolicy, TangleDoc, TangleModel, TangleVar, ZoomLevel, ZuiNode,
 };
+#[cfg(feature = "whiteboard")]
 pub use crate::ui_widgets::whiteboard::{
     AnchorSide, ArrowHead, BoardEditor, BoardElement, BoardScene, BoardShape, BoardTool,
     ConnectorEndpoint, ConnectorRouting, ElementId, FillStyle, GroupId, InkSample, InkStyle,
     RoughStyle, SnapGuide,
 };
+#[cfg(feature = "porting")]
 pub use crate::ui_widgets::porting::{
     builtin_strategy, AndroidStrategy, CrossOsSymbolMap, DialogButtonOrder, ForeignNode,
     ForeignNodeAdapter, IOsStrategy, MacOsStrategy, NavChromeStyle, PlatformFamily,
