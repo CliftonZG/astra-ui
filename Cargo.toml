@@ -21,3 +21,15 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 cognitive_complexity = "deny"
+
+# Hardened distribution profile for installers and reverse-engineering resistance.
+# Build with: cargo build --profile release-hardened ...
+[profile.release-hardened]
+inherits = "release"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+overflow-checks = true
+incremental = false

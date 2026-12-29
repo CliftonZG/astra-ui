@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Minimal-privilege Hardened Runtime entitlements for notarized Astra release builds.
+  Pass to: ./scripts/sign_macos.sh "target/bundle/App.app" "Developer ID Application: ..." scripts/entitlements.macos.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.get-task-allow</key>
+  <false/>
+  <key>com.apple.security.cs.allow-jit</key>
+  <false/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <false/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <false/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <false/>
+</dict>
+</plist>

@@ -13,6 +13,7 @@ pub mod multi_window;
 pub mod overlay;
 pub mod plugin;
 pub mod protocol;
+pub mod security;
 pub mod windows;
 pub use capabilities::{CapabilityPolicy, CapabilitySet, Permission};
 pub use haptics::{trigger_haptic, HapticPattern};
