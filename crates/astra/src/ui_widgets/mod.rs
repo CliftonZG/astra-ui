@@ -82,3 +82,5 @@ pub mod spreadsheet;
 pub mod video_nle;
 #[cfg(feature = "terminal")]
 pub mod terminal;
+#[cfg(feature = "productivity")]
+pub mod productivity;

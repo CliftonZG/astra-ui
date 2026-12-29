@@ -145,3 +145,10 @@ pub use crate::ui_widgets::terminal::{
     CellAttr, CommandBlock, PaneNode, SplitDir, TermBuffer, TermCell, TermMultiplexer, CELL_H,
     CELL_W, TERM_DEFAULT_BG, TERM_DEFAULT_FG,
 };
+#[cfg(feature = "productivity")]
+pub use crate::ui_widgets::productivity::{
+    finder_breadcrumb_view, hit_test_calendar_grid, mail_reader_view, mail_sidebar_view,
+    mail_thread_list_view, miller_columns_view, paint_calendar_week_grid, quicklook_preview_view,
+    CalendarEvent, CalendarHit, CalendarWeekState, FsEntryKind, FsNode, MailMessage, MailState,
+    MailThread, MailboxKind, MillerBrowserState, CAL_HEADER_H, CAL_TIME_GUTTER_W,
+};
