@@ -131,3 +131,10 @@ pub use crate::ui_widgets::spreadsheet::{
     CellRange, CellRecord, CellValue, ConditionalRule, NumberFormat, PivotRow, SheetGrid,
     COL_HEADER_HEIGHT, ROW_GUTTER_WIDTH,
 };
+#[cfg(feature = "video-nle")]
+pub use crate::ui_widgets::video_nle::{
+    compute_rgb_parade, hit_test_nle_timeline, magnetic_snap_frame, nle_inspector_view,
+    nle_transport_view, paint_color_wheels, paint_nle_timeline, paint_rgb_scope, razor_split_clip,
+    ripple_delete_clip, ripple_trim_out, ColorGrade, NleClip, NleTimeline, NleTrack, Timecode,
+    TimelineHit, TrackKind, TransitionKind, RULER_HEIGHT, TRACK_HEADER_WIDTH,
+};

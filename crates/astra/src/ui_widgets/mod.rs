@@ -78,3 +78,5 @@ pub mod ide;
 pub mod particles;
 #[cfg(feature = "spreadsheet")]
 pub mod spreadsheet;
+#[cfg(feature = "video-nle")]
+pub mod video_nle;
