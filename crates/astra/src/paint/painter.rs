@@ -5,6 +5,7 @@
 
 mod common;
 mod controls;
+mod controls_extra;
 mod extra_controls;
 mod hover;
 mod surface;
@@ -22,9 +23,9 @@ use common::{blend, parse_unit_float, to_rgba, with_alpha};
 pub(crate) use controls::button_colors;
 pub(crate) use extra_controls::{anchored_dropdown_popup_rect, compose_open_dropdown_overlays};
 use controls::{
-    paint_badge, paint_checkbox, paint_chip, paint_focus_ring, paint_progress_bar,
-    paint_segmented_control, paint_slider, paint_split_divider, paint_switch,
+    paint_checkbox, paint_focus_ring, paint_progress_bar, paint_slider, paint_switch,
 };
+use controls_extra::{paint_badge, paint_chip, paint_segmented_control, paint_split_divider};
 use text_field::{paint_text_field, TextFieldPaintCtx};
 
 pub use crate::measure::{measure_view_node, measure_view_node_with_engine};
