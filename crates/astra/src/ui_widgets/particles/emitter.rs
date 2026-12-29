@@ -348,10 +348,12 @@ mod tests {
 
     #[test]
     fn particle_system_burst_physics_and_paint() {
-        let mut cfg = EmitterConfig::default();
-        cfg.x = 120.0;
-        cfg.y = 80.0;
-        cfg.particle_shape = ParticleShape::ConfettiRect;
+        let mut cfg = EmitterConfig {
+            x: 120.0,
+            y: 80.0,
+            particle_shape: ParticleShape::ConfettiRect,
+            ..Default::default()
+        };
         cfg.forces.push(ForceField::Gravity { ax: 0.0, ay: 180.0 });
         let mut sys = ParticleSystem::new(cfg, 42);
         sys.emitting = false;

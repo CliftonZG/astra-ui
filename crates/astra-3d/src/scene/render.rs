@@ -56,7 +56,7 @@ fn collect_node_triangles(
     let advanced = scene.uses_advanced_lighting(node);
     let lighting = scene.lighting_env();
 
-    for idx in node.mesh.indices.chunks_exact(3) {
+    for idx in node.mesh.indices.as_chunks::<3>().0 {
         let (Some(v0), Some(v1), Some(v2)) = (
             verts.get(idx[0] as usize),
             verts.get(idx[1] as usize),

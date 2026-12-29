@@ -1,6 +1,6 @@
 //! Pad++ / Piccolo2D-inspired **Semantic Zoomable User Interface (ZUI)**.
 //!
-//! Instead of merely scaling pixels as [`Camera2D`](crate::ui_widgets::draw_ctx::Camera2D)
+//! Instead of merely scaling pixels as [`Camera2D`]
 //! zooms in and out, semantic zoom switches an item's visual representation across
 //! discrete Level-of-Detail ([`ZoomLevel`]) bands with hysteresis (no flicker near
 //! thresholds) and smooth cross-fade alpha.

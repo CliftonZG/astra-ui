@@ -178,7 +178,7 @@ fn rgb565_to_rgba(data: &[u8], width: u32, height: u32, stride: u32) -> Option<V
     let mut out = Vec::with_capacity((width as usize).checked_mul(height as usize)?.checked_mul(4)?);
     for row in 0..(height as usize) {
         let line = &data[row * stride..row * stride + row_bytes];
-        for px in line.chunks_exact(2) {
+        for px in line.as_chunks::<2>().0 {
             let v = u16::from_be_bytes([px[0], px[1]]);
             let r5 = ((v >> 11) & 0x1F) as u8;
             let g6 = ((v >> 5) & 0x3F) as u8;

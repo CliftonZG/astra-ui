@@ -1,5 +1,6 @@
 //! Golden-pixel replay: an `astra-ice` recording asserting rasterized frames via `RgbaCanvas`.
 
+use astra::events::KeyMods;
 use astra::prelude::*;
 use astra::recording::{Expect, Recording, Step};
 use astra::testing::TestScene;
@@ -18,6 +19,13 @@ fn rasterize(list: &DisplayList) -> Option<u64> {
     Some(canvas.pixel_hash())
 }
 
+fn tab_key() -> UiEvent {
+    UiEvent::KeyDown {
+        key: "Tab".into(),
+        mods: KeyMods::default(),
+    }
+}
+
 fn current_pixel_hashes() -> (u64, u64, (f32, f32)) {
     let mut scene = TestScene::new(Constraints {
         max_width: SIZE.0,
@@ -27,11 +35,9 @@ fn current_pixel_hashes() -> (u64, u64, (f32, f32)) {
     let r = snap.hit_targets[0].rect;
     let center = (r.x + r.width / 2.0, r.y + r.height / 2.0);
     let unfocused = rasterize(&snap.display_list).expect("unfocused hash");
-    scene.dispatch(UiEvent::PointerDown {
-        x: center.0,
-        y: center.1,
-    });
-    scene.dispatch(UiEvent::PointerUp);
+    // Keyboard focus sets `focus_visible = true`, painting a visible 2px focus ring.
+    // Pointer clicks intentionally clear `focus_visible` (see tab_and_dock_ergonomics.rs).
+    scene.dispatch(tab_key());
     let focused_snap = scene.render(app());
     let focused = rasterize(&focused_snap.display_list).expect("focused hash");
     (unfocused, focused, center)
@@ -40,19 +46,27 @@ fn current_pixel_hashes() -> (u64, u64, (f32, f32)) {
 #[test]
 fn recording_asserts_golden_pixels_through_the_cpu_rasterizer() {
     let (unfocused, focused, (cx, cy)) = current_pixel_hashes();
-    assert_ne!(unfocused, focused, "focusing the button should paint a visible focus ring");
+    assert_ne!(
+        unfocused, focused,
+        "keyboard-focusing the button should paint a visible focus ring"
+    );
 
     let mut rec = Recording::new(SIZE.0, SIZE.1);
     rec.expect(Expect::Pixels(unfocused))
+        .step(Step::Key {
+            key: "Tab".into(),
+            mods: KeyMods::default(),
+        })
+        .expect(Expect::Pixels(focused))
         .step(Step::Click(cx, cy))
         .expect(Expect::Action("save".into()))
-        .expect(Expect::Pixels(focused));
+        .expect(Expect::Pixels(unfocused));
 
     // Survives a text round trip, so goldens can live in checked-in `.ice` files.
     let replayed = Recording::parse(&rec.to_text()).expect("parse");
     let report = replayed.play_with(app, rasterize);
     assert!(report.passed(), "{:?}", report.failures);
-    assert_eq!(report.expectations_checked, 3);
+    assert_eq!(report.expectations_checked, 4);
 }
 
 #[test]

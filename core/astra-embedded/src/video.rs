@@ -431,10 +431,10 @@ mod tests {
         let mut raw = [0u8; 16 * 8 * 2 * 2];
         let red = encode_rgb565_be(255, 0, 0);
         let blue = encode_rgb565_be(0, 0, 255);
-        for px in raw[..256].chunks_exact_mut(2) {
+        for px in raw[..256].as_chunks_mut::<2>().0 {
             px.copy_from_slice(&red);
         }
-        for px in raw[256..].chunks_exact_mut(2) {
+        for px in raw[256..].as_chunks_mut::<2>().0 {
             px.copy_from_slice(&blue);
         }
 

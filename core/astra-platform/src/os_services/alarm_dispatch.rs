@@ -389,7 +389,7 @@ mod tests {
             label: "Wake Up".into(),
             hour: 7,
             minute: 30,
-            repeat_days_mask: 0b0011_111,
+            repeat_days_mask: 0b001_1111,
             enabled: true,
             snooze_minutes: 9,
             sound: SystemSound::Alarm,

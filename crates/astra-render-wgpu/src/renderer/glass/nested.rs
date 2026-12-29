@@ -39,7 +39,7 @@ pub(super) fn split_glass_layers(
     let mut layer_verts: Vec<Vec<GlassVertex>> = Vec::new();
 
     for batch in batches {
-        for quad in batch.vertices.chunks_exact(6) {
+        for quad in batch.vertices.as_chunks::<6>().0 {
             let b = quad_bounds(quad);
             let mut target = 0usize;
             for (idx, existing) in layer_bounds.iter().enumerate() {

@@ -140,7 +140,7 @@ mod tests {
                 label: "Morning".into(),
                 hour: 7,
                 minute: 0,
-                repeat_days_mask: 0b0011_111, // Mon-Fri
+                repeat_days_mask: 0b001_1111, // Mon-Fri
                 enabled: true,
                 snooze_minutes: 9,
                 sound: SystemSound::Alarm,

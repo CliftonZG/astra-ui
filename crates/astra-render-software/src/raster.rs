@@ -119,7 +119,7 @@ impl RgbaCanvas {
     #[must_use]
     pub fn to_ppm(&self) -> Vec<u8> {
         let mut out = format!("P6\n{} {}\n255\n", self.width, self.height).into_bytes();
-        for px in self.pixels.chunks_exact(4) {
+        for px in self.pixels.as_chunks::<4>().0 {
             out.extend_from_slice(&px[..3]);
         }
         out
@@ -264,7 +264,7 @@ impl RgbaCanvas {
                     }
                 }
                 xs.sort_by(f32::total_cmp);
-                for pair in xs.chunks_exact(2) {
+                for pair in xs.as_chunks::<2>().0 {
                     let (l, r) = (pair[0].max(0.0), pair[1].min(w as f32));
                     let mut px = l.floor() as usize;
                     while (px as f32) < r && px < w {
@@ -630,7 +630,7 @@ mod tests {
         cv.fill_polygon(&[(2.0, 2.0), (18.0, 2.0), (2.0, 18.0)], white);
         let sum: f32 = cv
             .pixels
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|p| f32::from(p[0]) / 255.0)
             .sum();
         assert!(

@@ -3,7 +3,7 @@
 //! Combines radial equidistant menus (novice mode, shown after a brief dwell) with
 //! immediate directional flicks and compound multi-stroke gestures (expert "marking"
 //! mode, triggered before the menu even renders). Integrates directly with
-//! [`Command`](super::responder_chain::Command) and [`DrawCtx`].
+//! [`Command`] and [`DrawCtx`].
 
 use super::responder_chain::Command;
 use crate::ui_widgets::draw_ctx::DrawCtx;

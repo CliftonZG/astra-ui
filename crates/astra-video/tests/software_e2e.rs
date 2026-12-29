@@ -35,8 +35,10 @@ fn video_player_mock_backend_renders_non_empty_pixels_on_software_canvas() {
 
         let non_bg_pixels = canvas
             .pixels
-            .chunks_exact(4)
-            .filter(|px| *px != bg)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| **px != bg)
             .count();
         assert!(
             non_bg_pixels > 0,

@@ -275,7 +275,7 @@ mod tests {
         let shaped = engine.shape_line_cached("Hi", FontStyle::Sans, 14.0, 1.0);
         if !shaped.glyphs.is_empty() {
             assert!(
-                cv.pixels.chunks_exact(4).any(|p| p[0] > 0),
+                cv.pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 0),
                 "glyph coverage should be blitted"
             );
         }
@@ -293,7 +293,7 @@ mod tests {
         let mut cv = RgbaCanvas::new(48, 48, [0, 0, 0, 255]);
         cv.render_with_text(&dl, 2.0, &mut engine, FontStyle::Sans);
         // Analytic SDF vector icons require no system fonts, so pixels must always be lit.
-        let lit = cv.pixels.chunks_exact(4).filter(|p| p[2] > 10).count();
+        let lit = cv.pixels.as_chunks::<4>().0.iter().filter(|p| p[2] > 10).count();
         assert!(lit > 10, "expected folder icon pixels to be rasterized, got {lit}");
     }
 
@@ -314,8 +314,8 @@ mod tests {
         });
         let mut cv = RgbaCanvas::new(160, 32, [0, 0, 0, 255]);
         cv.render_with_text(&dl, 1.0, &mut engine, FontStyle::Mono);
-        let red_squiggle = cv.pixels.chunks_exact(4).filter(|p| p[0] > 180 && p[1] < 80).count();
-        let pill_bg = cv.pixels.chunks_exact(4).filter(|p| p[2] > 70 && p[0] < 80).count();
+        let red_squiggle = cv.pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 180 && p[1] < 80).count();
+        let pill_bg = cv.pixels.as_chunks::<4>().0.iter().filter(|p| p[2] > 70 && p[0] < 80).count();
         assert!(red_squiggle > 3, "expected red squiggle pixels, got {red_squiggle}");
         assert!(pill_bg > 10, "expected code pill bg pixels, got {pill_bg}");
     }

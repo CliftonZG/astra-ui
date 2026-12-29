@@ -74,7 +74,7 @@ impl FsNode {
 #[derive(Debug, Clone)]
 pub struct MillerBrowserState {
     pub root: FsNode,
-    /// Index chosen in each Miller column depth (e.g., `[0, 2]` -> root.children[0].children[2]).
+    /// Index chosen in each Miller column depth (e.g., `[0, 2]` -> `root.children[0].children[2]`).
     pub selected_path: Vec<usize>,
     pub quicklook_open: bool,
 }

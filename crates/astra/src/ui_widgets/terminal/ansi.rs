@@ -186,7 +186,7 @@ fn reset_sgr(buf: &mut TermBuffer) {
     buf.current_attr = CellAttr::default();
 }
 
-/// Appends a Warp-style command header + ANSI output into `buf` and records a [`CommandBlock`].
+/// Appends a Warp-style command header + ANSI output into `buf` and records a `CommandBlock`.
 pub fn append_command_block(
     buf: &mut TermBuffer,
     cwd: &str,

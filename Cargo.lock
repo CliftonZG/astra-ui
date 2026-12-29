@@ -263,6 +263,7 @@ dependencies = [
  "accesskit_winit",
  "arboard",
  "astra",
+ "astra-3d",
  "astra-platform",
  "astra-render",
  "astra-render-software",
@@ -397,7 +398,6 @@ version = "0.6.0"
 dependencies = [
  "astra-collections",
  "serde",
- "serde_json",
 ]
 
 [[package]]

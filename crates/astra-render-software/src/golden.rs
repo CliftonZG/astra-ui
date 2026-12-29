@@ -174,8 +174,10 @@ impl RgbaCanvas {
         let mut first_mismatch = None;
         for (idx, (a, b)) in self
             .pixels
-            .chunks_exact(4)
-            .zip(golden.pixels.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(golden.pixels.as_chunks::<4>().0.iter())
             .enumerate()
         {
             let mut pixel_differs = false;

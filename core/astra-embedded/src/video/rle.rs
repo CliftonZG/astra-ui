@@ -210,7 +210,7 @@ mod tests {
         let mut frame = [0u8; 8 * 4 * 2];
         let c1 = encode_rgb565_be(16, 200, 32);
         let c2 = encode_rgb565_be(240, 20, 180);
-        for (i, px) in frame.chunks_exact_mut(2).enumerate() {
+        for (i, px) in frame.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             px.copy_from_slice(if i < 16 { &c1 } else { &c2 });
         }
 

@@ -181,9 +181,11 @@ mod tests {
 
     #[test]
     fn voice_live_orb_paints_and_handles_mute_and_interrupt() {
-        let mut st = VoiceLiveState::default();
-        st.phase = VoicePhase::Speaking;
-        st.live_caption = "Sure, let's review your Rust architecture.".into();
+        let mut st = VoiceLiveState {
+            phase: VoicePhase::Speaking,
+            live_caption: "Sure, let's review your Rust architecture.".into(),
+            ..Default::default()
+        };
         st.tick(0.016, 0.05, 0.82);
 
         let theme = ThemeTokens::dark();

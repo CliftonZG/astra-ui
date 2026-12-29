@@ -208,8 +208,10 @@ pub fn rgb565_to_rgba8(
         });
     }
     for (src, dst) in src_rgb565[..required]
-        .chunks_exact(2)
-        .zip(dst_rgba.chunks_exact_mut(4))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(dst_rgba.as_chunks_mut::<4>().0.iter_mut())
     {
         dst.copy_from_slice(&rgb565_be_to_rgba(src[0], src[1]));
     }
@@ -361,7 +363,7 @@ mod tests {
         nv12_to_rgba8(&y, &uv, 2, 2, 2, 2, &mut nv12_out).unwrap();
         i420_to_rgba8(&y, &u, &v, 2, 2, 2, 1, 1, &mut i420_out).unwrap();
         assert_eq!(nv12_out, i420_out);
-        for px in nv12_out.chunks_exact(4) {
+        for px in nv12_out.as_chunks::<4>().0 {
             assert!(px[0] >= 252, "red channel too low: {}", px[0]);
             assert!(px[1] <= 3, "green channel too high: {}", px[1]);
             assert!(px[2] <= 3, "blue channel too high: {}", px[2]);
@@ -374,7 +376,7 @@ mod tests {
         let mut canvas = RgbaCanvas::new(16, 16, [10, 20, 30, 255]);
         let mut rgb565 = [0u8; 4 * 2 * 2];
         let green = encode_rgb565_be(0, 255, 0);
-        for px in rgb565.chunks_exact_mut(2) {
+        for px in rgb565.as_chunks_mut::<2>().0 {
             px.copy_from_slice(&green);
         }
 
