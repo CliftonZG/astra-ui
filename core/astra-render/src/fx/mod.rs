@@ -4,3 +4,6 @@ pub mod flash_motion;
 pub mod interaction;
 pub mod oklab;
 pub mod surface_fx;
+pub mod contrast;
+pub mod cvd;
+pub mod mesh_gradient;

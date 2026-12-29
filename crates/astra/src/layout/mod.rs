@@ -11,3 +11,4 @@ pub(crate) mod scroll_runtime;
 mod scroll_tests;
 pub(crate) mod split;
 pub(crate) mod split_input;
+pub mod keyboard_inset;

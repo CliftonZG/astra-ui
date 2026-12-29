@@ -98,3 +98,6 @@ pub mod cad_pcb;
 pub mod gantt;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
+pub mod dsl;
+pub mod schema_form;
+pub mod token_budget;

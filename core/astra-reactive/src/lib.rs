@@ -22,6 +22,7 @@
 //! ```
 
 pub mod cx;
+pub mod debounce;
 pub mod mapped;
 pub mod memo;
 pub mod radio;

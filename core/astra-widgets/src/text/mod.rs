@@ -4,3 +4,7 @@ pub mod editable_text;
 mod editable_text_ops;
 pub mod rope_buffer;
 pub mod unicode_text;
+pub mod fuzzy;
+pub mod input_mask;
+pub mod multi_cursor;
+pub mod smart_input;

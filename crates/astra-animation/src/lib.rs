@@ -23,6 +23,9 @@
 
 pub mod animatable;
 pub mod easing;
+pub mod hero;
+pub mod motion_policy;
+pub mod projection;
 pub mod keyframes;
 pub mod motion_scheme;
 pub mod movie_clip;
