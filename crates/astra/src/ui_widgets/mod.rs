@@ -76,3 +76,5 @@ pub mod creative_studio;
 pub mod ide;
 #[cfg(feature = "particles")]
 pub mod particles;
+#[cfg(feature = "spreadsheet")]
+pub mod spreadsheet;

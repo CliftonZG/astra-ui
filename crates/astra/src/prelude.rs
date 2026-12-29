@@ -123,3 +123,11 @@ pub use crate::ui_widgets::ide::{
     GitChangeEntry, GitFileStatus, GutterDiffKind, IdeCodeEditor, InlineDiagnostic,
     StackFrameItem, WorkspaceSearchHit,
 };
+#[cfg(feature = "spreadsheet")]
+pub use crate::ui_widgets::spreadsheet::{
+    drag_fill, evaluate_formula, export_sheet_csv, formula_bar_view, formula_dependencies,
+    hit_test_cell, paint_spreadsheet_grid, parse_literal, pivot_summary, pivot_summary_view,
+    recalculate_sheet, sheet_tabs_view, shift_formula_refs, CellCoord, CellError, CellFormat,
+    CellRange, CellRecord, CellValue, ConditionalRule, NumberFormat, PivotRow, SheetGrid,
+    COL_HEADER_HEIGHT, ROW_GUTTER_WIDTH,
+};

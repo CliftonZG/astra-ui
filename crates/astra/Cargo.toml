@@ -21,6 +21,7 @@ full = [
     "media-fx",
     "swiftui-compat",
     "compose-compat",
+    "spreadsheet",
 ]
 classics = []
 whiteboard = []
@@ -35,6 +36,7 @@ viewport-3d = ["dep:astra-3d"]
 media-fx = []
 swiftui-compat = []
 compose-compat = []
+spreadsheet = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]
