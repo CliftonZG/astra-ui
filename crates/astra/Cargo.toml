@@ -28,6 +28,7 @@ full = [
     "trading",
     "observability",
     "sql-studio",
+    "network-workbench",
 ]
 classics = []
 whiteboard = []
@@ -49,6 +50,7 @@ productivity = []
 trading = []
 observability = []
 sql-studio = []
+network-workbench = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]

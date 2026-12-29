@@ -90,3 +90,5 @@ pub mod trading;
 pub mod observability;
 #[cfg(feature = "sql-studio")]
 pub mod sql_studio;
+#[cfg(feature = "network-workbench")]
+pub mod network_workbench;

@@ -172,3 +172,10 @@ pub use crate::ui_widgets::sql_studio::{
     ColumnDef, ErDiagramState, ForeignKeyEdge, PlanNode, PlanNodeKind, QueryPlanState,
     RelationKind, SqlCell, SqlResultSet, TableSchema, ER_COL_ROW_H, ER_HEADER_H, ER_TABLE_W,
 };
+#[cfg(feature = "network-workbench")]
+pub use crate::ui_widgets::network_workbench::{
+    format_hex_row, hex_inspector_view, hit_test_network_row, paint_timing_waterfall,
+    request_builder_view, response_viewer_view, ApiRequest, ApiResponse, HeaderEntry,
+    HexInspectorState, HttpMethod, NetworkEntry, NetworkWaterfallState, TimingBreakdown,
+    NET_HEADER_H, NET_LABEL_W, NET_ROW_H,
+};
