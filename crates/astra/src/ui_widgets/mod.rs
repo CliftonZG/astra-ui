@@ -80,3 +80,5 @@ pub mod particles;
 pub mod spreadsheet;
 #[cfg(feature = "video-nle")]
 pub mod video_nle;
+#[cfg(feature = "terminal")]
+pub mod terminal;

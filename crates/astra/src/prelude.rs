@@ -138,3 +138,10 @@ pub use crate::ui_widgets::video_nle::{
     ripple_delete_clip, ripple_trim_out, ColorGrade, NleClip, NleTimeline, NleTrack, Timecode,
     TimelineHit, TrackKind, TransitionKind, RULER_HEIGHT, TRACK_HEADER_WIDTH,
 };
+#[cfg(feature = "terminal")]
+pub use crate::ui_widgets::terminal::{
+    ansi_256_color, append_command_block, feed_ansi_str, hit_test_terminal_cell, paint_mux_layout,
+    paint_terminal_buffer, search_terminal_screen, tmux_status_bar_view, warp_blocks_view,
+    CellAttr, CommandBlock, PaneNode, SplitDir, TermBuffer, TermCell, TermMultiplexer, CELL_H,
+    CELL_W, TERM_DEFAULT_BG, TERM_DEFAULT_FG,
+};

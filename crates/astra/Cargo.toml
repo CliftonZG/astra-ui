@@ -23,6 +23,7 @@ full = [
     "compose-compat",
     "spreadsheet",
     "video-nle",
+    "terminal",
 ]
 classics = []
 whiteboard = []
@@ -39,6 +40,7 @@ swiftui-compat = []
 compose-compat = []
 spreadsheet = []
 video-nle = []
+terminal = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]
