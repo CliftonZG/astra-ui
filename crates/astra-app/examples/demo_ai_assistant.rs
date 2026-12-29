@@ -79,7 +79,7 @@ fn main() {
 
     let cfg = AppConfig::default()
         .title("Astra UI — AI Assistant & Agentic Chat Suite")
-        .size(1180.0, 700.0);
+        .size(1460.0, 740.0);
 
     run_app(cfg, move || {
         let _ = tick.get();

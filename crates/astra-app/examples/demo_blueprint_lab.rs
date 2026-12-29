@@ -43,7 +43,7 @@ fn main() {
 
     let cfg = AppConfig::default()
         .title("Astra UI — Blueprint Compiler & Lab Controls Demo")
-        .size(980.0, 680.0);
+        .size(980.0, 800.0);
 
     run_app(cfg, move || {
         let theme = ThemeTokens::dark();

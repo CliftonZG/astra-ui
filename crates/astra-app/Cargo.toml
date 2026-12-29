@@ -11,6 +11,7 @@ accesskit = ["dep:accesskit", "dep:accesskit_winit"]
 
 [dependencies]
 astra = { path = "../astra" }
+astra-devtools = { path = "../astra-devtools" }
 astra-render = { path = "../../core/astra-render" }
 astra-render-wgpu = { path = "../astra-render-wgpu" }
 astra-style-layout = { path = "../../core/astra-style-layout" }

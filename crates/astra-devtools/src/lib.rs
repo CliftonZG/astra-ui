@@ -18,11 +18,13 @@ pub mod automation;
 pub mod inspector;
 pub mod inspector_ui;
 pub mod server;
+pub mod snapshot;
 pub use automation::{
     dispatch_automation_json, AutomationCommand, AutomationHandler, AutomationNode,
     AutomationResponse,
 };
 pub use server::DevtoolsServer;
+pub use snapshot::{audit_elements, format_snapshot_text, AuditIssue, AuditSeverity, SnapshotElement};
 #[cfg(feature = "hot-reload")]
 mod live_file;
 #[cfg(feature = "hot-reload")]

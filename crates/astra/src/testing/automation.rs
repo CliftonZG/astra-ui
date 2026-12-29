@@ -132,6 +132,93 @@ impl AutomationHandler for TestScene {
                     Err(message) => AutomationResponse::Error { message },
                 }
             }
+            AutomationCommand::Snapshot {
+                filter,
+                interactive_only,
+            } => {
+                let vp = (self.constraints.max_width, self.constraints.max_height);
+                let filter_lc = filter.map(|s| s.to_ascii_lowercase());
+                let mut elements = Vec::new();
+                for (idx, (&id, node)) in self.host.app().semantics.iter().enumerate() {
+                    let bounds = node
+                        .bounds
+                        .map(|[x, y, w, h]| [x as f32, y as f32, w as f32, h as f32])
+                        .unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                    let has_hit = self.host.app().hit_targets.target_by_id(id).is_some();
+                    let actions = if !node.state.disabled && has_hit {
+                        vec!["click".to_owned(), "hover".to_owned()]
+                    } else {
+                        Vec::new()
+                    };
+                    if interactive_only && actions.is_empty() {
+                        continue;
+                    }
+                    let role = format!("{:?}", node.role).to_ascii_lowercase();
+                    if let Some(ref f) = filter_lc {
+                        if !node.label.to_ascii_lowercase().contains(f) && !role.contains(f) {
+                            continue;
+                        }
+                    }
+                    elements.push(astra_devtools::SnapshotElement {
+                        ref_id: format!("e{}", idx + 1),
+                        id,
+                        role,
+                        label: node.label.clone(),
+                        bounds,
+                        focused: node.state.focused,
+                        selected: node.state.selected.unwrap_or(false),
+                        checked: node.state.checked,
+                        disabled: node.state.disabled,
+                        hovered: self.host.app().hit_targets.hovered_id() == Some(id),
+                        clipped: bounds[0] < -1.0
+                            || bounds[1] < -1.0
+                            || bounds[0] + bounds[2] > vp.0 + 1.0
+                            || bounds[1] + bounds[3] > vp.1 + 1.0,
+                        actions,
+                    });
+                }
+                let text = astra_devtools::format_snapshot_text("TestScene", vp, &elements);
+                AutomationResponse::Snapshot { text, elements }
+            }
+            AutomationCommand::Audit => {
+                let vp = (self.constraints.max_width, self.constraints.max_height);
+                let elements = self
+                    .host
+                    .app()
+                    .semantics
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, (&id, node))| {
+                        let bounds = node
+                            .bounds
+                            .map(|[x, y, w, h]| [x as f32, y as f32, w as f32, h as f32])
+                            .unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                        let has_hit = self.host.app().hit_targets.target_by_id(id).is_some();
+                        astra_devtools::SnapshotElement {
+                            ref_id: format!("e{}", idx + 1),
+                            id,
+                            role: format!("{:?}", node.role).to_ascii_lowercase(),
+                            label: node.label.clone(),
+                            bounds,
+                            focused: node.state.focused,
+                            selected: node.state.selected.unwrap_or(false),
+                            checked: node.state.checked,
+                            disabled: node.state.disabled,
+                            hovered: false,
+                            clipped: false,
+                            actions: if !node.state.disabled && has_hit {
+                                vec!["click".to_owned()]
+                            } else {
+                                Vec::new()
+                            },
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                AutomationResponse::Audit {
+                    issues: astra_devtools::audit_elements(vp, &elements),
+                }
+            }
+            AutomationCommand::Act { ref_id, .. } => AutomationResponse::NotFound { query: ref_id },
         }
     }
 }

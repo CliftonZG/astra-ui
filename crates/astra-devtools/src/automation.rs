@@ -43,6 +43,26 @@ pub enum AutomationCommand {
         #[serde(default)]
         scale: Option<f32>,
     },
+    /// Returns a compact browser-use-style semantic snapshot with stable `[eN]` refs and actions.
+    Snapshot {
+        #[serde(default)]
+        filter: Option<String>,
+        #[serde(default)]
+        interactive_only: bool,
+    },
+    /// Executes an action directly on a snapshot element ref (`"e1"`, `"e2"`, ...).
+    Act {
+        ref_id: String,
+        action: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        dx: Option<f32>,
+        #[serde(default)]
+        dy: Option<f32>,
+    },
+    /// Runs automated layout, clipping, overlap, and accessibility checks without a screenshot.
+    Audit,
 }
 
 /// Compact semantic node entry returned in [`AutomationResponse::Nodes`].
@@ -76,6 +96,17 @@ pub enum AutomationResponse {
         pixel_hash: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         path: Option<String>,
+    },
+    Snapshot {
+        text: String,
+        elements: Vec<crate::snapshot::SnapshotElement>,
+    },
+    ActionResult {
+        message: String,
+        snapshot: String,
+    },
+    Audit {
+        issues: Vec<crate::snapshot::AuditIssue>,
     },
     NotFound {
         query: String,

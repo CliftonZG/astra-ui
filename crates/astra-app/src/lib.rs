@@ -32,6 +32,7 @@ pub use windows::{WindowEntry, WindowManager};
 pub mod a11y;
 pub mod host;
 pub mod input;
+mod automation_bridge;
 mod clipboard;
 mod wake;
 pub use wake::{frame_time, request_animation_frame, set_app_theme, wake, window_size};
@@ -219,6 +220,8 @@ struct ManagedApp<B> {
     animating: bool,
     /// Cached IME cursor rect last pushed to the OS window (avoids redundant platform calls).
     last_ime_rect: Option<Rect>,
+    /// Opt-in loopback automation bridge enabled when `ASTRA_DEVTOOLS_PORT` is set.
+    automation: automation_bridge::AutomationState,
     /// Native OS screen-reader adapter (VoiceOver / Narrator / Orca) when built with `accesskit`.
     #[cfg(feature = "accesskit")]
     a11y: Option<a11y::A11yBridge>,
@@ -329,6 +332,9 @@ impl<V: View, B: FnMut() -> V> ManagedApp<B> {
 impl<V: View, B: FnMut() -> V> ApplicationHandler for ManagedApp<B> {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
         wake::consumed();
+        if self.automation.has_server() {
+            self.poll_devtools();
+        }
         if let Some(window) = self.window.as_ref() {
             window.request_redraw();
         }
@@ -625,6 +631,7 @@ pub fn run_app_with_renderer<V: View>(
         started: std::time::Instant::now(),
         animating: false,
         last_ime_rect: None,
+        automation: automation_bridge::AutomationState::from_env(),
         #[cfg(feature = "accesskit")]
         a11y: None,
     };
