@@ -19,7 +19,7 @@ pub use platform::{
 pub use renderer::{
     backend, glass, glyphs, gpu_cache, gpu_context, image_bridge, image_pipeline, tessellator,
 };
-pub(crate) use renderer::{node_cache, tessellator_geom, tessellator_vector};
+pub(crate) use renderer::{node_cache, tessellator_effects, tessellator_geom, tessellator_primitives, tessellator_text, tessellator_vector};
 
 pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};

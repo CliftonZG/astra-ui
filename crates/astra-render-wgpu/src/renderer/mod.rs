@@ -10,5 +10,8 @@ pub mod image_bridge;
 pub mod image_pipeline;
 pub(crate) mod node_cache;
 pub mod tessellator;
+pub(crate) mod tessellator_effects;
 pub(crate) mod tessellator_geom;
+pub(crate) mod tessellator_primitives;
+pub(crate) mod tessellator_text;
 pub(crate) mod tessellator_vector;
