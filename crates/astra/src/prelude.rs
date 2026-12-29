@@ -190,3 +190,9 @@ pub use crate::ui_widgets::gantt::{
     compute_resource_load, hit_test_gantt_row, paint_gantt_chart, resource_capacity_view,
     GanttState, GanttTask, GANTT_HEADER_H, GANTT_LABEL_W, GANTT_ROW_H,
 };
+#[cfg(feature = "telemetry")]
+pub use crate::ui_widgets::telemetry::{
+    paint_artificial_horizon, paint_radial_gauge, paint_waveform_monitor, synthetic_ecg_sample,
+    telemetry_status_strip_view, AttitudeState, RadialGaugeSpec, WaveformChannel,
+    WaveformMonitorState,
+};

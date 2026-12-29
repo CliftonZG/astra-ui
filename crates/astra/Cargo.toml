@@ -31,6 +31,7 @@ full = [
     "network-workbench",
     "cad-pcb",
     "gantt",
+    "telemetry",
 ]
 classics = []
 whiteboard = []
@@ -55,6 +56,7 @@ sql-studio = []
 network-workbench = []
 cad-pcb = []
 gantt = []
+telemetry = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]

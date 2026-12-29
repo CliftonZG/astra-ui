@@ -96,3 +96,5 @@ pub mod network_workbench;
 pub mod cad_pcb;
 #[cfg(feature = "gantt")]
 pub mod gantt;
+#[cfg(feature = "telemetry")]
+pub mod telemetry;
