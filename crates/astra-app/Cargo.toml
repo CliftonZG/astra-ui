@@ -30,6 +30,8 @@ objc = "0.2"
 [dev-dependencies]
 # Lets the COOKBOOK golden-image recipe (a doctest compiled here) call the software capture API.
 astra-render-software = { path = "../astra-render-software" }
+# Lets demo_viewport_3d construct 3D meshes and scenes directly.
+astra-3d = { path = "../astra-3d" }
 # Lets the COOKBOOK serializable-dock recipe (a doctest compiled here) round-trip a layout to JSON.
 serde_json = "1"
 
