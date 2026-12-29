@@ -10,7 +10,7 @@ Astra UI is designed so you only need **three concepts** to build an app:
 2. **View (`col!`, `row!`, `text`, `button`, …)** — ordinary Rust functions returning declarative widget trees.
 3. **Automatic Incremental Frames** — Astra tracks dirtiness independently across style, layout, paint, and GPU compositing, so a blinking caret never repaints your whole editor and an idle app uses zero CPU wakeups.
 
-> **Progressive disclosure:** Start with `use astra::prelude::*;` for 90% of apps. Drop down into individual subsystem crates only when you need custom render backends, shaders, embedded `#![no_std]` drivers, or devtools.
+> **Progressive disclosure:** Start with `use astra::prelude::*;` for 90% of apps (`Color` is the clear default, with `impl Into<Color>` accepting `[f32; 4]`, `[f32; 3]`, `[u8; 3]`, tuples, or `ColorRgba`). Drop down into individual subsystem crates—or disable `default-features` and enable only the domain widget features you need—when optimizing binary size or building custom render backends, shaders, embedded `#![no_std]` drivers, or devtools.
 
 ## Quick Start
 
@@ -56,6 +56,41 @@ cargo run -p astra-render-software --example embedded_clock  # #![no_std] partia
 
 The `astra` crate examples render headlessly and print frame statistics — they are useful for
 understanding the pipeline, not for seeing a UI. Use the `astra-app` examples above for a window.
+
+## Domain Widget Suites (Opt-In Cargo Features)
+
+`astra` ships with `default = ["full"]` so everything works out of the box, while every domain widget suite is gated behind an opt-in Cargo feature for lean builds (`default-features = false`):
+
+```toml
+# Minimal core widgets only:
+astra = { path = "crates/astra", default-features = false }
+
+# Or pick only the domain suites your app needs:
+astra = { path = "crates/astra", default-features = false, features = ["spreadsheet", "trading"] }
+```
+
+| Feature | Scope | Live Demo (`cargo run -p astra-app --example <name>`) |
+| --- | --- | --- |
+| `classics` | HyperCard stacks, Morphic halos, ZUI, Pie menus, Patch graph, Tangle reactive docs | `demo_classics_flash` |
+| `whiteboard` | Infinite canvas, rough shapes, freehand ink, connectors, snap guides | `demo_whiteboard` |
+| `porting` | macOS / iOS / Windows / Android platform strategies, keymaps, symbol maps | `demo_system_clock` |
+| `knowledge` | Block editor, slash commands, Notion-style DB views, Obsidian graph, math, flashcards | `demo_knowledge_graph` |
+| `ai-chat` | Streaming chat, reasoning accordions, tool calls, inline diffs, voice orb, artifact shell | `demo_ai_assistant` |
+| `particles` | 2D particle emitters, force fields, glow halos, shockwaves, trails, screen shake | `demo_particles_fx` |
+| `creative-studio` | DAW mixer, piano roll, arrangement timeline, Figma inspector/layers, shader nodes, gizmos | `demo_creative_ide` |
+| `ide` | Code editor, minimap, LSP completions/hover, problems, Git source control, debugger | `demo_creative_ide` |
+| `sci-viz` | Scientific plots, finance charts, geospatial map, blueprint canvas, lab controls | `demo_sci_finance_viz`, `demo_geo_map`, `demo_blueprint_lab` |
+| `viewport-3d` | Optional `astra-3d` GPU viewport, orbit camera, gizmo hit-testing | `demo_viewport_3d` |
+| `media-fx` | Custom WGSL shaders, SVG/media viewers, HUD overlays | `demo_overlay_shaders_media` |
+| `swiftui-compat` | SwiftUI-style navigation, chrome, layout, effects, and state adapters | — |
+| `compose-compat` | Jetpack Compose-style layout, gestures, animation, and scoped state adapters | — |
+| `spreadsheet` | Formula engine (`SUM`/`AVG`/`IF`), dependency recalc, drag-fill, pivot summary, CSV export | `demo_spreadsheet` |
+| `video-nle` | Multi-track timeline, razor split, ripple trim/delete, magnetic snap, color wheels, RGB parade | `demo_video_nle` |
+| `terminal` | VT100/ANSI TrueColor cell grid, split-pane tmux multiplexer, Warp command blocks, search | `demo_terminal` |
+| `productivity` | 3-pane Mail reader, Week Time-Grid Calendar (overlap lanes + 15m snap), Miller-column Finder + QuickLook | `demo_productivity` |
+| `trading` | OHLCV candlesticks (SMA/VWAP + crosshair), L2 DOM ladder, depth chart, order ticket & PnL blotter | `demo_trading` |
+
+Additional core demo: `demo_osk_devtools` (on-screen keyboard & frame-budget devtools HUD).
 
 ## Guides
 
