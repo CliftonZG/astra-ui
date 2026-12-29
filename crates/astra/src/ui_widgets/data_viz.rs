@@ -179,10 +179,10 @@ pub fn bar_chart(
     width: f32,
     height: f32,
     values: &[(&str, f32)],
-    bar_color: [f32; 4],
+    bar_color: impl Into<astra_style_layout::Color>,
 ) -> impl View {
     let fg = [0.5, 0.54, 0.60, 1.0];
-    bar_chart_with_fg(id, width, height, values, bar_color, fg)
+    bar_chart_with_fg(id, width, height, values, bar_color.into().to_array(), fg)
 }
 
 /// Theme-aware vertical bar chart adapting guide hairlines and x-axis labels to light or dark themes.
@@ -192,14 +192,14 @@ pub fn bar_chart_themed(
     width: f32,
     height: f32,
     values: &[(&str, f32)],
-    bar_color: [f32; 4],
+    bar_color: impl Into<astra_style_layout::Color>,
 ) -> impl View {
     bar_chart_with_fg(
         id,
         width,
         height,
         values,
-        bar_color,
+        bar_color.into().to_array(),
         theme.foreground.to_array(),
     )
 }
@@ -284,10 +284,10 @@ pub fn line_chart(
     width: f32,
     height: f32,
     points: &[f32],
-    stroke_color: [f32; 4],
+    stroke_color: impl Into<astra_style_layout::Color>,
 ) -> impl View {
     let pts: Vec<f32> = points.to_vec();
-    let color = rgba(stroke_color);
+    let color = rgba(stroke_color.into().to_array());
     let w = width.max(24.0);
     let h = height.max(24.0);
 
@@ -339,13 +339,16 @@ pub fn line_chart(
 }
 
 /// Segmented ring (donut) chart rendered via radial `Line` segments in [`canvas_view`].
-pub fn donut_chart(
+pub fn donut_chart<C: Into<astra_style_layout::Color> + Copy>(
     id: impl Into<String>,
     width: f32,
     height: f32,
-    slices: &[(f32, [f32; 4])],
+    slices: &[(f32, C)],
 ) -> impl View {
-    let data: Vec<(f32, [f32; 4])> = slices.to_vec();
+    let data: Vec<(f32, [f32; 4])> = slices
+        .iter()
+        .map(|&(v, c)| (v, c.into().to_array()))
+        .collect();
     let w = width.max(24.0);
     let h = height.max(24.0);
 

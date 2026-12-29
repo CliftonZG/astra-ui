@@ -93,7 +93,8 @@ impl ShaderUniforms {
     }
 
     #[must_use]
-    pub fn with_accent(mut self, accent: [f32; 4]) -> Self {
+    pub fn with_accent(mut self, accent: impl Into<astra_style_layout::Color>) -> Self {
+        let accent = accent.into().to_array();
         self.accent = [
             sanitize_f32(accent[0], 1.0).clamp(0.0, 1.0),
             sanitize_f32(accent[1], 1.0).clamp(0.0, 1.0),
@@ -181,9 +182,10 @@ pub fn specular_sheen_card(
     width: f32,
     height: f32,
     pointer_uv: [f32; 2],
-    accent: [f32; 4],
+    accent: impl Into<astra_style_layout::Color>,
     child: impl View + 'static,
 ) -> impl View {
+    let accent = accent.into().to_array();
     let w = sanitize_f32(width, 1.0).max(1.0);
     let h = sanitize_f32(height, 1.0).max(1.0);
     let u = sanitize_f32(pointer_uv[0], 0.5).clamp(0.0, 1.0);
@@ -341,13 +343,15 @@ pub fn reflective_floor_shadow(
 }
 
 /// Animated multi-orb organic mesh-gradient shader effect.
-pub fn ambient_mesh_shader(
+pub fn ambient_mesh_shader<C: Into<astra_style_layout::Color>>(
     id: impl Into<String>,
     width: f32,
     height: f32,
     elapsed_secs: f32,
-    palette: [[f32; 4]; 3],
+    palette: [C; 3],
 ) -> impl View {
+    let [c0, c1, c2] = palette;
+    let palette = [c0.into().to_array(), c1.into().to_array(), c2.into().to_array()];
     let w = sanitize_f32(width, 1.0).max(1.0);
     let h = sanitize_f32(height, 1.0).max(1.0);
     let t = sanitize_f32(elapsed_secs, 0.0);

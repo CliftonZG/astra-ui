@@ -69,6 +69,7 @@ pub use crate::ui_widgets::porting::{
     PlatformKeymap, PlatformMetrics, PlatformStrategy, PortingKit, SettingRow, SymbolResolver,
     SystemPattern, WindowsStrategy,
 };
+#[cfg(feature = "knowledge")]
 pub use crate::ui_widgets::knowledge::{
     block_editor_view, code_block_view, database_view_switcher, db_calendar_view, db_gallery_view,
     db_kanban_view, db_table_view, db_timeline_view, detect_active_trigger, flashcard_review_view,
@@ -82,6 +83,7 @@ pub use crate::ui_widgets::knowledge::{
     PdfHighlightRect, PropertyType, PropertyValue, ReviewRating, SlashCommandItem,
     SyntaxHighlighter, TokenKind, TriggerKind, VisibleBlockRow,
 };
+#[cfg(feature = "ai-chat")]
 pub use crate::ui_widgets::ai_chat::{
     approval_card_view, artifact_panel_view, chat_composer_view, chat_sidebar_view,
     chat_thread_view, chat_with_artifact_shell, citation_pill_view, deep_research_card_view,
@@ -95,10 +97,12 @@ pub use crate::ui_widgets::ai_chat::{
     SidebarChatEntry, StreamPhase, SubagentLane, TerminalOutputCard, ThinkingEffort, ThinkingStep,
     ToolCallCard, ToolCallStatus, VoiceLiveState, VoicePhase,
 };
+#[cfg(feature = "particles")]
 pub use crate::ui_widgets::particles::{
     paint_glow_halo, EmitterConfig, EmitterShape, ForceField, Particle, ParticlePreset,
     ParticleShape, ParticleSystem, ScreenShake, ShockwaveEffect, TrailRibbonEffect,
 };
+#[cfg(feature = "creative-studio")]
 pub use crate::ui_widgets::creative_studio::{
     daw_mixer_view, figma_inspector_view, figma_layer_tree_view, hit_test_gizmo_axis,
     paint_arrangement_timeline, paint_color_wheel, paint_design_rulers_and_distance,
@@ -107,6 +111,7 @@ pub use crate::ui_widgets::creative_studio::{
     DesignLayer, DesignLayerKind, DopeTrack, GizmoAxis, GizmoMode, KeyframeInterp, MidiNote,
     NodeSocketType, NodeWire, PaintLayer, ShaderNode,
 };
+#[cfg(feature = "ide")]
 pub use crate::ui_widgets::ide::{
     debugger_panel_view, filter_completions, git_source_control_view, ide_code_editor_view,
     lsp_completion_popup_view, lsp_hover_card_view, merge_conflict_banner_view,

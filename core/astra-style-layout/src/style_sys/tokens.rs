@@ -76,6 +76,24 @@ impl From<[f32; 4]> for Color {
     }
 }
 
+impl From<[f32; 3]> for Color {
+    fn from([r, g, b]: [f32; 3]) -> Self {
+        Self::rgba(r, g, b, 1.0)
+    }
+}
+
+impl From<[u8; 3]> for Color {
+    fn from(rgb: [u8; 3]) -> Self {
+        Self::from_rgb8(rgb)
+    }
+}
+
+impl From<(f32, f32, f32, f32)> for Color {
+    fn from((r, g, b, a): (f32, f32, f32, f32)) -> Self {
+        Self::rgba(r, g, b, a)
+    }
+}
+
 impl From<Color> for [f32; 4] {
     fn from(c: Color) -> Self {
         c.to_array()

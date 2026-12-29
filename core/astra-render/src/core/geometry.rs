@@ -127,3 +127,21 @@ impl ColorRgba {
         crate::oklab::lerp_oklab(self, other, t)
     }
 }
+
+impl From<[f32; 4]> for ColorRgba {
+    fn from([r, g, b, a]: [f32; 4]) -> Self {
+        Self { r, g, b, a }
+    }
+}
+
+impl From<[f32; 3]> for ColorRgba {
+    fn from([r, g, b]: [f32; 3]) -> Self {
+        Self { r, g, b, a: 1.0 }
+    }
+}
+
+impl From<ColorRgba> for [f32; 4] {
+    fn from(c: ColorRgba) -> Self {
+        [c.r, c.g, c.b, c.a]
+    }
+}

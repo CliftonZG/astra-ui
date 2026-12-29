@@ -6,6 +6,13 @@ description = "Astra UI facade coordinating reactive state, incremental style/la
 license = "MIT OR Apache-2.0"
 
 [features]
+default = ["knowledge", "ai-chat", "particles", "creative-studio", "ide", "sci-viz"]
+knowledge = []
+ai-chat = []
+particles = []
+creative-studio = []
+ide = []
+sci-viz = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]

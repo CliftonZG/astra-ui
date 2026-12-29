@@ -366,11 +366,11 @@ pub fn svg_view(
     height: f32,
     path_d: &str,
     stroke_width: f32,
-    color: [f32; 4],
+    color: impl Into<astra_style_layout::Color>,
 ) -> impl View {
     let segments = parse_svg_path(path_d);
     let stroke = sanitize_f32(stroke_width, 1.5).max(0.5);
-    let col = rgba(color);
+    let col = rgba(color.into().to_array());
     canvas_view(
         id,
         sanitize_f32(width, 0.0).max(0.0),

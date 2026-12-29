@@ -1,5 +1,7 @@
+#[cfg(feature = "ai-chat")]
 pub mod ai_chat;
 pub mod bindings;
+#[cfg(feature = "sci-viz")]
 pub mod blueprint;
 pub mod canvas_paint;
 pub mod classics;
@@ -10,16 +12,19 @@ pub mod compose_gestures;
 pub mod compose_layout;
 pub mod compose_scoped;
 pub mod data_viz;
+#[cfg(feature = "sci-viz")]
 pub mod domain;
 pub mod draw_ctx;
 pub mod extra_ui;
 pub(crate) mod fields;
 pub mod frame_rate;
 pub mod fx;
+#[cfg(feature = "sci-viz")]
 pub mod geo_map;
 pub mod gradient;
 pub mod interactive;
 pub mod kit;
+#[cfg(feature = "knowledge")]
 pub mod knowledge;
 pub mod lab_controls;
 pub mod media;
@@ -34,6 +39,7 @@ pub mod porting;
 pub mod rich_surface;
 pub mod rich_text;
 pub mod rich_widgets;
+#[cfg(feature = "sci-viz")]
 pub mod sci_plot;
 pub mod shaders;
 pub mod soft_keyboard;
@@ -46,6 +52,9 @@ pub mod text_area;
 pub mod ui;
 pub mod viewport_3d;
 pub mod whiteboard;
+#[cfg(feature = "creative-studio")]
 pub mod creative_studio;
+#[cfg(feature = "ide")]
 pub mod ide;
+#[cfg(feature = "particles")]
 pub mod particles;
