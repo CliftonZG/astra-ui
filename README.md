@@ -20,6 +20,8 @@ Open a real GPU window:
 cargo run -p astra-app --example quick_app            # 20-line live counter window
 cargo run -p astra-app --example interactive_showcase # Buttons, switches, sliders, progress
 cargo run -p astra-app --example hello_astra          # Same, using col!/row!/txt! and *_bind helpers
+cargo run -p astra-app --example banking_nav          # Direct-manipulation NavStack transitions
+cargo run -p astra-app --example rich_surfaces        # Oklab conic gradients, squircles, film grain
 ```
 
 A complete app is a `build` closure returning a `View`, passed to `run_app`:
@@ -59,7 +61,7 @@ understanding the pipeline, not for seeing a UI. Use the `astra-app` examples ab
 
 ## Domain Widget Suites (Opt-In Cargo Features)
 
-`astra` ships with `default = ["full"]` so everything works out of the box, while every domain widget suite is gated behind an opt-in Cargo feature for lean builds (`default-features = false`):
+`astra` ships with `default = ["full"]` so everything works out of the box, while all 24 domain widget suites are gated behind opt-in Cargo features for lean builds (`default-features = false`):
 
 ```toml
 # Minimal core widgets only:
@@ -103,6 +105,9 @@ Additional core demo: `demo_osk_devtools` (on-screen keyboard & frame-budget dev
 - [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — 5-minute walkthrough from Hello World to springs and Liquid Glass
 - [docs/COOKBOOK.md](docs/COOKBOOK.md) — Copy-paste recipes for state, wrapping, clipping, animation, glass, and embedded
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Subsystem boundaries and incremental rendering pipeline
+- [docs/PACKAGING.md](docs/PACKAGING.md) — Packaging, bundling, and cross-platform distribution notes
+- [docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md) — Blueprint UI compiler and token-efficient declarative patterns
+- [docs/FRAMEWORK_LESSONS.md](docs/FRAMEWORK_LESSONS.md) — Architectural lessons and design trade-offs
 
 ## Ecosystem Map
 
@@ -114,11 +119,12 @@ gets everything, with no `git submodule update` step.
 
 | Crate | Responsibility |
 | --- | --- |
+| `astra-collections` | Zero-dependency, 100%-safe collection primitives shared across Astra core crates |
 | `astra-reactive` | Single-threaded `Signal`, `Memo::new_eq`, `untracked`, `Effect`, `Store`, scoped disposal |
 | `astra-style-layout` | SwiftUI-style modifiers, focused CSS cascade, safe `Overflow::Clip`/`TextWrap::Word`/`Ellipsis` defaults, incremental Flex/Grid with relayout boundaries |
 | `astra-render` | Retained display lists, per-node `clip_rect`, visibility culling, blur-halo damage, `BackdropMaterial` & `EffectPolicy` |
 | `astra-text` | `fontdb` + `rustybuzz` + `swash` shaping, glyph atlas, word/char wrapping & ellipsis truncation |
-| `astra-platform` | Window lifecycle, IME, accessibility, gestures (`Tap`/`Drag`/`Pinch`/`Swipe`), i18n/RTL, `SystemPreferences`, chrome & notifications |
+| `astra-platform` | Window lifecycle, IME, accessibility, gestures (`Tap`/`Drag`/`Pinch`/`Swipe`), i18n/RTL, `SystemPreferences`, chrome, notifications & OS service ports |
 | `astra-widgets` | `View` trait, Material 3 form controls, overlays, navigation/scaffolding, `Table`, `DatePicker`, `ColorPicker`, virtualized lists |
 | `astra-embedded` | Zero-dep `#![no_std]` LVGL-inspired profile with `DisplayDriver`, rotary encoders, static buffers & partial strip refresh |
 
@@ -126,17 +132,24 @@ gets everything, with no `git submodule update` step.
 
 | Crate | Responsibility |
 | --- | --- |
-| `astra` | Facade, `astra::prelude::*`, `col!`/`row!` macros & beginner-friendly builders |
-| `astra-animation` | Physics springs (`SpringSpec`, 240 Hz RK4), `CubicBezier` easings, `Animatable<T>`, idle-safe `AnimationClock` |
+| `astra` | Facade, `astra::prelude::*`, `col!`/`row!` macros, beginner-friendly builders & 24 opt-in domain widget suites |
+| `astra-app` | Unified desktop/mobile GPU application runner (`run_app`, `AppConfig`) over `wgpu` + 24+ live demos |
+| `astra-3d` | Optional safe-Rust 3D math, procedural meshes, and backend-agnostic DisplayList scene renderer (`viewport-3d`) |
+| `astra-animation` | Physics springs (`SpringSpec`, 240 Hz RK4), `CubicBezier` easings, `Animatable<T>`, idle-safe `AnimationClock`, Flash-inspired `MovieClip` |
+| `astra-image` | Non-blocking image decoding and byte-budget LRU cache |
+| `astra-video` | Backend-agnostic video playback contracts, A/V sync clock, non-blocking frame mailbox & reactive player controller |
+| `astra-video-native` | OS-native hardware video decoder backends and zero-copy surface handle contracts |
 | `astra-macros` | `#[component]` attribute macro |
 | `astra-devtools` | `InspectorSnapshot`, `FrameBudget` (60Hz/120Hz percentiles), `DebugOverlays` |
-| `astra-render-wgpu` | Metal/Vulkan/DX12/WebGPU backend with retained layers, scissor clipping, Dual Kawase blur & Liquid Glass shader |
-| `astra-render-software` | CPU partial-refresh renderer targeting `astra-embedded` |
+| `astra-render-wgpu` | Hardware-accelerated `wgpu` backend (Metal/Vulkan/DX12/WebGPU) with retained layers, scissor clipping, Dual Kawase blur & Liquid Glass shader |
+| `astra-render-metal` | Direct native Metal render backend for Apple platforms (bypasses `wgpu`/`naga` overhead) |
+| `astra-render-software` | CPU partial-refresh software backend bridging `astra-render` DisplayLists to `astra-embedded` DisplayDrivers |
 | `astra-ide-demo` | Host-agnostic native IDE demo exercising explorer, syntax highlighting, Quick Open, terminal & Liquid Glass |
 
 ## Verification
 
 ```sh
+cargo test -p astra --lib
 cargo test --workspace
 cargo clippy --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
