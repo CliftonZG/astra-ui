@@ -80,8 +80,10 @@ mod tests {
     fn boundary_and_consecutive_matches_outrank_scattered() {
         let items = ["some_random_file", "Open Settings", "on_save"];
         let ranked = rank_fuzzy("os", &items);
-        assert_eq!(ranked[0].0, "Open Settings");
-        assert!(ranked.iter().any(|(s, _)| *s == "on_save"));
+        // Both boundary matches outrank the scattered match; shorter exact-case "on_save" ranks first.
+        assert_eq!(ranked[0].0, "on_save");
+        assert_eq!(ranked[1].0, "Open Settings");
+        assert!(ranked.iter().all(|(s, _)| *s != "some_random_file"));
     }
 
     #[test]

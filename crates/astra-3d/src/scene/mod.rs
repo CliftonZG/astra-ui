@@ -158,9 +158,9 @@ impl Transform3D {
 /// Surface rendering style for a [`SceneNode3D`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderMode {
-    /// Scanline-filled triangles using [`DrawCommand::FillRect`].
+    /// Scanline-filled triangles using [`astra_render::DrawCommand::FillRect`].
     Shaded,
-    /// Wireframe edges using [`DrawCommand::Hairline`] or [`DrawCommand::Line`].
+    /// Wireframe edges using [`astra_render::DrawCommand::Hairline`] or [`astra_render::DrawCommand::Line`].
     Wireframe { line_width: f32 },
     /// Shaded fill with crisp wireframe edge overlay.
     ShadedWireframe {

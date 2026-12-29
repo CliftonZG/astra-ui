@@ -37,7 +37,7 @@ struct WindowCallbacks {
     pending_scrolls: Vec<(String, f32, f32)>,
 }
 
-/// Per-app owned callback bus wrapping [`WindowCallbacks`] so hosts and parallel tests can
+/// Per-app owned callback bus wrapping `WindowCallbacks` so hosts and parallel tests can
 /// register and invoke closures directly on an `AstraApp` without `thread_local!` coupling.
 #[derive(Default)]
 pub struct CallbackBus {
