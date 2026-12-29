@@ -52,6 +52,8 @@ fn seed_timeline() -> NleTimeline {
 
 fn main() {
     let tl = Rc::new(RefCell::new(seed_timeline()));
+    let sat = signal(1.0_f32);
+    let contrast = signal(1.0_f32);
     let status = signal("Click/drag timeline to scrub playhead or select clips • Use Razor Split & Grade presets".to_string());
     let tick = signal(0_u64);
 
@@ -168,6 +170,11 @@ fn main() {
                 }
             }));
 
+        {
+            let mut t_mut = tl.borrow_mut();
+            t_mut.grade.saturation = sat.get();
+            t_mut.grade.contrast = contrast.get();
+        }
         let t_ref = tl.borrow();
         let transport = nle_transport_view(&t_ref, &theme);
         let inspector = nle_inspector_view(&t_ref, &theme);
@@ -175,6 +182,13 @@ fn main() {
         VStack::new(10.0)
             .push(transport)
             .push(edit_bar)
+            .push(
+                HStack::new(14.0)
+                    .push(txt!("Saturation {:.2}", sat.get()).font_size(11.5).muted())
+                    .push(slider_bind(sat, 0.0, 2.0).width(150.0))
+                    .push(txt!("Contrast {:.2}", contrast.get()).font_size(11.5).muted())
+                    .push(slider_bind(contrast, 0.5, 1.8).width(150.0)),
+            )
             .push(HStack::new(12.0).push(wheels_canvas).push(scope_canvas).push(inspector))
             .push(timeline_canvas)
             .push(Text::new(status.get()).font_size(12.0))

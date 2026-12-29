@@ -75,6 +75,9 @@ fn main() {
         ..VoiceLiveState::default()
     }));
     let reg = Rc::new(MessagePartRegistry::default());
+    let prompt = signal("Compare wgpu vs Metal backend performance".to_owned());
+    let temperature = signal(0.7_f32);
+    let show_thinking = signal(true);
     let tick = signal(0_u64);
 
     let cfg = AppConfig::default()
@@ -148,14 +151,24 @@ fn main() {
         );
 
         let mut composer = ComposerState::default();
-        composer.set_draft("Compare wgpu vs Metal backend performance");
+        composer.set_draft(prompt.get());
+        let thinking_on = show_thinking.get();
+        trace.borrow_mut().expanded = thinking_on;
+        let temp_val = temperature.get();
 
         let center = VStack::new(10.0)
             .push(controls)
+            .push(
+                HStack::new(12.0)
+                    .push(switch_bind("Show Thinking", show_thinking))
+                    .push(txt!("Temp: {:.2}", temp_val).font_size(11.5).muted())
+                    .push(slider_bind(temperature, 0.0, 2.0).width(140.0)),
+            )
             .push(reasoning_accordion_view(&trace.borrow(), &theme))
             .push(tool_card)
             .push(chat_thread_view(&tree.borrow(), &reg, &theme))
-            .push(chat_composer_view(&composer, &theme));
+            .push(chat_composer_view(&composer, &theme))
+            .push(text_field_bind("Edit live prompt draft...", prompt).fill_width());
 
         let right = VStack::new(10.0)
             .push(artifact_panel_view(&artifact.borrow(), &theme))

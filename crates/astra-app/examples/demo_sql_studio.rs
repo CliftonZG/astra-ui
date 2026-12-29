@@ -128,6 +128,10 @@ fn seed_results() -> SqlResultSet {
 fn main() {
     let tick = signal(0_u64);
     let indexed = signal(false);
+    let sql_query = signal(
+        "SELECT o.id, u.email, o.total_cents FROM orders o WHERE o.status = 'paid' LIMIT 50;"
+            .to_owned(),
+    );
     let er = Rc::new(RefCell::new(seed_er()));
     let plan = Rc::new(RefCell::new(seed_plan(false)));
     let results = Rc::new(RefCell::new(seed_results()));
@@ -166,6 +170,7 @@ fn main() {
         );
 
         let toolbar = HStack::new(8.0)
+            .push(checkbox_bind("Use Index Scan", indexed))
             .push(button(if is_idx { "Drop Index (Simulate SeqScan)" } else { "Add Index on orders(status)" }).style(ButtonStyle::Primary).on_click({
                 let plan = Rc::clone(&plan);
                 move || {
@@ -191,10 +196,13 @@ fn main() {
             .push(sql_result_grid_view(&results.borrow(), &theme))
             .push(row_inspector_view(&results.borrow(), &theme));
 
+        *plan.borrow_mut() = seed_plan(indexed.get());
+
         container(
             VStack::new(10.0)
                 .push(Text::new("Database & SQL Studio — ER Schema, EXPLAIN ANALYZE & Results").font_size(17.0))
                 .push(toolbar)
+                .push(text_field_bind("SQL query...", sql_query).fill_width())
                 .push(Text::new("Tip: Click a table card to select it, then click open canvas space to reposition it.").font_size(11.0))
                 .push(er_canvas)
                 .push(query_plan_view(&plan.borrow(), &theme))

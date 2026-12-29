@@ -195,6 +195,7 @@ fn main() {
     let chart = Rc::new(RefCell::new(seed_candles()));
     let book = Rc::new(RefCell::new(seed_book()));
     let desk = Rc::new(RefCell::new(seed_desk()));
+    let order_qty = signal("0.25".to_owned());
 
     let cfg = AppConfig::default()
         .title("Astra UI — Trading Terminal & Order Book")
@@ -239,9 +240,15 @@ fn main() {
             .push(depth_canvas)
             .push(positions_blotter_view(&desk.borrow(), &theme));
 
+        if let Ok(q) = order_qty.get().trim().parse::<f64>() {
+            if q.is_finite() && q > 0.0 {
+                desk.borrow_mut().ticket.quantity = q;
+            }
+        }
         let right_col = VStack::new(10.0)
             .push(order_book_ladder_view(&book.borrow(), &theme))
             .push(order_ticket_view(&desk.borrow().ticket, &theme))
+            .push(text_field_bind("Order qty (e.g. 0.25)", order_qty).fill_width())
             .push(ticket_controls_view(Rc::clone(&chart), Rc::clone(&book), Rc::clone(&desk), bump))
             .push(trade_tape_view(&book.borrow(), &theme));
 

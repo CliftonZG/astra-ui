@@ -55,6 +55,8 @@ impl FxState {
 
 fn main() {
     let fx = Rc::new(RefCell::new(FxState::new(ParticlePreset::Confetti)));
+    let emit_rate = signal(45.0_f32);
+    let show_glow = signal(true);
     let tick = signal(0_u64);
 
     let cfg = AppConfig::default()
@@ -74,7 +76,9 @@ fn main() {
                 let st = fx_draw.borrow();
                 let mut ctx = DrawCtx::new(rect, dl, None);
                 ctx.clear(Color::rgba(0.06, 0.07, 0.11, 1.0), 12.0);
-                paint_glow_halo(&mut ctx, st.system.config.x, st.system.config.y, 72.0, Color::rgba(0.38, 0.65, 1.0, 0.8));
+                if show_glow.get() {
+                    paint_glow_halo(&mut ctx, st.system.config.x, st.system.config.y, 72.0, Color::rgba(0.38, 0.65, 1.0, 0.8));
+                }
                 st.trail.paint(&mut ctx);
                 for w in &st.waves {
                     w.paint(&mut ctx);
@@ -133,9 +137,17 @@ fn main() {
                 }
             }));
 
+        let rate = emit_rate.get();
+        fx.borrow_mut().system.config.rate_per_sec = rate;
         let live_count = fx.borrow().system.particles.len();
         VStack::new(10.0)
             .push(controls)
+            .push(
+                HStack::new(14.0)
+                    .push(switch_bind("Glow Halo", show_glow))
+                    .push(txt!("Rate: {:.0}/s", rate).font_size(11.5).muted())
+                    .push(slider_bind(emit_rate, 0.0, 150.0).width(160.0)),
+            )
             .push(stage)
             .push(Text::new(format!("Active particles: {live_count} • Click canvas to burst, drag to paint ribbon")).font_size(12.0))
             .pad(16.0)
