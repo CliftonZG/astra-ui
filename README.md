@@ -93,6 +93,7 @@ astra = { path = "crates/astra", default-features = false, features = ["spreadsh
 | `sql-studio` | Interactive ER schema diagram, `EXPLAIN ANALYZE` plan tree, SQL result grid & JSONB inspector | `demo_sql_studio` |
 | `network-workbench` | HTTP/gRPC request builder, DNS/TCP/TLS/TTFB timing waterfall, Wireshark hex/ASCII inspector | `demo_network_workbench` |
 | `cad-pcb` | Cubic Bezier vector pen (grid/ortho snap, dimension callouts), multi-layer PCB & ratsnest | `demo_cad_pcb` |
+| `gantt` | Dependency-linked Gantt timeline (critical path, cascade shift), milestones, capacity heatmap | `demo_gantt` |
 
 Additional core demo: `demo_osk_devtools` (on-screen keyboard & frame-budget devtools HUD).
 

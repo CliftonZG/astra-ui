@@ -94,3 +94,5 @@ pub mod sql_studio;
 pub mod network_workbench;
 #[cfg(feature = "cad-pcb")]
 pub mod cad_pcb;
+#[cfg(feature = "gantt")]
+pub mod gantt;

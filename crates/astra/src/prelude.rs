@@ -185,3 +185,8 @@ pub use crate::ui_widgets::cad_pcb::{
     pcb_layer_stackup_view, snap_point, BezierAnchor, CadPoint, CadVectorState, CopperLayer,
     DimensionCallout, PcbBoardState, PcbPad, PcbTrace,
 };
+#[cfg(feature = "gantt")]
+pub use crate::ui_widgets::gantt::{
+    compute_resource_load, hit_test_gantt_row, paint_gantt_chart, resource_capacity_view,
+    GanttState, GanttTask, GANTT_HEADER_H, GANTT_LABEL_W, GANTT_ROW_H,
+};
