@@ -62,12 +62,18 @@ pub fn database_view_switcher(
         (DatabaseViewKind::Calendar, "Calendar"),
         (DatabaseViewKind::Gallery, "Gallery"),
     ] {
-        let style = if spec.active_view == kind {
+        let is_active = spec.active_view == kind;
+        let style = if is_active {
             ButtonStyle::Primary
         } else {
             ButtonStyle::Ghost
         };
-        tabs = tabs.push(button(label).style(style));
+        tabs = tabs.push(
+            button(label)
+                .style(style)
+                .selected(is_active)
+                .on_click_id(format!("db:view:{label}")),
+        );
     }
 
     let body = match spec.active_view {

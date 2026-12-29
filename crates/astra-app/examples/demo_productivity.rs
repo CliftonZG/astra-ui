@@ -388,9 +388,9 @@ fn main() {
         let bump = move || tick.update(|n| *n += 1);
 
         let header = HStack::new(8.0)
-            .push(button("Mail (3-Pane)").style(if active == SuiteTab::Mail { ButtonStyle::Primary } else { ButtonStyle::Secondary }).on_click(move || tab.set(SuiteTab::Mail)))
-            .push(button("Calendar (Week Grid)").style(if active == SuiteTab::Calendar { ButtonStyle::Primary } else { ButtonStyle::Secondary }).on_click(move || tab.set(SuiteTab::Calendar)))
-            .push(button("Finder (Miller Columns)").style(if active == SuiteTab::Finder { ButtonStyle::Primary } else { ButtonStyle::Secondary }).on_click(move || tab.set(SuiteTab::Finder)));
+            .push(button("Mail (3-Pane)").style(if active == SuiteTab::Mail { ButtonStyle::Primary } else { ButtonStyle::Secondary }).selected(active == SuiteTab::Mail).on_click(move || tab.set(SuiteTab::Mail)))
+            .push(button("Calendar (Week Grid)").style(if active == SuiteTab::Calendar { ButtonStyle::Primary } else { ButtonStyle::Secondary }).selected(active == SuiteTab::Calendar).on_click(move || tab.set(SuiteTab::Calendar)))
+            .push(button("Finder (Miller Columns)").style(if active == SuiteTab::Finder { ButtonStyle::Primary } else { ButtonStyle::Secondary }).selected(active == SuiteTab::Finder).on_click(move || tab.set(SuiteTab::Finder)));
 
         let mut root = VStack::new(12.0)
             .push(Text::new("Productivity & Communication Suite").font_size(18.0))

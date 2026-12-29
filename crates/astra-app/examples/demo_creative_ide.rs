@@ -34,6 +34,7 @@ fn main() {
         let tab_btn = |label: &'static str, target: StudioTab| {
             button(label)
                 .style(if tab == target { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                .selected(tab == target)
                 .on_click(move || active_tab.set(target))
         };
 

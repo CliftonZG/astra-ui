@@ -232,6 +232,9 @@ pub struct SnapshotChange {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SnapshotDiff {
     pub changed: bool,
+    /// True when rendered draw commands changed even if no semantic node/label changed (e.g. canvas redraw).
+    #[serde(default)]
+    pub display_list_changed: bool,
     pub entries: Vec<SnapshotChange>,
 }
 
@@ -288,6 +291,7 @@ pub fn diff_snapshots(before: &[SnapshotElement], after: &[SnapshotElement]) -> 
     }
     SnapshotDiff {
         changed: !entries.is_empty(),
+        display_list_changed: false,
         entries,
     }
 }
@@ -296,7 +300,10 @@ pub fn diff_snapshots(before: &[SnapshotElement], after: &[SnapshotElement]) -> 
 #[must_use]
 pub fn format_diff_text(diff: &SnapshotDiff) -> String {
     if !diff.changed {
-        return "diff: NO_OP (no semantic state, label, or element changes)".to_owned();
+        if diff.display_list_changed {
+            return "diff: CANVAS_ONLY (display list changed, no semantic diff)".to_owned();
+        }
+        return "diff: NO_OP (no semantic state, label, or display list changes)".to_owned();
     }
     let mut out = format!("diff: {} change(s)\n", diff.entries.len());
     for entry in &diff.entries {

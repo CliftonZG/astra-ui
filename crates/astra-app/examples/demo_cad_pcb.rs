@@ -86,8 +86,8 @@ fn main() {
         let bump = move || tick.update(|n| *n += 1);
 
         let tabs = HStack::new(8.0)
-            .push(button("CAD Vector Pen").style(if active == CadTab::Vector { ButtonStyle::Primary } else { ButtonStyle::Secondary }).on_click(move || tab.set(CadTab::Vector)))
-            .push(button("PCB Layout & Ratsnest").style(if active == CadTab::Pcb { ButtonStyle::Primary } else { ButtonStyle::Secondary }).on_click(move || tab.set(CadTab::Pcb)));
+            .push(button("CAD Vector Pen").style(if active == CadTab::Vector { ButtonStyle::Primary } else { ButtonStyle::Secondary }).selected(active == CadTab::Vector).on_click(move || tab.set(CadTab::Vector)))
+            .push(button("PCB Layout & Ratsnest").style(if active == CadTab::Pcb { ButtonStyle::Primary } else { ButtonStyle::Secondary }).selected(active == CadTab::Pcb).on_click(move || tab.set(CadTab::Pcb)));
 
         let mut root = VStack::new(10.0)
             .push(Text::new("Precision CAD / Vector & PCB Workbench").font_size(17.0))

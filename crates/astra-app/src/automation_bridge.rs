@@ -249,6 +249,12 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                     return AutomationResponse::NotFound { query: ref_id };
                 };
                 let (before, _) = build_snapshot(&self.app.astra, self.app.size, None, false);
+                let dl_before = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    format!("{:?}", self.app.astra.display_list().commands).hash(&mut h);
+                    h.finish()
+                };
                 let cx = bounds[0] + bounds[2] * 0.5;
                 let cy = bounds[1] + bounds[3] * 0.5;
                 let mut fired_id: Option<String> = None;
@@ -332,7 +338,14 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                     }
                 };
                 let (elements, refs) = build_snapshot(&self.app.astra, self.app.size, None, false);
-                let diff = diff_snapshots(&before, &elements);
+                let dl_after = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    format!("{:?}", self.app.astra.display_list().commands).hash(&mut h);
+                    h.finish()
+                };
+                let mut diff = diff_snapshots(&before, &elements);
+                diff.display_list_changed = dl_after != dl_before;
                 self.app.automation.record_trace(TraceEntry {
                     action: action.clone(),
                     target: ref_id.clone(),

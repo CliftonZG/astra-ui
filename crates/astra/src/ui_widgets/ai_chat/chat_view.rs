@@ -28,7 +28,7 @@ pub fn chat_sidebar_view(
     theme: &ThemeTokens,
 ) -> ViewNode {
     let mut col = vstack(8.0)
-        .push(button("+ New Chat").style(ButtonStyle::Primary))
+        .push(button("+ New Chat").style(ButtonStyle::Primary).on_click_id("ai_chat:new_chat"))
         .push(divider());
 
     if !projects.is_empty() {

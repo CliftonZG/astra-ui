@@ -33,21 +33,25 @@ fn main() {
             .push(
                 button("macOS")
                     .style(if active == PlatformFamily::MacOs { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == PlatformFamily::MacOs)
                     .on_click(move || family.set(PlatformFamily::MacOs)),
             )
             .push(
                 button("iOS")
                     .style(if active == PlatformFamily::IOs { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == PlatformFamily::IOs)
                     .on_click(move || family.set(PlatformFamily::IOs)),
             )
             .push(
                 button("Android")
                     .style(if active == PlatformFamily::Android { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == PlatformFamily::Android)
                     .on_click(move || family.set(PlatformFamily::Android)),
             )
             .push(
                 button("Windows")
                     .style(if active == PlatformFamily::Windows { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == PlatformFamily::Windows)
                     .on_click(move || family.set(PlatformFamily::Windows)),
             );
 

@@ -108,16 +108,19 @@ fn main() {
             .push(
                 button("SE Asia")
                     .style(if active == Corridor::SeAsia { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == Corridor::SeAsia)
                     .on_click(move || corridor.set(Corridor::SeAsia)),
             )
             .push(
                 button("Trans-Pacific")
                     .style(if active == Corridor::TransPacific { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == Corridor::TransPacific)
                     .on_click(move || corridor.set(Corridor::TransPacific)),
             )
             .push(
                 button("Europe Rail")
                     .style(if active == Corridor::Europe { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active == Corridor::Europe)
                     .on_click(move || corridor.set(Corridor::Europe)),
             )
             .push(
