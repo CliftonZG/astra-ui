@@ -86,3 +86,5 @@ pub mod terminal;
 pub mod productivity;
 #[cfg(feature = "trading")]
 pub mod trading;
+#[cfg(feature = "observability")]
+pub mod observability;

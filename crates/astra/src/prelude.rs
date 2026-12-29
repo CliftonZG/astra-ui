@@ -159,3 +159,10 @@ pub use crate::ui_widgets::trading::{
     CandlestickChartState, ChartOverlay, OrderBookState, OrderSide, OrderStatus, OrderTicket,
     OrderType, Position, PriceLevel, Timeframe, TradeFill, TradingDeskState, WorkingOrder,
 };
+#[cfg(feature = "observability")]
+pub use crate::ui_widgets::observability::{
+    hit_test_flamegraph, hit_test_trace_row, log_explorer_view, paint_flamegraph,
+    paint_trace_waterfall, span_inspector_view, FlameFrame, FlamegraphState, LogExplorerState,
+    LogLevel, LogRecord, SpanStatus, TraceSpan, TraceWaterfallState, FLAME_HEADER_H, FLAME_ROW_H,
+    TRACE_LABEL_W, TRACE_ROW_H, TRACE_RULER_H,
+};
