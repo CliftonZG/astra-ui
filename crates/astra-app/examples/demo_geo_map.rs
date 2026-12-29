@@ -83,7 +83,7 @@ fn corridor_data(c: Corridor) -> (&'static str, Vec<MapWaypoint>, Vec<MapRoute>)
 
 fn main() {
     let corridor = signal(Corridor::SeAsia);
-    let pad_deg = signal(6.0_f64);
+    let pad_deg = signal(6.0_f32);
 
     let cfg = AppConfig::default()
         .title("Astra UI — Interactive GIS & Geodesic Map Demo")
@@ -92,7 +92,7 @@ fn main() {
     run_app(cfg, move || {
         let theme = ThemeTokens::dark();
         let active = corridor.get();
-        let pad = pad_deg.get();
+        let pad = f64::from(pad_deg.get());
         let (title, waypoints, routes) = corridor_data(active);
 
         let coords: Vec<LatLon> = waypoints.iter().map(|w| w.coord).collect();
@@ -123,16 +123,8 @@ fn main() {
                     .selected(active == Corridor::Europe)
                     .on_click(move || corridor.set(Corridor::Europe)),
             )
-            .push(
-                button("Zoom In")
-                    .style(ButtonStyle::Secondary)
-                    .on_click(move || pad_deg.update(|p| *p = (*p - 3.0).clamp(0.0, 24.0))),
-            )
-            .push(
-                button("Zoom Out")
-                    .style(ButtonStyle::Secondary)
-                    .on_click(move || pad_deg.update(|p| *p = (*p + 3.0).clamp(0.0, 24.0))),
-            );
+            .push(txt!("Padding {:.0}°", pad).font_size(11.5).muted())
+            .push(slider_bind(pad_deg, 0.0, 24.0).width(150.0));
 
         let map = geo_map_view(&theme, "geo_map_live", 920.0, 440.0, vp, waypoints, routes);
 

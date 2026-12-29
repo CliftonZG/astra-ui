@@ -72,6 +72,7 @@ fn seed_waterfall() -> NetworkWaterfallState {
 
 fn main() {
     let tick = signal(0_u64);
+    let url_input = signal("/v1/deployments".to_owned());
     let req = Rc::new(RefCell::new(seed_request()));
     let resp = Rc::new(RefCell::new(seed_response()));
     let waterfall = Rc::new(RefCell::new(seed_waterfall()));
@@ -115,6 +116,7 @@ fn main() {
         );
 
         let toolbar = HStack::new(8.0)
+            .push(text_field_bind("Request path...", url_input).width(260.0))
             .push(button("Send Request").style(ButtonStyle::Primary).on_click({
                 let req = Rc::clone(&req);
                 let wf = Rc::clone(&waterfall);

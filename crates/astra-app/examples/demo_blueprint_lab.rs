@@ -39,7 +39,7 @@ fn main() {
     let preset = signal(0_u8);
     let running = signal(true);
     let sim_time = signal(12.4_f64);
-    let speed = signal(1.0_f64);
+    let speed = signal(1.0_f32);
 
     let cfg = AppConfig::default()
         .title("Astra UI — Blueprint Compiler & Lab Controls Demo")
@@ -50,34 +50,29 @@ fn main() {
         let active_preset = preset.get();
         let is_running = running.get();
         let t = sim_time.get();
-        let spd = speed.get();
+        let spd = f64::from(speed.get());
 
         let controls = HStack::new(8.0)
             .push(
                 button("Field Science Blueprint")
                     .style(if active_preset == 0 { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active_preset == 0)
                     .on_click(move || preset.set(0)),
             )
             .push(
                 button("Orbital Lab Blueprint")
                     .style(if active_preset == 1 { ButtonStyle::Primary } else { ButtonStyle::Ghost })
+                    .selected(active_preset == 1)
                     .on_click(move || preset.set(1)),
             )
-            .push(
-                button(if is_running { "Pause Sim" } else { "Resume Sim" })
-                    .style(ButtonStyle::Secondary)
-                    .on_click(move || running.update(|r| *r = !*r)),
-            )
+            .push(switch_bind("Running", running))
             .push(
                 button("Step +0.5s")
                     .style(ButtonStyle::Secondary)
-                    .on_click(move || sim_time.update(|v| *v += 0.5 * speed.get())),
+                    .on_click(move || sim_time.update(|v| *v += 0.5 * f64::from(speed.get()))),
             )
-            .push(
-                button("Speed 2x")
-                    .style(ButtonStyle::Ghost)
-                    .on_click(move || speed.update(|s| *s = if *s < 1.5 { 2.0 } else { 1.0 })),
-            );
+            .push(txt!("Speed {:.1}x", spd).font_size(11.5).muted())
+            .push(slider_bind(speed, 0.2, 4.0).width(140.0));
 
         let transport = sim_transport_bar(&theme, "lab_sim", is_running, spd, t);
         let deck = param_deck(

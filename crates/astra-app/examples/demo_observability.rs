@@ -104,6 +104,8 @@ fn seed_logs() -> LogExplorerState {
 
 fn main() {
     let tick = signal(0_u64);
+    let show_critical = signal(true);
+    let log_filter = signal(String::new());
     let trace = Rc::new(RefCell::new(seed_trace()));
     let flame = Rc::new(RefCell::new(seed_flamegraph()));
     let logs = Rc::new(RefCell::new(seed_logs()));
@@ -117,7 +119,9 @@ fn main() {
         let theme = ThemeTokens::dark();
         let bump = move || tick.update(|n| *n += 1);
 
+        trace.borrow_mut().highlight_critical_path = show_critical.get();
         let tr_draw = Rc::clone(&trace);
+        logs.borrow_mut().search_query = log_filter.get();
         let tr_ptr = Rc::clone(&trace);
         let trace_canvas = interactive_canvas_view(
             "obs_trace_waterfall",
@@ -207,6 +211,11 @@ fn main() {
             VStack::new(10.0)
                 .push(Text::new("Observability, APM & Profiler Studio").font_size(17.0))
                 .push(toolbar)
+                .push(
+                    HStack::new(12.0)
+                        .push(checkbox_bind("Critical Path", show_critical))
+                        .push(text_field_bind("Filter logs...", log_filter).width(240.0)),
+                )
                 .push(top_row)
                 .push(log_explorer_view(&logs.borrow(), &theme)),
         )

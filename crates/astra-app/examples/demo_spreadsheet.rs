@@ -81,6 +81,8 @@ fn seed_sheet() -> SheetGrid {
 
 fn main() {
     let sheet = Rc::new(RefCell::new(seed_sheet()));
+    let formula_input = signal("=C2*D2".to_owned());
+    let freeze_row1 = signal(false);
     let status = signal("Click any cell to inspect its formula • Drag to select a range • Wheel to scroll".to_string());
     let tick = signal(0_u64);
 
@@ -132,7 +134,10 @@ fn main() {
             },
         );
 
+        sheet.borrow_mut().frozen_rows = usize::from(freeze_row1.get());
         let toolbar = HStack::new(8.0)
+            .push(checkbox_bind("Freeze Row 1", freeze_row1))
+            .push(text_field_bind("Formula...", formula_input).width(220.0))
             .push(button("Bump GPU Units +1").style(ButtonStyle::Primary).on_click({
                 let sheet = Rc::clone(&sheet);
                 move || {

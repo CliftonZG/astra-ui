@@ -249,14 +249,18 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                     return AutomationResponse::NotFound { query: ref_id };
                 };
                 let (before, _) = build_snapshot(&self.app.astra, self.app.size, None, false);
+                let cx = bounds[0] + bounds[2] * 0.5;
+                let cy = bounds[1] + bounds[3] * 0.5;
+                // Settle hover state before capturing baseline display list so pure hover tint
+                // changes never masquerade as a button-click visual update.
+                let _ = self.app.astra.dispatch_event(UiEvent::PointerMove { x: cx, y: cy });
+                self.app.render_now();
                 let dl_before = {
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     format!("{:?}", self.app.astra.display_list().commands).hash(&mut h);
                     h.finish()
                 };
-                let cx = bounds[0] + bounds[2] * 0.5;
-                let cy = bounds[1] + bounds[3] * 0.5;
                 let mut fired_id: Option<String> = None;
                 let msg = match action.as_str() {
                     "click" | "toggle" | "focus" => {
