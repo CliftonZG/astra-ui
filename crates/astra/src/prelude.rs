@@ -152,3 +152,10 @@ pub use crate::ui_widgets::productivity::{
     CalendarEvent, CalendarHit, CalendarWeekState, FsEntryKind, FsNode, MailMessage, MailState,
     MailThread, MailboxKind, MillerBrowserState, CAL_HEADER_H, CAL_TIME_GUTTER_W,
 };
+#[cfg(feature = "trading")]
+pub use crate::ui_widgets::trading::{
+    compute_sma, compute_vwap, hit_test_candle, order_book_ladder_view, order_ticket_view,
+    paint_candlestick_chart, paint_depth_chart, positions_blotter_view, trade_tape_view, Candle,
+    CandlestickChartState, ChartOverlay, OrderBookState, OrderSide, OrderStatus, OrderTicket,
+    OrderType, Position, PriceLevel, Timeframe, TradeFill, TradingDeskState, WorkingOrder,
+};

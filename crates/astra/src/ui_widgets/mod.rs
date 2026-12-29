@@ -84,3 +84,5 @@ pub mod video_nle;
 pub mod terminal;
 #[cfg(feature = "productivity")]
 pub mod productivity;
+#[cfg(feature = "trading")]
+pub mod trading;

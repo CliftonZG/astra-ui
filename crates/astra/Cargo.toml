@@ -25,6 +25,7 @@ full = [
     "video-nle",
     "terminal",
     "productivity",
+    "trading",
 ]
 classics = []
 whiteboard = []
@@ -43,6 +44,7 @@ spreadsheet = []
 video-nle = []
 terminal = []
 productivity = []
+trading = []
 hot-reload = ["astra-devtools/hot-reload", "astra-macros/hot-reload"]
 
 [dependencies]
