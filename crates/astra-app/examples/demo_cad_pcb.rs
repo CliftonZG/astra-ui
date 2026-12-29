@@ -72,6 +72,7 @@ fn seed_pcb() -> PcbBoardState {
 fn main() {
     let tab = signal(CadTab::Vector);
     let tick = signal(0_u64);
+    let ortho = signal(false);
     let cad = Rc::new(RefCell::new(seed_cad()));
     let pcb = Rc::new(RefCell::new(seed_pcb()));
 
@@ -117,15 +118,9 @@ fn main() {
                 },
             );
 
+            cad.borrow_mut().ortho_lock = ortho.get();
             let tools = HStack::new(8.0)
-                .push(button("Toggle Ortho Lock").style(ButtonStyle::Primary).on_click({
-                    let cad = Rc::clone(&cad);
-                    move || {
-                        let mut c = cad.borrow_mut();
-                        c.ortho_lock = !c.ortho_lock;
-                        bump();
-                    }
-                }))
+                .push(checkbox_bind("Ortho Lock", ortho))
                 .push(button("Toggle Closed Path").style(ButtonStyle::Secondary).on_click({
                     let cad = Rc::clone(&cad);
                     move || {

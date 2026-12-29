@@ -59,6 +59,7 @@ fn main() {
     let mux = Rc::new(RefCell::new(seed_mux()));
     let tick = signal(0_u64);
 
+    let cmd_input = signal(String::new());
     let cfg = AppConfig::default()
         .title("Astra UI — Ghostty / Warp / tmux Terminal Multiplexer")
         .size(1140.0, 660.0);
@@ -130,6 +131,28 @@ fn main() {
                 }
             }));
 
+        let cmd_row = HStack::new(8.0)
+            .push(text_field_bind("Type command...", cmd_input).width(320.0))
+            .push(button("Run").style(ButtonStyle::Primary).on_click({
+                let mux = Rc::clone(&mux);
+                move || {
+                    let line = cmd_input.get();
+                    if !line.trim().is_empty() {
+                        if let Some(b) = mux.borrow_mut().active_buffer_mut() {
+                            append_command_block(
+                                b,
+                                "~/astra-ui",
+                                &line,
+                                "\x1b[32mexecuted\x1b[0m\n",
+                                0,
+                                12,
+                            );
+                        }
+                        cmd_input.set(String::new());
+                        tick.update(|n| *n += 1);
+                    }
+                }
+            }));
         let m_ref = mux.borrow();
         let blocks = m_ref
             .active_buffer()
@@ -141,6 +164,7 @@ fn main() {
         VStack::new(10.0)
             .push(Text::new("Terminal Emulator & Multiplexer • ANSI TrueColor • Warp Blocks • tmux Splits").font_size(15.0))
             .push(toolbar)
+            .push(cmd_row)
             .push(HStack::new(14.0).push(term_canvas).push(blocks_rail))
             .push(status_bar)
             .pad(16.0)

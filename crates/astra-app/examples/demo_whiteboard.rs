@@ -107,15 +107,32 @@ fn main() {
             },
         );
 
+        let cur_tool = editor.borrow().tool;
         let toolbar = HStack::new(8.0)
-            .push(button("Select").style(ButtonStyle::Primary).on_click({
-                let editor = Rc::clone(&editor);
-                move || editor.borrow_mut().tool = BoardTool::Select
-            }))
-            .push(button("Hand (Pan)").style(ButtonStyle::Secondary).on_click({
-                let editor = Rc::clone(&editor);
-                move || editor.borrow_mut().tool = BoardTool::Hand
-            }))
+            .push(
+                button("Select")
+                    .style(if cur_tool == BoardTool::Select { ButtonStyle::Primary } else { ButtonStyle::Secondary })
+                    .selected(cur_tool == BoardTool::Select)
+                    .on_click({
+                        let editor = Rc::clone(&editor);
+                        move || {
+                            editor.borrow_mut().tool = BoardTool::Select;
+                            tick.update(|n| *n += 1);
+                        }
+                    }),
+            )
+            .push(
+                button("Hand (Pan)")
+                    .style(if cur_tool == BoardTool::Hand { ButtonStyle::Primary } else { ButtonStyle::Secondary })
+                    .selected(cur_tool == BoardTool::Hand)
+                    .on_click({
+                        let editor = Rc::clone(&editor);
+                        move || {
+                            editor.borrow_mut().tool = BoardTool::Hand;
+                            tick.update(|n| *n += 1);
+                        }
+                    }),
+            )
             .push(button("+ Sticky Note").style(ButtonStyle::Secondary).on_click({
                 let editor = Rc::clone(&editor);
                 move || {

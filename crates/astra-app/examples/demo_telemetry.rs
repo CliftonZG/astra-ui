@@ -49,6 +49,7 @@ fn seed_gauges() -> Vec<RadialGaugeSpec> {
 fn main() {
     let tick = signal(0_u64);
     let phase = signal(4.0_f32);
+    let throttle = signal(72.0_f32);
     let monitor = Rc::new(RefCell::new(seed_monitor()));
     let att = Rc::new(RefCell::new(AttitudeState::default()));
     let gauges = Rc::new(RefCell::new(seed_gauges()));
@@ -133,15 +134,25 @@ fn main() {
                 }
             }));
 
+        {
+            let th = throttle.get();
+            let mut g = gauges.borrow_mut();
+            g[0].value = th;
+            g[1].value = 420.0 + (th / 108.0) * 560.0;
+        }
         let instruments_row = HStack::new(14.0)
             .push(pfd_canvas)
             .push(g0_canvas)
             .push(g1_canvas);
+        let throttle_bar = HStack::new(10.0)
+            .push(txt!("Throttle {:.0}%", throttle.get()).font_size(11.5).muted())
+            .push(slider_bind(throttle, 0.0, 108.0).width(220.0));
 
         container(
             VStack::new(10.0)
                 .push(Text::new("Real-Time Telemetry, Medical Waveforms & Instrument Cluster").font_size(17.0))
                 .push(toolbar)
+                .push(throttle_bar)
                 .push(telemetry_status_strip_view(&att.borrow(), &gauges.borrow(), &theme))
                 .push(wave_canvas)
                 .push(instruments_row),

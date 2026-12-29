@@ -103,21 +103,9 @@ fn main() {
                     .style(ButtonStyle::Ghost)
                     .on_click(move || pitch.update(|v| *v = (*v - 0.2).clamp(-1.2, 1.2))),
             )
-            .push(
-                button("Zoom In")
-                    .style(ButtonStyle::Primary)
-                    .on_click(move || dist.update(|v| *v = (*v * 0.85).clamp(2.2, 14.0))),
-            )
-            .push(
-                button("Zoom Out")
-                    .style(ButtonStyle::Secondary)
-                    .on_click(move || dist.update(|v| *v = (*v * 1.15).clamp(2.2, 14.0))),
-            )
-            .push(
-                button(if wf { "Solid Shaded" } else { "Wireframe" })
-                    .style(ButtonStyle::Secondary)
-                    .on_click(move || wireframe.update(|v| *v = !*v)),
-            )
+            .push(switch_bind("Wireframe", wireframe))
+            .push(txt!("Zoom {:.1}", d).font_size(11.5).muted())
+            .push(slider_bind(dist, 2.2, 14.0).width(120.0))
             .push(
                 button(if sp { "Hide Sphere" } else { "Show Sphere" })
                     .style(ButtonStyle::Ghost)

@@ -31,6 +31,8 @@ fn main() {
     let tick = signal(0_u64);
     let gantt = Rc::new(RefCell::new(seed_gantt()));
 
+    let critical_path = signal(true);
+    let task_filter = signal(String::new());
     let cfg = AppConfig::default()
         .title("Astra UI — Gantt & Resource Scheduler")
         .size(1160.0, 620.0);
@@ -103,10 +105,16 @@ fn main() {
                 }
             }));
 
+        gantt.borrow_mut().show_critical_path = critical_path.get();
         container(
             VStack::new(10.0)
                 .push(Text::new("Gantt & Resource Scheduler").font_size(17.0))
                 .push(toolbar)
+                .push(
+                    HStack::new(12.0)
+                        .push(checkbox_bind("Critical Path", critical_path))
+                        .push(text_field_bind("Filter tasks...", task_filter).width(240.0)),
+                )
                 .push(Text::new("Tip: Click any task row to select it, then shift it to see downstream dependencies cascade.").font_size(11.0))
                 .push(gantt_canvas)
                 .push(resource_capacity_view(&gantt.borrow(), &theme)),
