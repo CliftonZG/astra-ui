@@ -59,6 +59,10 @@ impl AstraApp {
             },
         );
 
+        if let Some(out) = target_id.and_then(|id| self.slider_at(id, x)) {
+            return out;
+        }
+
         EventOutcome {
             action: None,
             needs_redraw: target_id.is_some() || focus_changed,
@@ -73,10 +77,14 @@ impl AstraApp {
         let moved = (touch.last_x - x).abs() > f32::EPSILON || (touch.last_y - y).abs() > f32::EPSILON;
         touch.last_x = x;
         touch.last_y = y;
+        let target_id = touch.target_id;
+        if let Some(out) = target_id.and_then(|id| self.slider_at(id, x)) {
+            return out;
+        }
         EventOutcome {
             action: None,
-            needs_redraw: moved && touch.target_id.is_some(),
-            handled: touch.target_id.is_some(),
+            needs_redraw: moved && target_id.is_some(),
+            handled: target_id.is_some(),
         }
     }
 

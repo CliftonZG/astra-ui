@@ -5,9 +5,8 @@ use crate::scope::ReactiveRuntime;
 /// Runs `f` while coalescing subscriber notifications until the outermost batch completes.
 pub fn batch<R>(runtime: &ReactiveRuntime, f: impl FnOnce() -> R) -> R {
     runtime.enter_batch();
-    let result = f();
-    runtime.exit_batch();
-    result
+    let _restore = crate::scope::on_drop(|| runtime.exit_batch());
+    f()
 }
 
 /// Alias for [`batch`] emphasizing atomic multi-signal state transitions.

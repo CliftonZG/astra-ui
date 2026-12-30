@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+mod defaults;
+
 pub(crate) const PRIMARY_FONT_COUNT: usize = 8;
 pub(crate) const FALLBACK_SLOT_BASE: u8 = 16;
 
@@ -32,30 +34,7 @@ const FALLBACK_FAMILIES: &[&str] = &[
 ];
 
 #[cfg(test)]
-#[test]
-fn installed_meslo_resolves_powerline_and_private_use_symbols() {
-    let mut db = Database::new();
-    db.load_system_fonts();
-    if !db
-        .faces()
-        .any(|face| face.families.iter().any(|(name, _)| name == "MesloLGS NF"))
-    {
-        return;
-    }
-    let fallbacks = load_system_fallbacks_all();
-    for ch in [
-        '\u{e0b0}', '\u{e0b2}', '\u{f017}', '\u{f07c}', '\u{f113}', '\u{f126}', '\u{f179}',
-    ] {
-        assert!(
-            fallbacks.iter().any(|(_, font)| {
-                rustybuzz::Face::from_slice(&font.data, font.index)
-                    .and_then(|face| face.glyph_index(ch))
-                    .is_some()
-            }),
-            "missing fallback for {ch:?}"
-        );
-    }
-}
+mod tests;
 
 #[cfg(target_os = "android")]
 const ANDROID_SYSTEM_FONTS: &[&str] = &[
@@ -227,7 +206,14 @@ pub(crate) fn load_system_fonts() -> (
     [Option<LoadedFont>; PRIMARY_FONT_COUNT],
     Vec<(u8, LoadedFont)>,
 ) {
-    let loaded = load_system_fonts_uncached();
+    let mut loaded = load_system_fonts_uncached();
+    if loaded.primary[0].is_none() {
+        loaded.primary[0] = Some(LoadedFont {
+            data: FontBytes::Mapped(Arc::new(crate::FALLBACK_SANS)),
+            index: 0,
+            weight: None,
+        });
+    }
     (loaded.primary, loaded.fallbacks)
 }
 
@@ -237,6 +223,7 @@ fn load_system_fonts_uncached() -> SystemFonts {
     #[cfg(target_os = "android")]
     db.load_fonts_dir("/system/fonts");
 
+    defaults::resolve_generic_families(&mut db);
     let sans = load_first_matching(
         &db,
         &[
@@ -472,7 +459,10 @@ fn load_first_matching(
 }
 
 fn load_query(db: &Database, query: &Query<'_>) -> Option<(ID, LoadedFont)> {
-    let id = db.query(query)?;
+    load_face(db, db.query(query)?)
+}
+
+fn load_face(db: &Database, id: ID) -> Option<(ID, LoadedFont)> {
     let face = db.face(id)?;
     let index = face.index;
     let data = match &face.source {

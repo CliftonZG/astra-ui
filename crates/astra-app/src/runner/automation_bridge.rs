@@ -2,7 +2,7 @@
 //!
 //! When `ASTRA_DEVTOOLS_PORT` is unset (the default), zero threads and zero sockets are created.
 //! When set (e.g. `ASTRA_DEVTOOLS_PORT=7878`), binds a loopback-only [`DevtoolsServer`] whose waker
-//! pokes the winit event loop only when a command arrives (0% idle CPU).
+//! wakes the winit event loop only when a command arrives.
 
 use astra::events::{KeyMods, PointerButton, UiEvent};
 use astra::AstraApp;
@@ -11,8 +11,7 @@ use astra_devtools::{
     AutomationHandler, AutomationNode, AutomationResponse, DevtoolsServer, SnapshotElement,
     TraceEntry,
 };
-use astra_platform::SemanticsRole;
-use astra_widgets::{invoke_click_handler, View};
+use astra_widgets::View;
 use std::collections::BTreeMap;
 
 type RefMap = BTreeMap<String, (u64, [f32; 4])>;
@@ -63,127 +62,9 @@ impl AutomationState {
     }
 }
 
-fn actions_for_role(role: SemanticsRole, disabled: bool, has_hit_target: bool) -> Vec<String> {
-    if disabled {
-        return Vec::new();
-    }
-    let mut actions = Vec::new();
-    match role {
-        SemanticsRole::Button | SemanticsRole::Tab | SemanticsRole::Link => {
-            actions.push("click".into());
-            actions.push("hover".into());
-        }
-        SemanticsRole::Checkbox | SemanticsRole::Switch => {
-            actions.push("click".into());
-            actions.push("toggle".into());
-            actions.push("hover".into());
-        }
-        SemanticsRole::TextField => {
-            actions.push("click".into());
-            actions.push("type".into());
-            actions.push("focus".into());
-        }
-        SemanticsRole::Slider | SemanticsRole::Splitter => {
-            actions.push("click".into());
-            actions.push("hover".into());
-        }
-        _ if has_hit_target => {
-            actions.push("click".into());
-            actions.push("hover".into());
-        }
-        _ => {}
-    }
-    actions
-}
-
-fn role_name(role: SemanticsRole) -> String {
-    match role {
-        SemanticsRole::Window => "window",
-        SemanticsRole::Group => "group",
-        SemanticsRole::Text => "text",
-        SemanticsRole::Button => "button",
-        SemanticsRole::TextField => "textbox",
-        SemanticsRole::Checkbox => "checkbox",
-        SemanticsRole::Switch => "switch",
-        SemanticsRole::Slider => "slider",
-        SemanticsRole::List => "list",
-        SemanticsRole::ListItem => "listitem",
-        SemanticsRole::Link => "link",
-        SemanticsRole::Dialog => "dialog",
-        SemanticsRole::Splitter => "splitter",
-        SemanticsRole::Tab => "tab",
-        SemanticsRole::TabList => "tablist",
-    }
-    .to_owned()
-}
-
-fn sanitize_label(raw: &str) -> String {
-    if (raw.starts_with("V,") || raw.starts_with("H,")) && raw.split(',').count() >= 6 {
-        "scroll".to_owned()
-    } else {
-        raw.to_owned()
-    }
-}
-
-pub(crate) fn build_snapshot(
-    astra: &AstraApp,
-    viewport: (f32, f32),
-    filter: Option<&str>,
-    interactive_only: bool,
-) -> (Vec<SnapshotElement>, RefMap) {
-    let filter_lc = filter.map(|s| s.to_ascii_lowercase());
-    let hovered_id = astra.hit_targets.hovered_id();
-    let mut elements = Vec::new();
-    let mut ref_map = BTreeMap::new();
-    let mut next_ref = 1usize;
-
-    for (&id, node) in astra.semantics.iter() {
-        let bounds = node
-            .bounds
-            .map(|[x, y, w, h]| [x as f32, y as f32, w as f32, h as f32])
-            .or_else(|| {
-                astra
-                    .layout
-                    .rect(id)
-                    .map(|r| [r.x, r.y, r.width, r.height])
-            })
-            .unwrap_or([0.0, 0.0, 0.0, 0.0]);
-        let has_hit = astra.hit_targets.target_by_id(id).is_some();
-        let actions = actions_for_role(node.role, node.state.disabled, has_hit);
-        if interactive_only && actions.is_empty() {
-            continue;
-        }
-        let role = role_name(node.role);
-        let label = sanitize_label(&node.label);
-        if let Some(ref f) = filter_lc {
-            let match_label = label.to_ascii_lowercase().contains(f);
-            let match_role = role.contains(f);
-            if !match_label && !match_role {
-                continue;
-            }
-        }
-        let [x, y, w, h] = bounds;
-        let clipped = x < -1.0 || y < -1.0 || x + w > viewport.0 + 1.0 || y + h > viewport.1 + 1.0;
-        let ref_id = format!("e{next_ref}");
-        next_ref += 1;
-        ref_map.insert(ref_id.clone(), (id, bounds));
-        elements.push(SnapshotElement {
-            ref_id,
-            id,
-            role,
-            label,
-            bounds,
-            focused: node.state.focused,
-            selected: node.state.selected.unwrap_or(false),
-            checked: node.state.checked,
-            disabled: node.state.disabled,
-            hovered: hovered_id == Some(id),
-            clipped,
-            actions,
-        });
-    }
-    (elements, ref_map)
-}
+mod capture;
+mod snapshot;
+use snapshot::build_snapshot;
 
 impl<V: View, B: FnMut() -> V> crate::ManagedApp<B> {
     pub(crate) fn poll_devtools(&mut self) {
@@ -204,19 +85,15 @@ impl<V: View, B: FnMut() -> V> LiveAutomationHost<'_, B> {
     fn click_center(&mut self, bounds: [f32; 4]) -> Option<String> {
         let cx = bounds[0] + bounds[2] * 0.5;
         let cy = bounds[1] + bounds[3] * 0.5;
-        let _ = self.app.astra.dispatch_event(UiEvent::PointerMove { x: cx, y: cy });
-        let out = self.app.astra.dispatch_event(UiEvent::PointerButtonDown {
+        self.app.dispatch(UiEvent::PointerMove { x: cx, y: cy });
+        let out = self.app.dispatch(UiEvent::PointerButtonDown {
             x: cx,
             y: cy,
             button: PointerButton::Primary,
             click_count: 1,
         });
-        let action = out.action.clone();
-        if let Some(ref id) = action {
-            let _ = invoke_click_handler(id);
-        }
-        self.app.render_now();
-        action
+        self.app.dispatch(UiEvent::PointerUp);
+        out.action
     }
 }
 
@@ -253,8 +130,7 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                 let cy = bounds[1] + bounds[3] * 0.5;
                 // Settle hover state before capturing baseline display list so pure hover tint
                 // changes never masquerade as a button-click visual update.
-                let _ = self.app.astra.dispatch_event(UiEvent::PointerMove { x: cx, y: cy });
-                self.app.render_now();
+                self.app.dispatch(UiEvent::PointerMove { x: cx, y: cy });
                 let dl_before = {
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -271,68 +147,56 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                         )
                     }
                     "double_click" => {
-                        let out = self.app.astra.dispatch_event(UiEvent::PointerButtonDown {
+                        let out = self.app.dispatch(UiEvent::PointerButtonDown {
                             x: cx,
                             y: cy,
                             button: PointerButton::Primary,
                             click_count: 2,
                         });
-                        fired_id = out.action.clone();
-                        if let Some(ref id) = fired_id {
-                            let _ = invoke_click_handler(id);
-                        }
-                        self.app.render_now();
+                        fired_id = out.action;
+                        self.app.dispatch(UiEvent::PointerUp);
                         format!("double_click {ref_id}")
                     }
                     "right_click" => {
-                        let out = self.app.astra.dispatch_event(UiEvent::PointerButtonDown {
+                        let out = self.app.dispatch(UiEvent::PointerButtonDown {
                             x: cx,
                             y: cy,
                             button: PointerButton::Secondary,
                             click_count: 1,
                         });
-                        fired_id = out.action.clone();
-                        if let Some(ref id) = fired_id {
-                            let _ = invoke_click_handler(id);
-                        }
-                        self.app.render_now();
+                        fired_id = out.action;
                         format!("right_click {ref_id}")
                     }
                     "drag" => {
                         let ddx = dx.unwrap_or(40.0);
                         let ddy = dy.unwrap_or(0.0);
-                        let _ = self.app.astra.dispatch_event(UiEvent::PointerDown { x: cx, y: cy });
-                        let _ = self
-                            .app
-                            .astra
-                            .dispatch_event(UiEvent::PointerMove { x: cx + ddx, y: cy + ddy });
-                        let _ = self.app.astra.dispatch_event(UiEvent::PointerUp);
-                        self.app.render_now();
+                        self.app.dispatch(UiEvent::PointerDown { x: cx, y: cy });
+                        self.app.dispatch(UiEvent::PointerMove {
+                            x: cx + ddx,
+                            y: cy + ddy,
+                        });
+                        self.app.dispatch(UiEvent::PointerUp);
                         format!("dragged {ref_id} by ({ddx:.0}, {ddy:.0})")
                     }
                     "hover" => {
-                        let _ = self.app.astra.dispatch_event(UiEvent::PointerMove { x: cx, y: cy });
-                        self.app.render_now();
                         format!("hovered {ref_id}")
                     }
                     "type" => {
                         fired_id = self.click_center(bounds);
                         let payload = text.unwrap_or_default();
-                        let _ = self.app.astra.dispatch_event(UiEvent::Text(
+                        self.app.dispatch(UiEvent::Text(
                             astra::text_input::TextInputEvent::Insert(payload.clone()),
                         ));
-                        self.app.render_now();
-                        format!("typed {} chars into {ref_id}", payload.len())
+                        format!("typed {} chars into {ref_id}", payload.chars().count())
                     }
                     "scroll" => {
-                        let _ = self.app.astra.dispatch_event(UiEvent::Scroll {
+                        self.app.dispatch(UiEvent::Scroll {
                             x: cx,
                             y: cy,
                             dx: dx.unwrap_or(0.0),
                             dy: dy.unwrap_or(-120.0),
                             phase: astra_widgets::ScrollPhase::Moved,
                         });
-                        self.app.render_now();
                         format!("scrolled {ref_id}")
                     }
                     other => {
@@ -437,10 +301,10 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                 }
             }
             AutomationCommand::InputText { text } => {
-                let _ = self.app.astra.dispatch_event(UiEvent::Text(
-                    astra::text_input::TextInputEvent::Insert(text),
-                ));
-                self.app.render_now();
+                self.app
+                    .dispatch(UiEvent::Text(astra::text_input::TextInputEvent::Insert(
+                        text,
+                    )));
                 AutomationResponse::Ok {
                     message: "text injected".into(),
                 }
@@ -451,7 +315,7 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                 shift,
                 alt,
             } => {
-                let _ = self.app.astra.dispatch_event(UiEvent::KeyDown {
+                self.app.dispatch(UiEvent::KeyDown {
                     key: key.clone(),
                     mods: KeyMods {
                         primary,
@@ -459,20 +323,18 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
                         alt,
                     },
                 });
-                self.app.render_now();
                 AutomationResponse::Ok {
                     message: format!("key_down '{key}'"),
                 }
             }
             AutomationCommand::Scroll { x, y, dx, dy } => {
-                let _ = self.app.astra.dispatch_event(UiEvent::Scroll {
+                self.app.dispatch(UiEvent::Scroll {
                     x,
                     y,
                     dx,
                     dy,
                     phase: astra_widgets::ScrollPhase::Moved,
                 });
-                self.app.render_now();
                 AutomationResponse::Ok {
                     message: format!("scrolled ({dx}, {dy})"),
                 }
@@ -486,20 +348,13 @@ impl<V: View, B: FnMut() -> V> AutomationHandler for LiveAutomationHost<'_, B> {
             }
             AutomationCommand::GetMetrics => AutomationResponse::Metrics {
                 node_count: self.app.astra.semantics.len(),
-                frame_ms: self
-                    .app
-                    .astra
-                    .devtools
-                    .last_frame()
-                    .map_or(0.0, |f| f.nodes_repainted as f64),
+                frame_ms: self.app.last_frame_ms,
                 hit_target_count: self.app.astra.hit_targets.len(),
             },
-            AutomationCommand::CaptureScreenshot { path, .. } => AutomationResponse::Screenshot {
-                width: self.app.size.0 as u32,
-                height: self.app.size.1 as u32,
-                pixel_hash: 0,
-                path,
-            },
+            AutomationCommand::CaptureScreenshot { path, scale } => {
+                capture::screenshot(self.app, path, scale)
+                    .unwrap_or_else(|message| AutomationResponse::Error { message })
+            }
         }
     }
 }

@@ -1,7 +1,45 @@
 //! Retained property edits and placement-only movement of cached branches.
-use crate::{LayoutNode, LayoutTree};
+use crate::{Constraints, LayoutNode, LayoutStats, LayoutTree};
 
 impl LayoutTree {
+    /// Lay out a tree containing leaves whose height depends on their allocated width.
+    /// `measure(id, content_width)` returns the content height without padding, or
+    /// `None` to keep the current height. Only changed leaves need measurement.
+    pub fn compute_layout_with_measure(
+        &mut self,
+        root: u64,
+        constraints: Constraints,
+        mut measure: impl FnMut(u64, f32) -> Option<f32>,
+    ) -> LayoutStats {
+        let mut stats = self.compute_layout(root, constraints);
+        // Flex can measure a leaf before shrinking it. Use only the final width.
+        self.width_dependent.sort_unstable();
+        self.width_dependent.dedup();
+        let mut changed = false;
+        for index in 0..self.width_dependent.len() {
+            let id = self.width_dependent[index];
+            let Some(node) = self.nodes.get_mut(&id) else {
+                continue;
+            };
+            let padding = node.resolved_padding(node.cached_rtl);
+            let width = (node.rect.width - padding.left - padding.right).max(0.);
+            let Some(height) = measure(id, width) else {
+                continue;
+            };
+            if height.is_finite() && (node.intrinsic_size.1 - height).abs() > 0.001 {
+                node.intrinsic_size.1 = height.max(0.);
+                self.bubble_dirty(id);
+                changed = true;
+            }
+        }
+        if changed {
+            let second = self.compute_layout(root, constraints);
+            stats.recomputed += second.recomputed;
+            stats.cached += second.cached;
+        }
+        stats
+    }
+
     /// Remove one node and detach its links. Descendants are not removed implicitly.
     pub fn remove(&mut self, id: u64) -> bool {
         let Some(node) = self.nodes.remove(&id) else {

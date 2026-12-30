@@ -59,6 +59,12 @@ pub fn submit_rgba_image(id: u64, width: u32, height: u32, rgba: Vec<u8>) -> boo
     true
 }
 
+pub(crate) fn has_pending() -> bool {
+    PENDING_IMAGES
+        .get()
+        .is_some_and(|queue| queue.lock().is_ok_and(|items| !items.is_empty()))
+}
+
 /// Drains all pending RGBA8 uploads without allocating when the queue is empty.
 #[must_use]
 pub fn take_pending_rgba_images() -> Vec<PendingRgbaImage> {

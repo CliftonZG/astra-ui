@@ -2,7 +2,7 @@
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// Unique identifier for a reactive ownership scope.
@@ -10,7 +10,7 @@ use std::rc::Rc;
 pub struct ScopeId(pub u64);
 
 /// Unique identifier for a reactive computation (memo or effect).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ComputationId(pub u64);
 
 /// Unique identifier for a reactive signal source.
@@ -20,6 +20,27 @@ pub struct SignalId(pub u64);
 type CleanupFn = Box<dyn FnOnce()>;
 type NotifyFn = Rc<dyn Fn()>;
 
+// Derived values settle before observers run. IDs make tie-breaking deterministic.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Phase {
+    Derive,
+    Effect,
+}
+
+pub(crate) struct OnDrop<F: FnOnce()>(Option<F>);
+
+pub(crate) fn on_drop<F: FnOnce()>(restore: F) -> OnDrop<F> {
+    OnDrop(Some(restore))
+}
+
+impl<F: FnOnce()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(restore) = self.0.take() {
+            restore();
+        }
+    }
+}
+
 #[derive(Default)]
 struct ScopeRecord {
     parent: Option<ScopeId>,
@@ -27,7 +48,6 @@ struct ScopeRecord {
     cleanups: Vec<CleanupFn>,
     computations: Vec<ComputationId>,
     contexts: HashMap<TypeId, Rc<dyn Any>>,
-    disposed: bool,
 }
 
 #[derive(Default)]
@@ -39,10 +59,10 @@ struct Inner {
     observer_stack: Vec<ComputationId>,
     signal_subscribers: HashMap<SignalId, HashSet<ComputationId>>,
     computation_sources: HashMap<ComputationId, HashSet<SignalId>>,
-    computation_notifiers: HashMap<ComputationId, NotifyFn>,
+    computation_notifiers: HashMap<ComputationId, (Phase, NotifyFn)>,
     batch_depth: usize,
-    pending_notifiers: Vec<ComputationId>,
-    pending_set: HashSet<ComputationId>,
+    pending: BTreeSet<(Phase, ComputationId)>,
+    flushing: bool,
 }
 
 /// Shared handle to a single-threaded reactive runtime graph.
@@ -82,20 +102,14 @@ impl ReactiveRuntime {
     /// Returns `true` if `scope` exists and has not been disposed.
     #[must_use]
     pub fn is_scope_alive(&self, scope: ScopeId) -> bool {
-        self.inner
-            .borrow()
-            .scopes
-            .get(&scope)
-            .is_some_and(|s| !s.disposed)
+        self.inner.borrow().scopes.contains_key(&scope)
     }
 
     /// Registers a deterministic cleanup callback bound to `scope`.
     pub fn on_cleanup(&self, scope: ScopeId, cleanup: impl FnOnce() + 'static) {
         let mut inner = self.inner.borrow_mut();
         if let Some(record) = inner.scopes.get_mut(&scope) {
-            if !record.disposed {
-                record.cleanups.push(Box::new(cleanup));
-            }
+            record.cleanups.push(Box::new(cleanup));
         }
     }
 
@@ -124,29 +138,24 @@ impl ReactiveRuntime {
 
     /// Disposes `scope`, all descendant scopes, their computations, and runs cleanups in LIFO order.
     pub fn dispose_scope(&self, scope: ScopeId) {
-        let (children, cleanups, computations) = {
+        let record = {
             let mut inner = self.inner.borrow_mut();
-            let Some(record) = inner.scopes.get_mut(&scope) else {
+            let Some(record) = inner.scopes.remove(&scope) else {
                 return;
             };
-            if record.disposed {
-                return;
+            if let Some(parent) = record.parent.and_then(|id| inner.scopes.get_mut(&id)) {
+                parent.children.retain(|id| *id != scope);
             }
-            record.disposed = true;
-            let children = std::mem::take(&mut record.children);
-            let cleanups = std::mem::take(&mut record.cleanups);
-            let computations = std::mem::take(&mut record.computations);
-            record.contexts.clear();
-            (children, cleanups, computations)
+            record
         };
 
-        for child in children {
+        for child in record.children {
             self.dispose_scope(child);
         }
-        for comp in computations {
+        for comp in record.computations {
             self.detach_computation(comp);
         }
-        for cleanup in cleanups.into_iter().rev() {
+        for cleanup in record.cleanups.into_iter().rev() {
             cleanup();
         }
     }
@@ -157,13 +166,18 @@ impl ReactiveRuntime {
         SignalId(inner.next_signal_id)
     }
 
-    pub(crate) fn alloc_computation(&self, scope: ScopeId, notifier: NotifyFn) -> ComputationId {
+    pub(crate) fn alloc_computation(
+        &self,
+        scope: ScopeId,
+        phase: Phase,
+        notifier: NotifyFn,
+    ) -> ComputationId {
         let mut inner = self.inner.borrow_mut();
         inner.next_computation_id += 1;
         let id = ComputationId(inner.next_computation_id);
-        inner.computation_notifiers.insert(id, notifier);
         if let Some(record) = inner.scopes.get_mut(&scope) {
             record.computations.push(id);
+            inner.computation_notifiers.insert(id, (phase, notifier));
         }
         id
     }
@@ -187,42 +201,42 @@ impl ReactiveRuntime {
     pub(crate) fn run_tracked<R>(&self, comp: ComputationId, f: impl FnOnce() -> R) -> R {
         self.clear_sources(comp);
         self.inner.borrow_mut().observer_stack.push(comp);
-        let result = f();
-        self.inner.borrow_mut().observer_stack.pop();
-        result
+        let _restore = on_drop(|| {
+            self.inner.borrow_mut().observer_stack.pop();
+        });
+        f()
     }
 
     /// Executes `f` without recording any reactive dependencies in the enclosing computation.
     pub fn untracked<R>(&self, f: impl FnOnce() -> R) -> R {
         let saved = std::mem::take(&mut self.inner.borrow_mut().observer_stack);
-        let result = f();
-        self.inner.borrow_mut().observer_stack = saved;
-        result
+        let _restore = on_drop(|| self.inner.borrow_mut().observer_stack = saved);
+        f()
     }
 
     pub(crate) fn notify_signal(&self, signal_id: SignalId) {
-        let to_run: Vec<NotifyFn> = {
+        {
             let mut inner = self.inner.borrow_mut();
-            let subs: Vec<ComputationId> = inner
-                .signal_subscribers
-                .get(&signal_id)
-                .map(|set| set.iter().copied().collect())
-                .unwrap_or_default();
-            if inner.batch_depth > 0 {
-                for comp in subs {
-                    if inner.pending_set.insert(comp) {
-                        inner.pending_notifiers.push(comp);
-                    }
-                }
+            let Inner {
+                signal_subscribers,
+                computation_notifiers,
+                observer_stack,
+                pending,
+                ..
+            } = &mut *inner;
+            let Some(subs) = signal_subscribers.get(&signal_id) else {
                 return;
+            };
+            for id in subs {
+                if observer_stack.contains(id) {
+                    continue;
+                }
+                if let Some((phase, _)) = computation_notifiers.get(id) {
+                    pending.insert((*phase, *id));
+                }
             }
-            subs.into_iter()
-                .filter_map(|id| inner.computation_notifiers.get(&id).cloned())
-                .collect()
-        };
-        for notify in to_run {
-            notify();
         }
+        self.flush();
     }
 
     pub(crate) fn enter_batch(&self) {
@@ -230,20 +244,32 @@ impl ReactiveRuntime {
     }
 
     pub(crate) fn exit_batch(&self) {
-        let to_run: Vec<NotifyFn> = {
+        self.inner.borrow_mut().batch_depth -= 1;
+        if !std::thread::panicking() {
+            self.flush();
+        }
+    }
+
+    fn flush(&self) {
+        {
             let mut inner = self.inner.borrow_mut();
-            inner.batch_depth = inner.batch_depth.saturating_sub(1);
-            if inner.batch_depth > 0 {
+            if inner.batch_depth > 0 || inner.flushing {
                 return;
             }
-            let ids = std::mem::take(&mut inner.pending_notifiers);
-            inner.pending_set.clear();
-            ids.into_iter()
-                .filter_map(|id| inner.computation_notifiers.get(&id).cloned())
-                .collect()
-        };
-        for notify in to_run {
-            notify();
+            inner.flushing = true;
+        }
+        let _restore = on_drop(|| self.inner.borrow_mut().flushing = false);
+        loop {
+            let next = {
+                let mut inner = self.inner.borrow_mut();
+                let Some((_, id)) = inner.pending.pop_first() else {
+                    break;
+                };
+                inner.computation_notifiers.get(&id).cloned()
+            };
+            if let Some((_, notify)) = next {
+                notify();
+            }
         }
     }
 
@@ -253,6 +279,9 @@ impl ReactiveRuntime {
             for sig in old_sources {
                 if let Some(subs) = inner.signal_subscribers.get_mut(&sig) {
                     subs.remove(&comp);
+                    if subs.is_empty() {
+                        inner.signal_subscribers.remove(&sig);
+                    }
                 }
             }
         }
@@ -260,7 +289,10 @@ impl ReactiveRuntime {
 
     fn detach_computation(&self, comp: ComputationId) {
         self.clear_sources(comp);
-        self.inner.borrow_mut().computation_notifiers.remove(&comp);
+        let removed = self.inner.borrow_mut().computation_notifiers.remove(&comp);
+        if let Some((phase, _)) = removed {
+            self.inner.borrow_mut().pending.remove(&(phase, comp));
+        }
     }
 
     /// Returns the active subscriber count for diagnostics and leak checks.

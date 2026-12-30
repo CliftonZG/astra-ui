@@ -36,7 +36,9 @@ impl AstraApp {
             .rebuild_from_rects(&incoming, &self.last_rects);
         let root = incoming.id.0;
         self.widgets.mount_validated(incoming);
+        self.adopt_view_bindings();
         self.last_reconcile = stats;
+        self.compose_dirty = true;
         self.render_frame(root, constraints)
     }
 
@@ -93,11 +95,19 @@ impl AstraApp {
         self.render.remove(id);
         self.semantics.remove(id);
         self.text_states.remove(&id);
+        self.control_states.remove(&id);
+        if self
+            .dragging_scrollbar
+            .is_some_and(|drag| drag.node_id == id)
+        {
+            self.dragging_scrollbar = None;
+        }
         self.scroll_states.remove(&id);
         self.extent_caches.remove(&id);
         self.named_fields.retain(|_, value| *value != id);
         self.reactive_bindings.unbind(id);
         self.interaction.clear_node(id);
+        self.hover_transitions.forget(id);
         self.hit_targets.forget(id);
     }
 }

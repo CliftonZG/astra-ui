@@ -1,10 +1,10 @@
 //! Per-host `ResourceEnv` synchronization, direction updates, and live catalog polling.
 
-use crate::measure::measure_view_node_with_env;
-use crate::reconcile::semantics_role_for;
-use crate::resources::{resolve_semantics_label, ResourceEnv, SharedCatalog};
+use crate::measure::measure_layout_content;
+use crate::reconcile::build_semantics;
+use crate::resources::{ResourceEnv, SharedCatalog};
 use crate::AstraApp;
-use astra_platform::{LayoutDirection, Locale, SemanticsNode};
+use astra_platform::{LayoutDirection, Locale};
 
 impl AstraApp {
     /// Replaces this host's entire [`ResourceEnv`] (locale chain, direction, density, catalog).
@@ -106,28 +106,20 @@ impl AstraApp {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
-            let next_label = resolve_semantics_label(node, &self.resource_env);
-            let prev_label = self.semantics.get(id).map(|s| s.label.as_str());
-            if prev_label == Some(next_label.as_str()) && !rtl_changed {
+            let previous = self.semantics.get(id);
+            let next = build_semantics(node, &self.resource_env, previous);
+            // A fixed accessible name can hide a change to the displayed translation.
+            if !rtl_changed
+                && node.modifiers.a11y_label.is_none()
+                && previous.is_some_and(|n| n.label == next.label)
+            {
                 continue;
             }
             let is_rtl = self.layout.effective_rtl(id);
             let (iw, ih) =
-                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
+                measure_layout_content(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
-            let (state, bounds) = self
-                .semantics
-                .get(id)
-                .map(|s| (s.state.clone(), s.bounds))
-                .unwrap_or_default();
-            self.semantics.upsert(SemanticsNode {
-                id,
-                role: semantics_role_for(&node.kind),
-                label: next_label,
-                state,
-                children: node.children.iter().map(|c| c.id.0).collect(),
-                bounds,
-            });
+            self.semantics.upsert(next);
             self.render.mark_paint_dirty(id);
         }
     }

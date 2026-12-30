@@ -7,10 +7,9 @@ not built or benchmarked. The [Compose checkout](https://github.com/JetBrains/co
 points to separate repositories for Compose core and Skiko. Its Gradle plugin
 also delegates hot reload. The conclusions here concern the code in this checkout.
 
-Implementation has started: see [progress and verification](FRAMEWORK_IMPROVEMENTS.md).
-The layout/action regressions below are now fixed, and sibling-local keyed
-identity is implemented. Broader localization, virtualization and desktop-control
-work remains outstanding.
+This is a historical review. The figures below describe the original revision.
+The retained layout, keyed identity, reload, localization and desktop work is
+tracked in [progress and verification](FRAMEWORK_IMPROVEMENTS.md).
 
 ## First fix: a retained update must agree with a fresh mount
 
@@ -32,6 +31,7 @@ geometry result; the probe did not capture pixels. A view that always calls
 Reproduction for an Astra integration test:
 
 ```rust
+use astra::host::DeclarativeHost;
 use astra::prelude::*;
 
 fn row(width: f32, gap: f32, pad: f32) -> impl View {
@@ -42,7 +42,6 @@ fn row(width: f32, gap: f32, pad: f32) -> impl View {
         .size(300., 50.)
 }
 
-#[test]
 fn retained_geometry_matches_fresh_mount() {
     let bounds = Constraints { max_width: 300., max_height: 50. };
     for (width, gap, pad) in [(40., 5., 0.), (100., 5., 0.), (40., 20., 0.), (40., 5., 10.)] {
@@ -55,13 +54,13 @@ fn retained_geometry_matches_fresh_mount() {
                    "width={width}, gap={gap}, pad={pad}");
     }
 }
+# retained_geometry_matches_fresh_mount();
 ```
 
-**Cause to address.** [Mount](../crates/astra/src/mount.rs) creates a layout node
-with container spacing and applies layout modifiers. [Diffing](../crates/astra/src/reconcile.rs)
-omits explicit width, height and edge padding from `layout_changed`. It detects
-spacing, but [patch application](../crates/astra/src/lib.rs) only sets intrinsic
-size for layout patches. Adding more comparisons alone cannot update a flex gap.
+**Resolution.** [Mount](../crates/astra/src/layout/mount.rs) and
+[patch application](../crates/astra/src/runtime/retained.rs) share the same
+[layout inputs](../crates/astra/src/layout/reconcile.rs). Diffing now includes
+explicit sizes, edge padding and spacing. The example checks the resulting geometry.
 
 Flutter separates [layout, paint and semantics invalidation](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/rendering/object.dart#L2663).
 Adopt that distinction with one shared conversion from widget properties to
@@ -79,8 +78,8 @@ matches the unchanged ends before indexing the changed middle. The Compose
 [chat example](https://github.com/JetBrains/compose-multiplatform/blob/68f7214b0a/examples/chat/shared/src/commonMain/kotlin/Messages.kt#L31)
 keeps list scroll state separately and keys each message by domain ID.
 
-Astra's [view tree](../core/astra-widgets/src/view.rs) uses positional
-IDs. Changing child count can trigger a full mount. Named fields and scroll IDs
+Astra's [view tree](../core/astra-widgets/src/core/view.rs) uses positional
+IDs for unkeyed children. Changing child count can trigger a full mount. Named fields and scroll IDs
 already recover selected state; use that behavior as a compatibility test.
 
 * Add optional sibling-local keys to `astra-widgets`. Match by parent, key and
@@ -117,7 +116,7 @@ replace arbitrary machine code safely.
   one edit must leave the other panel's paint count unchanged.
 * Measure notification → parse → apply → first presented frame. The 25 ms
   notification batch is only one stage. Expose median and p95 with
-  [existing profiler tools](../crates/astra-devtools/src/profiler.rs). Check idle
+  [existing profiler tools](../crates/astra-devtools/src/inspection/profiler.rs). Check idle
   wakeups, rejected saves, and rapid valid–invalid–valid edits separately.
 * Keep source snapshots, absolute paths and watcher dependencies out of shipping
   builds. Verify both feature configurations in CI. Defer native code swapping
@@ -131,8 +130,8 @@ Its [string API](https://github.com/JetBrains/compose-multiplatform/blob/68f7214
 supports both composable and explicit-environment access. Flutter
 [provides directionality alongside localized resources](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/widgets/localizations.dart#L473).
 
-Reuse Astra's [catalog and locale fallback](../core/astra-platform/src/i18n.rs)
-and [plural/formatting support](../core/astra-platform/src/i18n_format.rs).
+Reuse Astra's [catalog and locale fallback](../core/astra-platform/src/i18n_sys/i18n.rs)
+and [plural/formatting support](../core/astra-platform/src/i18n_sys/i18n_format.rs).
 Provide an overridable environment per host containing locale preferences,
 direction, theme, density and a catalog revision. Start with a localized label
 that resolves the same message for painting and accessibility. A catalog edit
@@ -150,9 +149,9 @@ Extend the existing [reload and i18n test](../crates/astra/tests/live_i18n.rs).
 **Lazy rows.** Flutter's [sliver delegate](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/widgets/scroll_delegate.dart#L357)
 supports mapping keys back to indices. Compose's [code viewer](https://github.com/JetBrains/compose-multiplatform/blob/68f7214b0a/examples/codeviewer/shared/src/org/jetbrains/codeviewer/ui/editor/EditorView.kt#L79)
 shares state between the scrollbar and the lazy list. Astra already computes a
-[visible range](../crates/astra/src/scroll.rs), but `LazyColumn::into_node`
-emits a descriptor with no row children. Add a keyed row builder using the
-existing range. For 100,000 fixed-height records, count actual built rows,
+[visible range](../crates/astra/src/layout/scroll/mod.rs) for its
+[keyed row builder](../crates/astra/src/layout/lazy/column.rs).
+For 100,000 fixed-height records, count actual built rows,
 hit targets and retained objects after a full scroll. Bound them by viewport,
 overscan and explicitly pinned rows. Preserve the top key and intra-row offset
 on insertion above the viewport. Verify offscreen items remain reachable by
@@ -160,16 +159,16 @@ keyboard and accessibility actions.
 
 **Split panes.** Compose's experimental [splitter API](https://github.com/JetBrains/compose-multiplatform/blob/68f7214b0a/components/SplitPane/library/src/commonMain/kotlin/org/jetbrains/compose/splitpane/SplitPaneDSL.kt#L57)
 separates the measured divider from an overlaid drag handle and accounts for
-RTL movement. Astra's [SplitPane](../core/astra-widgets/src/layout_widgets.rs)
-currently emits a leaf. Give it two real child builders, minimum extents, a
+RTL movement. Astra's [SplitPane](../core/astra-widgets/src/layout/split_pane.rs)
+provides two child builders, minimum extents, a
 visible divider and a separately sized hit target. Keep magnetic detents and
 product-specific dock policy in shared design engines. Test drag cancellation,
 keyboard resizing, RTL, 85–135% UI zoom and zero space consumed by the overlay.
 
 **Accessible actions.** Flutter's [action dispatcher](https://github.com/flutter/flutter/blob/0d79124d4a3/packages/flutter/lib/src/widgets/actions.dart#L636)
 checks whether a command is enabled in context. Astra already has
-[shortcut descriptors](../core/astra-widgets/src/shortcuts.rs) and a
-[focus tree](../crates/astra/src/hit_test.rs). Route pointer, keyboard and
+[shortcut descriptors](../core/astra-widgets/src/core/shortcuts.rs) and a
+[focus tree](../crates/astra/src/runtime/hit_test.rs). Route pointer, keyboard and
 accessibility activation through the same enabled action. Let a clickable
 container expose an explicit role, label and state; `semantics_role_for` otherwise
 classifies many custom controls as groups. Test disabled, selected, clipped and

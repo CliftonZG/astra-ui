@@ -154,13 +154,17 @@ impl RenderTree {
     /// Moving an already-invisible node completely outside its clip rect does not dirty it.
     pub fn update_bounds(&mut self, id: u64, new_bounds: Rect) {
         if let Some(node) = self.nodes.get_mut(&id) {
-            node.prev_bounds = node.bounds;
+            // prev_bounds is the last painted position, even across multiple layout passes.
+            let was_visible = !node.prev_bounds.is_empty()
+                && node
+                    .clip_rect
+                    .is_none_or(|clip| node.prev_bounds.intersects(clip));
             node.bounds = new_bounds;
             let cur_in_clip = match node.clip_rect {
                 Some(c) => new_bounds.intersect(c).is_some(),
                 None => !new_bounds.is_empty(),
             };
-            if (node.prev_visible_bounds.is_some() || cur_in_clip) && !node.dirty_paint {
+            if (was_visible || cur_in_clip) && !node.dirty_paint {
                 node.dirty_paint = true;
                 self.dirty_paint_ids.push(id);
             }
@@ -197,12 +201,13 @@ impl RenderTree {
             };
             if node.dirty_paint {
                 node.display_list = painter(id, node.bounds);
+                let damage = node.prev_bounds.union(node.bounds);
                 node.prev_bounds = node.bounds;
                 node.dirty_paint = false;
                 stats.repainted += 1;
                 stats.damage_rect = Some(match stats.damage_rect {
-                    Some(prev) => prev.union(node.bounds),
-                    None => node.bounds,
+                    Some(prev) => prev.union(damage),
+                    None => damage,
                 });
             }
         }

@@ -163,6 +163,17 @@ pub struct ViewModifier {
     pub letter_spacing: Option<f32>,
 }
 
+impl ViewModifier {
+    /// Child content is clipped to a container's bounds unless explicitly allowed to overflow.
+    #[must_use]
+    pub fn container() -> Self {
+        Self {
+            clip: true,
+            ..Self::default()
+        }
+    }
+}
+
 /// Optional visual overrides applied while a node is hovered.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct HoverStyle {

@@ -1,84 +1,84 @@
-//! Ergonomic, zero-boilerplate reactive API powered by an implicit thread-local runtime.
-//!
-//! [`CxSignal<T>`] and [`CxMemo<T>`] are `Copy` handles — even when `T` is not `Copy` —
-//! so you can pass them into multiple closures and UI callbacks with zero `.clone()` noise
-//! and zero `&runtime` / `scope` plumbing.
+//! Copyable handles to signals and memos owned by the current UI thread.
 
+use crate::scope::on_drop;
+use crate::{batch, Effect, Memo, ReactiveRuntime, ScopeId, Signal, SignalId};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use crate::memo::{Effect, Memo};
-use crate::scheduler::{batch, untracked};
-use crate::scope::{ReactiveRuntime, ScopeId, SignalId};
-
 struct LocalReactiveCx {
     runtime: ReactiveRuntime,
-    scope_stack: Vec<ScopeId>,
-    values: HashMap<SignalId, Rc<RefCell<Box<dyn Any>>>>,
-    effects: HashMap<ScopeId, Vec<Effect>>,
-    memos: HashMap<SignalId, Box<dyn Any>>,
+    current: ScopeId,
+    values: HashMap<SignalId, Box<dyn Any>>,
+    owned: HashMap<ScopeId, Vec<SignalId>>,
 }
 
 impl LocalReactiveCx {
     fn new() -> Self {
         let runtime = ReactiveRuntime::new();
-        let root = runtime.create_scope(None);
+        let current = runtime.create_scope(None);
         Self {
             runtime,
-            scope_stack: vec![root],
+            current,
             values: HashMap::new(),
-            effects: HashMap::new(),
-            memos: HashMap::new(),
+            owned: HashMap::new(),
         }
     }
 
-    fn current_scope(&self) -> ScopeId {
-        if let Some(&scope) = self.scope_stack.last() {
-            scope
-        } else {
-            self.runtime.create_scope(None)
-        }
+    fn insert(&mut self, id: SignalId, value: impl Any) {
+        self.values.insert(id, Box::new(value));
+        self.owned.entry(self.current).or_default().push(id);
     }
 }
 
 thread_local! {
-    static ACTIVE_CX: RefCell<Option<LocalReactiveCx>> = const { RefCell::new(None) };
+    static ACTIVE_CX: RefCell<LocalReactiveCx> = RefCell::new(LocalReactiveCx::new());
 }
 
-fn ensure_cx<R>(f: impl FnOnce(&mut LocalReactiveCx) -> R) -> R {
-    ACTIVE_CX.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        if guard.is_none() {
-            *guard = Some(LocalReactiveCx::new());
-        }
-        f(guard.as_mut().expect("cx initialized"))
+fn current() -> (ReactiveRuntime, ScopeId) {
+    ACTIVE_CX.with_borrow(|cx| (cx.runtime.clone(), cx.current))
+}
+
+// Clone only the runtime handle; release the context borrow before user code runs.
+fn lookup<T: Clone + 'static>(id: SignalId) -> T {
+    ACTIVE_CX.with_borrow(|cx| {
+        cx.values.get(&id).and_then(|v| v.downcast_ref::<T>()).cloned().expect(
+            "this reactive scope has ended; create the signal or memo in a scope that outlives its readers",
+        )
     })
 }
 
-/// Runs `f` inside a fresh child reactive scope and disposes its effects/cleanups on exit.
+/// Run `f` in a child scope. Effects detach and cleanups run before owned values drop.
 pub fn with_reactive_scope<R>(f: impl FnOnce() -> R) -> R {
-    let (runtime, scope) = ensure_cx(|cx| {
-        let parent = cx.current_scope();
-        let child = cx.runtime.create_scope(Some(parent));
-        cx.scope_stack.push(child);
-        (cx.runtime.clone(), child)
+    let (runtime, parent) = current();
+    let scope = runtime.create_scope(Some(parent));
+    ACTIVE_CX.with_borrow_mut(|cx| cx.current = scope);
+    let _exit = on_drop(|| {
+        ACTIVE_CX.with_borrow_mut(|cx| cx.current = parent);
+        let _release = on_drop(|| {
+            // Destructors can themselves access signals, so drop outside the borrow.
+            let ids = ACTIVE_CX.with_borrow_mut(|cx| cx.owned.remove(&scope));
+            for id in ids.into_iter().flatten() {
+                drop(ACTIVE_CX.with_borrow_mut(|cx| cx.values.remove(&id)));
+            }
+        });
+        runtime.dispose_scope(scope);
     });
-    let out = f();
-    ensure_cx(|cx| {
-        cx.scope_stack.pop();
-        cx.effects.remove(&scope);
-    });
-    runtime.dispose_scope(scope);
-    out
+    f()
 }
 
-/// `Copy` reactive signal handle referencing a value in the current thread-local runtime.
+/// `Copy` handle to a signal on the UI thread. Send data to the UI, keeping handles local.
+///
+/// ```compile_fail
+/// let count = astra_reactive::signal(1);
+/// std::thread::spawn(move || count.set(2));
+/// ```
+#[derive(Debug)]
 pub struct CxSignal<T> {
     id: SignalId,
-    _marker: PhantomData<fn() -> T>,
+    _marker: PhantomData<Rc<T>>,
 }
 
 impl<T> Clone for CxSignal<T> {
@@ -98,29 +98,18 @@ impl<T> PartialEq for CxSignal<T> {
 impl<T> Eq for CxSignal<T> {}
 
 impl<T: 'static> CxSignal<T> {
-    /// Returns the stable identifier of this signal.
+    /// Identifier within the current thread's runtime.
     #[must_use]
     pub fn id(self) -> SignalId {
         self.id
     }
 
-    /// Reads the value by reference while recording a reactive dependency.
+    /// Read by reference, tracking this computation as a subscriber.
     pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
-        let (rt, cell) = ensure_cx(|cx| {
-            let cell = cx
-                .values
-                .get(&self.id)
-                .cloned()
-                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
-            (cx.runtime.clone(), cell)
-        });
-        rt.track_read(self.id);
-        let borrowed = cell.borrow();
-        let typed = borrowed.downcast_ref::<T>().expect("signal read at the wrong type: this handle was created with a different `T` than the one used here");
-        f(typed)
+        lookup::<Signal<T>>(self.id).with(f)
     }
 
-    /// Reads a cloned copy while recording a reactive dependency.
+    /// Read a clone of the value.
     #[must_use]
     pub fn get(self) -> T
     where
@@ -129,74 +118,34 @@ impl<T: 'static> CxSignal<T> {
         self.with(Clone::clone)
     }
 
-    /// Replaces the value and notifies subscribers (safe against re-entrant effect reads).
+    /// Replace the value and notify subscribers.
     pub fn set(self, next: T) {
-        let (rt, cell) = ensure_cx(|cx| {
-            let cell = cx
-                .values
-                .get(&self.id)
-                .cloned()
-                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
-            (cx.runtime.clone(), cell)
-        });
-        {
-            let mut borrowed = cell.borrow_mut();
-            *borrowed = Box::new(next);
-        }
-        rt.notify_signal(self.id);
+        lookup::<Signal<T>>(self.id).set(next);
     }
 
-    /// Replaces the value and notifies subscribers only when `next != current`.
+    /// Notify subscribers only when the value changes.
     pub fn set_if_changed(self, next: T)
     where
         T: PartialEq,
     {
-        let (rt, cell) = ensure_cx(|cx| {
-            let cell = cx
-                .values
-                .get(&self.id)
-                .cloned()
-                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
-            (cx.runtime.clone(), cell)
-        });
-        let changed = {
-            let mut borrowed = cell.borrow_mut();
-            let cur = borrowed.downcast_mut::<T>().expect("signal written at the wrong type: this handle was created with a different `T` than the one used here");
-            if *cur == next {
-                false
-            } else {
-                *cur = next;
-                true
-            }
-        };
-        if changed {
-            rt.notify_signal(self.id);
-        }
+        lookup::<Signal<T>>(self.id).set_if_changed(next);
     }
 
-    /// Mutates the value in place and notifies subscribers.
+    /// Update the value in place and notify subscribers.
     pub fn update(self, f: impl FnOnce(&mut T)) {
-        let (rt, cell) = ensure_cx(|cx| {
-            let cell = cx
-                .values
-                .get(&self.id)
-                .cloned()
-                .expect("signal not found in the current reactive runtime: `signal`/`memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
-            (cx.runtime.clone(), cell)
-        });
-        {
-            let mut borrowed = cell.borrow_mut();
-            let cur = borrowed.downcast_mut::<T>().expect("signal written at the wrong type: this handle was created with a different `T` than the one used here");
-            f(cur);
-        }
-        rt.notify_signal(self.id);
+        lookup::<Signal<T>>(self.id).update(f);
     }
 }
 
-/// `Copy` read-only memo handle backed by [`Memo::new_eq`] (automatic equality cutoff).
+/// `Copy` handle to a derived value on the UI thread.
+///
+/// ```compile_fail
+/// let total = astra_reactive::memo(|| 42);
+/// std::thread::spawn(move || total.get());
+/// ```
 pub struct CxMemo<T> {
     id: SignalId,
-    _marker: PhantomData<fn() -> T>,
+    _marker: PhantomData<Rc<T>>,
 }
 
 impl<T> Clone for CxMemo<T> {
@@ -208,126 +157,69 @@ impl<T> Clone for CxMemo<T> {
 impl<T> Copy for CxMemo<T> {}
 
 impl<T: Clone + 'static> CxMemo<T> {
-    /// Reads the memoized value while tracking a reactive dependency.
+    /// Read the cached result while recording the dependency.
     #[must_use]
     pub fn get(self) -> T {
-        let (rt, cell) = ensure_cx(|cx| {
-            let cell = cx
-                .values
-                .get(&self.id)
-                .cloned()
-                .expect("memo not found in the current reactive runtime: `memo` handles are single-threaded and must be used on the thread that created them, only while their owning scope is alive");
-            (cx.runtime.clone(), cell)
-        });
-        rt.track_read(self.id);
-        let borrowed = cell.borrow();
-        borrowed.downcast_ref::<T>().expect("memo read at the wrong type: this handle was created with a different `T` than the one used here").clone()
+        lookup::<Memo<T>>(self.id).get()
     }
 }
 
-/// Creates a `Copy` reactive signal without passing `&ReactiveRuntime`.
+/// Create a signal in the current scope.
 #[must_use]
 pub fn signal<T: 'static>(initial: T) -> CxSignal<T> {
-    ensure_cx(|cx| {
-        let id = cx.runtime.alloc_signal_id();
-        cx.values
-            .insert(id, Rc::new(RefCell::new(Box::new(initial))));
-        CxSignal {
-            id,
-            _marker: PhantomData,
-        }
-    })
-}
-
-/// Creates a `Copy` derived memo with automatic equality cutoff (`Memo::new_eq`).
-#[must_use]
-pub fn memo<T: Clone + PartialEq + 'static>(f: impl Fn() -> T + 'static) -> CxMemo<T> {
-    let (rt, scope, out_id) = ensure_cx(|cx| {
-        let out_id = cx.runtime.alloc_signal_id();
-        (cx.runtime.clone(), cx.current_scope(), out_id)
-    });
-    let inner = Memo::new_eq(&rt, scope, f);
-    let initial = inner.get();
-    let out_cell: Rc<RefCell<Box<dyn Any>>> = Rc::new(RefCell::new(Box::new(initial)));
-    ensure_cx(|cx| {
-        cx.values.insert(out_id, Rc::clone(&out_cell));
-        cx.memos.insert(out_id, Box::new(inner.clone()));
-    });
-
-    // Bridge memo changes into the Copy CxMemo signal slot so downstream effects stay fine-grained.
-    let eff = Effect::new(&rt, scope, {
-        let inner = inner.clone();
-        let rt = rt.clone();
-        let out_cell = Rc::clone(&out_cell);
-        move || {
-            let val = inner.get();
-            let changed = {
-                let mut b = out_cell.borrow_mut();
-                let cur = b.downcast_mut::<T>().expect("memo updated at the wrong type: this handle was created with a different `T` than the one used here");
-                if *cur == val {
-                    false
-                } else {
-                    *cur = val;
-                    true
-                }
-            };
-            if changed {
-                rt.notify_signal(out_id);
-            }
-        }
-    });
-    ensure_cx(|cx| {
-        cx.effects.entry(scope).or_default().push(eff);
-    });
-
-    CxMemo {
-        id: out_id,
+    let signal = Signal::new(&current().0, initial);
+    let id = signal.id();
+    ACTIVE_CX.with_borrow_mut(|cx| cx.insert(id, signal));
+    CxSignal {
+        id,
         _marker: PhantomData,
     }
 }
 
-/// Registers a reactive effect owned by the current scope.
+/// Derive a value and notify subscribers only when the result changes.
+#[must_use]
+pub fn memo<T: Clone + PartialEq + 'static>(f: impl Fn() -> T + 'static) -> CxMemo<T> {
+    let (runtime, scope) = current();
+    let memo = Memo::new_eq(&runtime, scope, f);
+    let id = memo.out_id;
+    ACTIVE_CX.with_borrow_mut(|cx| cx.insert(id, memo));
+    CxMemo {
+        id,
+        _marker: PhantomData,
+    }
+}
+
+/// Register a reactive effect owned by the current scope.
 pub fn effect(f: impl Fn() + 'static) {
-    let (rt, scope) = ensure_cx(|cx| (cx.runtime.clone(), cx.current_scope()));
-    let eff = Effect::new(&rt, scope, f);
-    ensure_cx(|cx| {
-        cx.effects.entry(scope).or_default().push(eff);
-    });
+    let (runtime, scope) = current();
+    Effect::new(&runtime, scope, f);
 }
 
-/// Batches multiple signal writes so subscribers run once.
+/// Batch writes so effects see settled values.
 pub fn batch_updates<R>(f: impl FnOnce() -> R) -> R {
-    let rt = ensure_cx(|cx| cx.runtime.clone());
-    batch(&rt, f)
+    batch(&current().0, f)
 }
 
-/// Reads signals inside `f` without subscribing the active computation.
+/// Read signals without subscribing the active computation.
 pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
-    let rt = ensure_cx(|cx| cx.runtime.clone());
-    untracked(&rt, f)
+    current().0.untracked(f)
 }
 
-/// Registers a cleanup callback invoked when the current reactive scope is disposed.
+/// Run a callback when this scope ends.
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
-    ensure_cx(|cx| {
-        let scope = cx.current_scope();
-        cx.runtime.on_cleanup(scope, f);
-    });
+    let (runtime, scope) = current();
+    runtime.on_cleanup(scope, f);
 }
 
-/// Provides a typed context value on the current reactive scope for descendant reads.
+/// Provide a context value to descendant scopes.
 pub fn provide_context<T: 'static>(value: T) {
-    ensure_cx(|cx| {
-        let scope = cx.current_scope();
-        cx.runtime.provide_context(scope, value);
-    });
+    let (runtime, scope) = current();
+    runtime.provide_context(scope, value);
 }
 
-/// Looks up the nearest ancestor context value of type `T` from the current reactive scope.
+/// Look up the nearest value of type `T`.
 #[must_use]
 pub fn use_context<T: Clone + 'static>() -> Option<T> {
-    ensure_cx(|cx| {
-        let scope = cx.current_scope();
-        cx.runtime.use_context::<T>(scope).map(|rc| (*rc).clone())
-    })
+    let (runtime, scope) = current();
+    runtime.use_context::<T>(scope).map(|rc| (*rc).clone())
 }

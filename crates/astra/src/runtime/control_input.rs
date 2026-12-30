@@ -28,6 +28,10 @@ impl AstraApp {
         {
             return None;
         }
+        let callback = base_action
+            .as_ref()
+            .filter(|id| astra_widgets::is_click_action(id))
+            .cloned();
         let Some(state) = self.control_state_mut(node_id) else {
             return base_action;
         };
@@ -129,7 +133,7 @@ impl AstraApp {
                 .set_target_rect(node_id, dropdown_hit_rect(rect, open, count));
         }
         self.commit_control_state(node_id);
-        Some(action)
+        Some(callback.unwrap_or(action))
     }
 
     /// Handles roving keyboard navigation (`Arrow*`, `Home`, `End`, `Enter`/`Space`) for
@@ -146,6 +150,10 @@ impl AstraApp {
             return None;
         }
         let base_action = node.modifiers.on_click.clone();
+        let callback = base_action
+            .as_ref()
+            .filter(|id| astra_widgets::is_click_action(id))
+            .cloned();
         let state = self.control_state_mut(node_id)?;
         let mut dropdown_hit_update: Option<(bool, usize)> = None;
         let action = match state {
@@ -264,7 +272,7 @@ impl AstraApp {
         }
         self.commit_control_state(node_id);
         Some(EventOutcome {
-            action: Some(action),
+            action: Some(callback.unwrap_or(action)),
             needs_redraw: true,
             handled: true,
         })

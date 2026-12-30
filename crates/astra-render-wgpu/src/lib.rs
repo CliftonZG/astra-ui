@@ -23,7 +23,9 @@ pub(crate) use renderer::{node_cache, tessellator_effects, tessellator_geom, tes
 
 pub use accessibility_bridge::NativeAccessibilityBridge;
 pub use app_runner::{run_app, ActionContext, AppConfig};
-pub use backend::{ThreadedWgpuRenderer, WgpuBackend};
+#[cfg(not(target_arch = "wasm32"))]
+pub use backend::ThreadedWgpuRenderer;
+pub use backend::WgpuBackend;
 pub use clipboard::{NativeClipboardPort, NativeSoftKeyboardPort};
 pub use dynamic_color::{
     install_system_theme_observer, read_system_seed_color, NativeSystemThemePort,

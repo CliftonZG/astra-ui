@@ -1,36 +1,28 @@
 use astra::prelude::*;
-use astra_reactive::ReactiveRuntime;
 
 #[component]
-fn counter(count: i32) -> impl View {
-    VStack::new(16.0)
-        .push(Text::new("My Counter").font_size(28.0).bold())
-        .push(Text::new(format!("Count: {count}")).font_size(20.0))
-        .push(Button::new("Increment").style(ButtonStyle::Primary))
-        .padding(24.0)
-        .width_fill()
+fn counter(count: CxSignal<i32>) -> impl View {
+    col![16.;
+        text("My Counter").font_size(28.).bold(),
+        txt!("Count: {}", count.get()).font_size(20.),
+        button("Increment").style(ButtonStyle::Primary).on_click(move || count.update(|n| *n += 1)),
+    ]
+    .pad(24.)
+    .fill_width()
 }
 
 fn main() {
-    let rt = ReactiveRuntime::new();
-    let count = Signal::new(&rt, 0);
-    count.update(|n| *n += 1);
-
+    let count = signal(0);
     let mut app = AstraApp::new(ThemeTokens::dark(), StyleSheet::default());
-    let frame = app.mount_and_render(
-        counter(count.get()),
-        Constraints {
-            max_width: 800.0,
-            max_height: 600.0,
-        },
-    );
-    let cached = app.render_frame(
-        1,
-        Constraints {
-            max_width: 800.0,
-            max_height: 600.0,
-        },
-    );
+    let bounds = Constraints {
+        max_width: 800.,
+        max_height: 600.,
+    };
+    let frame = app.reconcile_and_render(counter(count), bounds);
+    let cached = app
+        .refresh(bounds)
+        .expect("mount the counter before refreshing it");
+    assert_eq!((cached.layouts_recomputed, cached.nodes_repainted), (0, 0));
 
     println!("Astra UI Counter mounted!");
     println!("Frame 1: {frame:?}");

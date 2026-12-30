@@ -38,12 +38,40 @@ pub struct DebuggerState {
 #[must_use]
 pub fn debugger_panel_view(state: &DebuggerState, theme: &ThemeTokens) -> ViewNode {
     let toolbar = hstack(6.0)
-        .push(button(if state.paused { "Continue" } else { "Pause" }).style(ButtonStyle::Primary))
-        .push(button("Step Over").style(ButtonStyle::Secondary))
-        .push(button("Step Into").style(ButtonStyle::Secondary))
-        .push(button("Step Out").style(ButtonStyle::Secondary))
-        .push(button("Restart").style(ButtonStyle::Ghost))
-        .push(button("Stop").style(ButtonStyle::Destructive));
+        .push(
+            button(if state.paused { "Continue" } else { "Pause" })
+                .style(ButtonStyle::Primary)
+                .on_click_id(if state.paused {
+                    "ide:debug:continue"
+                } else {
+                    "ide:debug:pause"
+                }),
+        )
+        .push(
+            button("Step Over")
+                .style(ButtonStyle::Secondary)
+                .on_click_id("ide:debug:step_over"),
+        )
+        .push(
+            button("Step Into")
+                .style(ButtonStyle::Secondary)
+                .on_click_id("ide:debug:step_into"),
+        )
+        .push(
+            button("Step Out")
+                .style(ButtonStyle::Secondary)
+                .on_click_id("ide:debug:step_out"),
+        )
+        .push(
+            button("Restart")
+                .style(ButtonStyle::Ghost)
+                .on_click_id("ide:debug:restart"),
+        )
+        .push(
+            button("Stop")
+                .style(ButtonStyle::Destructive)
+                .on_click_id("ide:debug:stop"),
+        );
 
     let mut col = vstack(8.0)
         .push(text("Debugger").font_size(13.0))
@@ -116,7 +144,7 @@ pub fn git_source_control_view(
         .push(
             hstack(8.0)
                 .push(text(format!("Source Control • ⎇ {branch}")).font_size(13.0))
-                .push(button("Sync").style(ButtonStyle::Ghost)),
+                .push(button("Sync").style(ButtonStyle::Ghost).on_click_id("ide:git:sync")),
         )
         .push(
             container(
@@ -131,7 +159,11 @@ pub fn git_source_control_view(
             .rounded(6.0)
             .background(theme.background),
         )
-        .push(button(format!("Commit ({staged_count} staged)")).style(ButtonStyle::Primary))
+        .push(
+            button(format!("Commit ({staged_count} staged)"))
+                .style(ButtonStyle::Primary)
+                .on_click_id("ide:git:commit"),
+        )
         .push(divider())
         .push(text(format!("Changes ({unstaged_count} unstaged / {staged_count} staged)")).font_size(11.5));
 
@@ -173,9 +205,21 @@ pub fn merge_conflict_banner_view(
     container(
         hstack(8.0)
             .push(text(format!("Conflict ({current_label} vs {incoming_label})")).font_size(11.5))
-            .push(button("Accept Current").style(ButtonStyle::Primary))
-            .push(button("Accept Incoming").style(ButtonStyle::Secondary))
-            .push(button("Accept Both").style(ButtonStyle::Ghost)),
+            .push(
+                button("Accept Current")
+                    .style(ButtonStyle::Primary)
+                    .on_click_id("ide:merge:accept_current"),
+            )
+            .push(
+                button("Accept Incoming")
+                    .style(ButtonStyle::Secondary)
+                    .on_click_id("ide:merge:accept_incoming"),
+            )
+            .push(
+                button("Accept Both")
+                    .style(ButtonStyle::Ghost)
+                    .on_click_id("ide:merge:accept_both"),
+            ),
     )
     .pad(6.0)
     .rounded(6.0)

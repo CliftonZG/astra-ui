@@ -1,5 +1,6 @@
 #![cfg(feature = "hot-reload")]
 
+use astra::devtools::HotReload;
 use astra::prelude::*;
 use std::{fs, sync::mpsc, time::Duration};
 
@@ -88,7 +89,10 @@ fn reload_report_identifies_changes_reverts_and_rejected_saves() {
         .as_ref()
         .expect("rebuild rejection should identify the edited function");
     assert_eq!(location.symbol.as_deref(), Some("fn spacing"));
-    assert_eq!(location.line, 7);
+    assert_eq!(
+        compiled.lines().nth(location.line - 1),
+        Some("fn spacing() -> f32 {")
+    );
     assert_eq!(spacing(), 12.);
 
     // A revert removes all override slots, but must still invalidate spacing.

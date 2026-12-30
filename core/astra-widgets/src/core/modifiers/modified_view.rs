@@ -9,7 +9,8 @@ pub struct ModifiedView<V> {
 }
 
 impl<V> ModifiedView<V> {
-    pub(super) fn new(inner: V, apply: impl FnOnce(&mut ViewModifier) + 'static) -> Self {
+    /// Apply a custom modifier when the owning view is lowered into a host.
+    pub fn new(inner: V, apply: impl FnOnce(&mut ViewModifier) + 'static) -> Self {
         Self {
             inner,
             apply: Box::new(apply),

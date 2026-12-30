@@ -121,6 +121,7 @@ fn layout_modifier_defaults_can_be_restored() {
 #[test]
 fn clipping_changes_update_hits_without_changing_layout() {
     let mut initial = tree();
+    initial.0.modifiers.clip = false;
     initial.0.modifiers.width = Some(50.);
     let mut host = DeclarativeHost::default();
     host.mount(initial.clone(), bounds());

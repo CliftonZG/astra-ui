@@ -218,6 +218,11 @@ impl OverlayStack {
         self.entries.is_empty()
     }
 
+    /// Background input remains blocked even if a popover is stacked above a modal.
+    pub fn has_modal(&self) -> bool {
+        self.entries.iter().any(|entry| entry.modal_scrim)
+    }
+
     /// Returns the number of active overlays.
     #[must_use]
     pub fn len(&self) -> usize {

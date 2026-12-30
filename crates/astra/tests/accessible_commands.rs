@@ -262,7 +262,11 @@ fn existing_controls_unaffected() {
         Some("save")
     );
     // Label-based click of the switch still resolves a hit target.
-    assert!(scene.click_label("B:true").is_some());
+    let switch = snap
+        .get_by_role_and_label(SemanticsRole::Switch, "B")
+        .unwrap();
+    assert_eq!(switch.state.checked, Some(true));
+    assert!(scene.click_label("B").is_some());
 }
 
 #[test]

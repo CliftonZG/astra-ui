@@ -2,12 +2,15 @@
 
 use crate::view::{View, ViewId, ViewModifier, ViewNode};
 
+type CanvasBinding = Box<dyn FnOnce(&str)>;
+
 /// Explicit-size custom drawing surface embedded inside a retained Astra layout tree.
 pub struct Canvas {
     pub name: String,
     pub width: f32,
     pub height: f32,
     pub modifiers: ViewModifier,
+    bind: Option<CanvasBinding>,
 }
 
 impl Canvas {
@@ -22,12 +25,24 @@ impl Canvas {
                 height: Some(height.max(1.0)),
                 ..ViewModifier::default()
             },
+            bind: None,
         }
+    }
+
+    /// Defer callback registration until the canvas becomes a view node. A canvas
+    /// built for another window or discarded before mounting cannot replace it.
+    #[must_use]
+    pub fn on_build(mut self, bind: impl FnOnce(&str) + 'static) -> Self {
+        self.bind = Some(Box::new(bind));
+        self
     }
 }
 
 impl View for Canvas {
     fn into_node(self, next_id: &mut u64) -> ViewNode {
+        if let Some(bind) = self.bind {
+            bind(&self.name);
+        }
         let id = ViewId(*next_id);
         *next_id += 1;
         ViewNode {

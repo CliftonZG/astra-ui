@@ -14,8 +14,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod inspection;
+pub use inspection::{inspector, overlays, profiler};
 pub mod automation;
-pub mod inspector;
 pub mod inspector_ui;
 pub mod server;
 pub mod snapshot;
@@ -45,8 +46,6 @@ mod live_values;
 #[doc(hidden)]
 pub use live_values::source::instrument_component;
 pub use live_values::LiveValues;
-pub mod overlays;
-pub mod profiler;
 
 pub use inspector::{InspectedNode, InspectorRect, InspectorSnapshot};
 pub use inspector_ui::{

@@ -81,9 +81,17 @@ pub fn create_hosted_window(
     if spec.initially_hidden {
         attrs = attrs.with_visible(false);
     }
+    if spec.vibrancy {
+        attrs = attrs.with_transparent(true);
+    }
     if spec.unified_titlebar {
         attrs = apply_unified_titlebar(attrs);
     }
+    #[cfg(target_arch = "wasm32")]
+    let attrs = {
+        use winit::platform::web::WindowAttributesExtWebSys;
+        attrs.with_append(true).with_focusable(true)
+    };
     let window = Arc::new(
         event_loop
             .create_window(attrs)

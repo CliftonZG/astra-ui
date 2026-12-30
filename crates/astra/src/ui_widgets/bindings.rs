@@ -5,6 +5,8 @@
 
 use astra_reactive::CxSignal;
 use astra_widgets::{ModifiedView, ViewExt};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 /// Shorthand for `text(format!(...))`.
 #[macro_export]
@@ -62,50 +64,101 @@ pub fn text_field_bind(
     text_field_bind_id(placeholder, &auto_id, value)
 }
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-
-thread_local! {
-    static TEXT_FIELD_SHADOW: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+/// Draggable vertical column resize handle bound to a `CxSignal<f32>` column width.
+/// Dragging right widens the column to its left.
+#[must_use]
+pub fn column_resize_handle(
+    id: impl Into<String>,
+    height: f32,
+    width: CxSignal<f32>,
+    min_width: f32,
+    max_width: f32,
+    line_color: impl Into<[f32; 4]>,
+) -> astra_widgets::ModifiedView<astra_widgets::Canvas> {
+    build_column_resize_handle(id, height, width, min_width, max_width, line_color.into(), false)
 }
 
-/// Clears cached shadow values used by [`text_field_bind_id`] on the current thread so
-/// isolated mounts and parallel tests never inherit stale field baselines.
+/// Draggable vertical column resize handle bound to a `CxSignal<f32>` trailing column width.
+/// Dragging left widens the column to its right (ideal for right-aligned numeric tables).
+#[must_use]
+pub fn column_resize_handle_trailing(
+    id: impl Into<String>,
+    height: f32,
+    width: CxSignal<f32>,
+    min_width: f32,
+    max_width: f32,
+    line_color: impl Into<[f32; 4]>,
+) -> astra_widgets::ModifiedView<astra_widgets::Canvas> {
+    build_column_resize_handle(id, height, width, min_width, max_width, line_color.into(), true)
+}
+
+fn build_column_resize_handle(
+    id: impl Into<String>,
+    height: f32,
+    width: CxSignal<f32>,
+    min_width: f32,
+    max_width: f32,
+    color: [f32; 4],
+    invert: bool,
+) -> astra_widgets::ModifiedView<astra_widgets::Canvas> {
+    let rgba = astra_render::ColorRgba {
+        r: color[0],
+        g: color[1],
+        b: color[2],
+        a: color[3],
+    };
+    crate::ui_widgets::canvas_paint::interactive_canvas_view(
+        id,
+        6.0,
+        height,
+        move |rect, dl| {
+            let cx = rect.x + rect.width * 0.5;
+            dl.push(astra_render::DrawCommand::Line {
+                start: (cx, rect.y),
+                end: (cx, rect.y + rect.height),
+                width: 1.0,
+                color: rgba,
+            });
+        },
+        move |ev| {
+            if let crate::ui_widgets::canvas_paint::CanvasPointerEvent::Drag { dx, .. } = ev {
+                let delta = if invert { -dx } else { dx };
+                width.update(|w| *w = (*w + delta).clamp(min_width, max_width));
+            }
+        },
+    )
+    .cursor("col-resize")
+}
+
+pub(crate) type FieldBindings = BTreeMap<String, CxSignal<String>>;
+
+thread_local! {
+    // Only populated during View::into_node. Each host takes its own bindings on mount.
+    static PENDING_FIELDS: RefCell<FieldBindings> = const { RefCell::new(BTreeMap::new()) };
+}
+
+pub(crate) fn take_field_bindings() -> FieldBindings {
+    PENDING_FIELDS.take()
+}
+
+/// Discard bindings staged by a view that was lowered but never mounted.
 pub fn clear_text_field_binding_shadow() {
-    TEXT_FIELD_SHADOW.with(|cell| cell.borrow_mut().clear());
+    take_field_bindings();
 }
 
 /// Two-way bound single-line [`astra_widgets::TextField`] with an explicit `field_id`.
 ///
-/// Tracks the previous value per `field_id` so:
-/// - Typing in the field updates `value` cleanly.
-/// - External `value.set(...)` calls (e.g., Preset / Reset buttons) update the field buffer.
-/// - Idle redraws perform zero redundant writes.
+/// Edits reach `value` before the next build. External writes replace the buffer on
+/// the next frame. Removing the field leaves its signal intact.
 #[must_use]
 pub fn text_field_bind_id(
     placeholder: impl Into<String>,
     field_id: &str,
     value: CxSignal<String>,
 ) -> ModifiedView<astra_widgets::TextField> {
-    let sig_val = value.get();
-    let field_val = astra_widgets::current_field_value(field_id);
-    TEXT_FIELD_SHADOW.with(|cell| {
-        let mut map = cell.borrow_mut();
-        match (map.get(field_id).cloned(), field_val) {
-            (None, _) => {
-                astra_widgets::request_set_field_value(field_id, sig_val.clone());
-                map.insert(field_id.to_owned(), sig_val);
-            }
-            (Some(prev), Some(live)) if live != prev => {
-                value.set(live.clone());
-                map.insert(field_id.to_owned(), live);
-            }
-            (Some(prev), _) if sig_val != prev => {
-                astra_widgets::request_set_field_value(field_id, sig_val.clone());
-                map.insert(field_id.to_owned(), sig_val);
-            }
-            _ => {}
-        }
-    });
-    crate::ui::text_field(placeholder).field_id(field_id)
+    let name = field_id.to_owned();
+    ModifiedView::new(crate::ui::text_field(placeholder), move |modifiers| {
+        PENDING_FIELDS.with_borrow_mut(|fields| fields.insert(name.clone(), value));
+        modifiers.field_id = Some(name);
+    })
 }

@@ -264,6 +264,7 @@ dependencies = [
  "arboard",
  "astra",
  "astra-3d",
+ "astra-devtools",
  "astra-platform",
  "astra-render",
  "astra-render-software",
@@ -273,6 +274,8 @@ dependencies = [
  "astra-widgets",
  "objc",
  "serde_json",
+ "wasm-bindgen-futures",
+ "web-time",
  "winit",
 ]
 
@@ -342,6 +345,7 @@ dependencies = [
  "astra-collections",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -388,6 +392,7 @@ dependencies = [
  "jni 0.21.1",
  "ndk-context",
  "pollster",
+ "web-time",
  "wgpu",
  "winit",
 ]

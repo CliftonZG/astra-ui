@@ -34,7 +34,11 @@ fn seed_candles() -> CandlestickChartState {
     let candles = raw
         .iter()
         .enumerate()
-        .map(|(i, &(o, h, l, c, v))| Candle::new(format!("13:{:02}", i * 5), o, h, l, c, v))
+        .map(|(i, &(o, h, l, c, v))| {
+            let minutes = 13 * 60 + i * 5;
+            let time = format!("{:02}:{:02}", minutes / 60, minutes % 60);
+            Candle::new(time, o, h, l, c, v)
+        })
         .collect();
     let mut state = CandlestickChartState::new("BTC-USD", Timeframe::M5, candles);
     state.crosshair_index = Some(15);
@@ -199,7 +203,7 @@ fn main() {
 
     let cfg = AppConfig::default()
         .title("Astra UI — Trading Terminal & Order Book")
-        .size(1220.0, 740.0);
+        .size(1280.0, 780.0);
 
     run_app(cfg, move || {
         let _ = tick.get();
@@ -245,12 +249,19 @@ fn main() {
                 desk.borrow_mut().ticket.quantity = q;
             }
         }
-        let right_col = VStack::new(10.0)
+        let market = HStack::new(10.)
             .push(order_book_ladder_view(&book.borrow(), &theme))
+            .push(trade_tape_view(&book.borrow(), &theme));
+        let right_col = VStack::new(10.0)
+            .push(market)
             .push(order_ticket_view(&desk.borrow().ticket, &theme))
             .push(text_field_bind("Order qty (e.g. 0.25)", order_qty).fill_width())
-            .push(ticket_controls_view(Rc::clone(&chart), Rc::clone(&book), Rc::clone(&desk), bump))
-            .push(trade_tape_view(&book.borrow(), &theme));
+            .push(ticket_controls_view(
+                Rc::clone(&chart),
+                Rc::clone(&book),
+                Rc::clone(&desk),
+                bump,
+            ));
 
         container(
             VStack::new(10.0)

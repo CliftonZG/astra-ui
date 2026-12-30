@@ -1,6 +1,9 @@
 #![cfg(feature = "hot-reload")]
 
+use astra::host::DeclarativeHost;
+use astra::platform::{Locale, ResourceKey, StringCatalog};
 use astra::prelude::*;
+use astra::resources::{tr, SharedCatalog};
 use std::{fs, sync::mpsc, time::Duration};
 
 #[component(live = host.live)]

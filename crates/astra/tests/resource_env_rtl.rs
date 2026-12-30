@@ -56,7 +56,8 @@ fn two_hosts_isolate_locale_and_direction_and_skip_unrelated_catalog_edits() {
     };
     let build = || {
         hstack(8.)
-            .push(tr("nav.title", "Fallback").size(120., 28.))
+            // Leave room for the full translated title even with wider system fonts.
+            .push(tr("nav.title", "Fallback").size(200., 28.))
             .push(
                 button("Send")
                     .resource_key("action.send")

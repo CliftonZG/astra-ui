@@ -39,6 +39,10 @@ pub use bidi_caret::{
 };
 pub use icons::VectorIcon;
 pub use paragraph::{LayoutLine, ParagraphOptions, TextLayout, TextOverflow, TextWrap};
+
+/// Public-domain Tuffy from fontdb 0.21's font fixtures. Used when no system sans
+/// face is available, including in a browser. See `assets/Tuffy-LICENSE.txt`.
+pub const FALLBACK_SANS: &[u8] = include_bytes!("../assets/Tuffy.ttf");
 pub use shaper::{
     FontStyle, GlyphRasterRequest, GlyphRasterizer, PositionedGlyph, RasterizedGlyph, ShapedLine,
     TextEngine,
@@ -55,6 +59,15 @@ fn raster_scale(scale: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_font_can_draw_text_without_system_fonts() {
+        let mut engine = TextEngine::empty();
+        assert!(engine.register_font_bytes(FontStyle::Sans, FALLBACK_SANS.to_vec()));
+        let line = engine.shape_line("Zoom", FontStyle::Sans, 13., 1.);
+        assert_eq!(line.glyphs.len(), 4);
+        assert!(line.width > 0.);
+    }
 
     #[test]
     fn atlas_packs_and_deduplicates_glyph_keys() {

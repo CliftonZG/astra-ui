@@ -159,7 +159,7 @@ fn main() {
             .push(
                 HStack::new(18.0)
                     .push(VStack::new(8.0).push(pie_canvas).push(Text::new(last_pie.get()).font_size(12.0)))
-                    .push(right_col),
+                    .push(right_col.flex_grow(1.0)),
             )
             .pad(20.0)
     });

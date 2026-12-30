@@ -41,7 +41,7 @@ fn main() {
             checkbox_bind("Compact spacing", compact),
             txt!("Progress: {pct}%").font_size(14.0),
             progress_bar(progress.get()),
-            slider_bind(progress, 0.0, 1.0),
+            slider_bind(progress, 0.0, 1.0).a11y_label("Progress"),
             row![10.0;
                 button("-10%").style(ButtonStyle::Ghost).on_click(move || progress.update(|p| *p = (*p - 0.1).clamp(0.0, 1.0))),
                 button("+10%").style(ButtonStyle::Secondary).on_click(move || progress.update(|p| *p = (*p + 0.1).clamp(0.0, 1.0))),

@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::scope::{ComputationId, ReactiveRuntime, ScopeId, SignalId};
+use crate::scope::{on_drop, ComputationId, Phase, ReactiveRuntime, ScopeId, SignalId};
 
 /// Derived computation that caches its output and tracks downstream subscribers via its own
 /// output [`SignalId`].
@@ -14,7 +14,7 @@ use crate::scope::{ComputationId, ReactiveRuntime, ScopeId, SignalId};
 pub struct Memo<T> {
     runtime: ReactiveRuntime,
     comp_id: ComputationId,
-    out_id: SignalId,
+    pub(crate) out_id: SignalId,
     compute: Rc<dyn Fn() -> T>,
     cached: Rc<RefCell<Option<T>>>,
     dirty: Rc<Cell<bool>>,
@@ -45,7 +45,7 @@ impl<T: Clone + 'static> Memo<T> {
             dirty_ref.set(true);
             rt_notify.notify_signal(out_id);
         });
-        let comp_id = runtime.alloc_computation(scope, notifier);
+        let comp_id = runtime.alloc_computation(scope, Phase::Derive, notifier);
         Self {
             runtime: runtime.clone(),
             comp_id,
@@ -95,7 +95,7 @@ impl<T: Clone + 'static> Memo<T> {
             }
         });
 
-        let comp_id = runtime.alloc_computation(scope, notifier);
+        let comp_id = runtime.alloc_computation(scope, Phase::Derive, notifier);
         comp_slot.set(Some(comp_id));
 
         let initial = runtime.run_tracked(comp_id, || compute());
@@ -152,12 +152,12 @@ impl Effect {
             }
             if let Some(cid) = comp_slot_ref.get() {
                 running_ref.set(true);
+                let _restore = on_drop(|| running_ref.set(false));
                 rt_clone.run_tracked(cid, || run_ref());
-                running_ref.set(false);
             }
         });
 
-        let comp_id = runtime.alloc_computation(scope, Rc::clone(&notifier) as Rc<dyn Fn()>);
+        let comp_id = runtime.alloc_computation(scope, Phase::Effect, notifier.clone());
         comp_slot.set(Some(comp_id));
         notifier();
         Self { comp_id }

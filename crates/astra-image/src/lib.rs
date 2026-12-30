@@ -250,6 +250,8 @@ impl ImageCache {
             let Some(key) = lru_key else { break };
             if let Some(removed) = self.entries.remove(&key) {
                 self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+                // An image can finish and be evicted before the next GPU sync.
+                self.ready_queue.retain(|(id, _)| *id != removed.id);
                 self.evicted_queue.push(removed.id);
             }
         }
@@ -328,7 +330,7 @@ mod tests {
             wait_for_ready(&mut cache, &p1),
             ImageState::Ready(_)
         ));
-        cache.request_path(&p2);
+        let (second_id, _) = cache.request_with_id(&p2);
         assert!(matches!(
             wait_for_ready(&mut cache, &p2),
             ImageState::Ready(_)
@@ -345,9 +347,9 @@ mod tests {
         assert!(matches!(cache.get(&p3), Some(ImageState::Ready(_))));
         let ready = cache.drain_ready();
         let evicted = cache.drain_evicted();
-        assert_eq!(ready.len(), 3);
-        assert_eq!(evicted.len(), 1);
-        assert_eq!(evicted[0], ready[1].0); // p2 evicted
+        assert_eq!(evicted, [second_id]);
+        assert_eq!(ready.len(), 2);
+        assert!(ready.iter().all(|(id, _)| *id != second_id));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

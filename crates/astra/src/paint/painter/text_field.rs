@@ -42,10 +42,15 @@ pub(super) fn paint_text_field(ctx: TextFieldPaintCtx<'_>, dl: &mut DisplayList)
         text_state,
         mut text_engine,
     } = ctx;
+    let field_radius = if radius > 0.0 {
+        radius
+    } else {
+        theme.button_radius
+    };
     let color = explicit_bg.unwrap_or_else(|| to_rgba(theme.surface));
     dl.push(DrawCommand::RoundedRect {
         rect,
-        radius,
+        radius: field_radius,
         color,
     });
     let (width, color) = match node.modifiers.border {
@@ -55,12 +60,12 @@ pub(super) fn paint_text_field(ctx: TextFieldPaintCtx<'_>, dl: &mut DisplayList)
         }
         Some((width, [r, g, b, a])) => (width, ColorRgba { r, g, b, a }),
         None if focused => (1.5, to_rgba(theme.accent)),
-        None => (1.0, with_alpha(text_col, 0.25)),
+        None => (1.0, with_alpha(text_col, 0.14)),
     };
     if width > 0.0 && color.a > 0.0 {
         dl.push(DrawCommand::RoundedBorder {
             rect,
-            radius,
+            radius: field_radius,
             width,
             color,
         });

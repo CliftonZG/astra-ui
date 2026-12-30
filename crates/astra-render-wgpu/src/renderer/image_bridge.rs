@@ -92,7 +92,7 @@ impl GpuImageBridge {
         self.stage_evicted(evicted);
         let mut stats = ImageSyncStats::default();
         for (new_id, img) in ready {
-            if self.live_dims.contains_key(new_id) {
+            if self.live_dims.contains_key(new_id) || evicted.contains(new_id) {
                 continue;
             }
             match self.plan_slot(*new_id, img.width, img.height) {

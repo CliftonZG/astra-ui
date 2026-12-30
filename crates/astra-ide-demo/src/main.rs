@@ -1,4 +1,4 @@
-//! Native Rust + Metal IDE demo built on Astra UI.
+//! Native Rust IDE demo built with Astra UI and wgpu.
 //!
 //! Usage:
 //! `cargo run -p astra-ide-demo -- /path/to/workspace`
@@ -191,7 +191,7 @@ impl StudioApp {
             ai_messages: vec![
                 (
                     false,
-                    "Real disk workspace loaded over Metal + Swash atlas!".into(),
+                    "Workspace loaded. Press Ctrl+P or Cmd+P to open a file.".into(),
                 ),
                 (
                     false,

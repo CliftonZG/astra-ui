@@ -8,7 +8,7 @@
 use crate::display_list::{DisplayList, Rect};
 use crate::effects::EffectQuality;
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// Real-time GPU compositing telemetry proving partial-damage hits vs full backdrop rebuilds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

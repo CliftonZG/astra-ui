@@ -14,6 +14,7 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static WINDOW_SIZE: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) };
+    static CURSOR_POS: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) };
     /// A theme the build closure asked the app to switch to, applied before the next frame.
     static PENDING_THEME: RefCell<Option<ThemeTokens>> = const { RefCell::new(None) };
     /// Seconds since the app started, set before each build, so a view can animate off real
@@ -80,6 +81,16 @@ pub fn window_size() -> (f32, f32) {
 
 pub(crate) fn set_window_size(size: (f32, f32)) {
     WINDOW_SIZE.with(|cell| cell.set(size));
+}
+
+/// Logical cursor position `(x, y)` inside the window. `(0, 0)` outside a `run_app` build.
+#[must_use]
+pub fn cursor_pos() -> (f32, f32) {
+    CURSOR_POS.with(Cell::get)
+}
+
+pub(crate) fn set_cursor_pos(pos: (f32, f32)) {
+    CURSOR_POS.with(|cell| cell.set(pos));
 }
 
 pub(crate) fn take_pending_theme() -> Option<ThemeTokens> {

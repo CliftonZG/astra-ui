@@ -6,6 +6,7 @@ description = "Hardware-accelerated wgpu backend for Astra UI retained display l
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+web-time = "1"
 astra-image = { path = "../astra-image" }
 astra-platform = { path = "../../core/astra-platform" }
 astra-render = { path = "../../core/astra-render" }
@@ -18,6 +19,7 @@ pollster = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
 jni = "0.21"
 ndk-context = "0.1"
 

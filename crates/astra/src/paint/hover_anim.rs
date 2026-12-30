@@ -40,6 +40,40 @@ thread_local! {
     static HOVER_ANIMS: RefCell<HashMap<u64, HoverAnimEntry>> = RefCell::new(HashMap::new());
 }
 
+/// Swap in a host's transitions only while painting, so equal node IDs in two
+/// windows never share a clock. Include one last repaint at the settled value.
+#[derive(Default)]
+pub(crate) struct HoverTransitions {
+    entries: HashMap<u64, HoverAnimEntry>,
+    pending: Vec<u64>,
+}
+
+impl HoverTransitions {
+    pub fn pending(&self) -> &[u64] {
+        &self.pending
+    }
+
+    pub fn paint<R>(&mut self, f: impl FnOnce() -> R) -> R {
+        let saved = HOVER_ANIMS.replace(std::mem::take(&mut self.entries));
+        let result = f();
+        self.entries = HOVER_ANIMS.replace(saved);
+        let (now, reduced) = super::painter::paint_animation_phase();
+        self.pending.clear();
+        if !reduced {
+            self.pending.extend(
+                self.entries
+                    .iter()
+                    .filter_map(|(&id, entry)| entry.is_active(now).then_some(id)),
+            );
+        }
+        result
+    }
+
+    pub fn forget(&mut self, id: u64) {
+        self.entries.remove(&id);
+    }
+}
+
 /// Samples the eased hover progress (`0.0..=1.0`) for `node_id`.
 ///
 /// When `duration_secs <= 0.0` or reduced motion is active, snaps immediately and

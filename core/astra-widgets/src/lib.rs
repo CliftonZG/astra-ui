@@ -73,7 +73,7 @@ pub use wrappers::WrapperView;
 
 pub use callbacks::{
     clear_click_handlers, clear_window_click_handlers, current_field_value, invoke_click_handler,
-    invoke_slider_handler, invoke_text_handler, is_slider_action, is_text_action,
+    invoke_slider_handler, invoke_text_handler, is_click_action, is_slider_action, is_text_action,
     publish_field_values, register_click_handler, register_slider_handler, register_text_handler,
     request_scroll_offset, request_set_field_value, set_active_callback_window,
     take_pending_field_writes, take_pending_scrolls, CallbackBus,

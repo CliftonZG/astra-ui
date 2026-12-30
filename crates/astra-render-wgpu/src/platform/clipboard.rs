@@ -2,6 +2,7 @@
 //!
 //! Apps call `ClipboardPort` / `SoftKeyboardPort` once in shared code with zero `#[cfg]` branches.
 //! - **macOS**: reads/writes `NSPasteboard.generalPasteboard` (`public.utf8-plain-text`).
+//! - **iOS**: reads/writes the system pasteboard through the iOS platform adapter.
 //! - **Android**: reads/writes `ClipboardManager` and toggles `InputMethodManager` via JNI.
 //! - **Other targets**: in-memory clipboard fallback and no-op keyboard port.
 

@@ -354,7 +354,7 @@ pub(crate) fn button_colors(
         ),
         ButtonStyle::Ghost => (
             if hovered {
-                with_alpha(fg, 0.10)
+                with_alpha(fg, 0.025)
             } else {
                 ColorRgba {
                     r: 0.0,

@@ -165,6 +165,12 @@ mod tests {
     use super::*;
     use astra_render::{ColorRgba, DrawCommand};
 
+    fn test_engine() -> TextEngine {
+        let mut engine = TextEngine::empty();
+        assert!(engine.register_font_bytes(FontStyle::Sans, astra_text::FALLBACK_SANS.to_vec()));
+        engine
+    }
+
     fn text_list(s: &str) -> DisplayList {
         let mut dl = DisplayList::new();
         dl.push(DrawCommand::TextRun {
@@ -183,7 +189,7 @@ mod tests {
 
     #[test]
     fn changing_density_refreshes_clean_backdrop_nodes() {
-        let mut engine = TextEngine::new();
+        let mut engine = test_engine();
         let mut cache = BackdropNodeCache::new();
         let ctx = NodeUpdateCtx {
             logical_w: 800.,
@@ -200,7 +206,7 @@ mod tests {
 
     #[test]
     fn atlas_recycle_invalidates_and_retessellates_all_cached_nodes() {
-        let mut engine = TextEngine::new();
+        let mut engine = test_engine();
         let mut cache = BackdropNodeCache::new();
         let initial_epoch = engine.atlas_epoch();
 
@@ -237,7 +243,7 @@ mod tests {
 
     #[test]
     fn remove_node_evicts_cached_backdrop_batches() {
-        let mut engine = TextEngine::new();
+        let mut engine = test_engine();
         let mut cache = BackdropNodeCache::new();
         let ctx = NodeUpdateCtx {
             logical_w: 800.0,

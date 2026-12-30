@@ -21,4 +21,4 @@ Before merging, read the example as someone new to Astra. Can you tell what it d
 - Prefer `Option`/`Result` over panicking on recoverable input. Where a panic is unavoidable, write a message that tells the caller what went wrong and how to fix it.
 - Keep diffs scoped to one concern; do not reformat lines you are not otherwise changing.
 - Before opening a PR, run the full gate on a Linux host (CI uses `ubuntu-latest`):
-  `cargo test --workspace && cargo clippy --all-targets -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`
+  `cargo test --workspace && cargo run --example counter && cargo clippy --all-targets -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`

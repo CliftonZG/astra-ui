@@ -223,7 +223,7 @@ fn mail_tab_view(
     let panes = HStack::new(10.0)
         .push(mail_sidebar_view(&state, theme))
         .push(mail_thread_list_view(&state, theme))
-        .push(mail_reader_view(&state, theme));
+        .push(mail_reader_view(&state, theme).flex_grow(1.0));
 
     VStack::new(10.0).push(controls).push(panes)
 }

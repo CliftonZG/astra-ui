@@ -22,6 +22,7 @@ impl AstraApp {
             return false;
         };
         self.text_states.insert(id, EditableTextState::new(value));
+        self.publish_field_edit(id);
         self.render.mark_paint_dirty(id);
         true
     }
@@ -31,8 +32,43 @@ impl AstraApp {
         let Some(&id) = self.named_fields.get(name) else {
             return false;
         };
+        if !self.node_enabled(id) || self.overlays.has_modal() {
+            return false;
+        }
         self.change_focus(Some(id));
         true
+    }
+
+    pub(crate) fn publish_field_edit(&mut self, id: u64) {
+        let Some(state) = self.text_states.get(&id) else {
+            return;
+        };
+        self.semantics.set_value(id, &state.text);
+        if let Some(name) = self
+            .nodes
+            .get(&id)
+            .and_then(|node| node.modifiers.field_id.as_ref())
+        {
+            if let Some(signal) = self.field_bindings.get(name) {
+                signal.set_if_changed(state.text.clone());
+            }
+        }
+    }
+
+    pub(crate) fn sync_bound_fields(&mut self) {
+        for (name, signal) in &self.field_bindings {
+            let Some(&id) = self.named_fields.get(name) else {
+                continue;
+            };
+            let state = self.text_states.entry(id).or_default();
+            signal.with(|value| {
+                if state.text != *value {
+                    *state = EditableTextState::new(value.clone());
+                    self.render.mark_paint_dirty(id);
+                }
+            });
+            self.semantics.set_value(id, &state.text);
+        }
     }
 
     /// Apply field writes a handler queued via `astra_widgets::request_set_field_value` (e.g.
@@ -104,6 +140,7 @@ impl AstraApp {
                 focus = Some(name.clone());
             }
             let buffer = previous.map(|(_, buffer)| buffer).unwrap_or_default();
+            self.semantics.set_value(id, &buffer.text);
             self.text_states.insert(id, buffer);
         }
         if let Some(name) = focus {

@@ -152,12 +152,15 @@ impl AstraApp {
     /// `"col-resize"`) for the topmost target at `(x, y)`.
     #[must_use]
     pub fn cursor_at(&self, x: f32, y: f32) -> Option<&str> {
-        let target = self.hit_targets.hit_test(x, y)?;
-        if let Some(explicit) = target.cursor.as_deref() {
-            return Some(explicit);
+        if self.overlays.has_modal() {
+            return None;
         }
+        let target = self.hit_targets.hit_test(x, y)?;
         if !target.enabled {
             return None;
+        }
+        if let Some(explicit) = target.cursor.as_deref() {
+            return Some(explicit);
         }
         if let Some(node) = self.nodes.get(&target.id) {
             use astra_widgets::WidgetKind as K;

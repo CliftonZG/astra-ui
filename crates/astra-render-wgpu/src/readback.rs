@@ -50,6 +50,27 @@ pub fn readback_rgba(
     });
     let target_view = target.create_view(&Default::default());
 
+    let mut encoder = device.create_command_encoder(&Default::default());
+    draw(&mut encoder, &target_view);
+    queue.submit([encoder.finish()]);
+    copy_rgba(gpu, &target)
+        .expect("render target readback failed; check the GPU device and requested dimensions")
+}
+
+pub(crate) fn copy_rgba(gpu: &GpuContext, target: &wgpu::Texture) -> Result<RgbaCanvas, String> {
+    let device = gpu.device();
+    let queue = gpu.queue();
+    let size = target.size();
+    let (width, height) = (size.width, size.height);
+    let bgra = match target.format() {
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => true,
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
+        format => return Err(format!("unsupported screenshot surface format: {format:?}")),
+    };
+    if !target.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+        return Err("this GPU surface does not support pixel readback".into());
+    }
+
     // wgpu mandates 256-byte-aligned `bytes_per_row` for texture->buffer copies.
     let unpadded = (width * 4) as usize;
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
@@ -62,7 +83,6 @@ pub fn readback_rgba(
     });
 
     let mut encoder = device.create_command_encoder(&Default::default());
-    draw(&mut encoder, &target_view);
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
@@ -77,10 +97,17 @@ pub fn readback_rgba(
     );
     queue.submit([encoder.finish()]);
 
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| {
-        r.expect("GPU readback buffer mapping failed; the device was lost or out of memory");
-    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
     device.poll(wgpu::Maintain::Wait);
+    receiver
+        .try_recv()
+        .map_err(|err| format!("readback did not complete: {err}"))?
+        .map_err(|err| format!("could not map screenshot pixels: {err}"))?;
 
     let mut canvas = RgbaCanvas::new(width, height, [0, 0, 0, 0]);
     {
@@ -92,7 +119,12 @@ pub fn readback_rgba(
         }
     }
     buffer.unmap();
-    canvas
+    if bgra {
+        for pixel in canvas.pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+    }
+    Ok(canvas)
 }
 
 #[cfg(test)]

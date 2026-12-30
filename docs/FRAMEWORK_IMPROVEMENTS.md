@@ -230,7 +230,7 @@ RTL horizontal mirroring, and accessibility scroll actions:
   `Home`/`End`).
 - **`astra` (`lazy.rs`, `scroll.rs`, `scroll_runtime.rs`, `mount.rs`,
   `retained.rs`, `structural.rs`, `reconcile.rs`, `lib.rs`, `prelude.rs`):**
-  Moved `LazyColumn` and `LazyRow` into `crates/astra/src/lazy/` with
+  Moved `LazyColumn` and `LazyRow` into `crates/astra/src/layout/lazy/` with
   `.spacing(...)`, `.scroll_id(...)`, `.scroll_offset(...)`, `.items(...)`,
   `.items_keyed(...)`, `.items_typed(...)`, and `.items_keyed_typed(...)`, encoding
   materialized indices and transient pending offsets via `LazyMeta`.

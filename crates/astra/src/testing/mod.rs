@@ -104,7 +104,7 @@ pub struct TestScene {
 }
 
 impl TestScene {
-    /// Starts with the default dark theme, heuristic text metrics and memory clipboard.
+    /// Starts with the default dark theme, system fonts and a memory clipboard.
     #[must_use]
     pub fn new(constraints: Constraints) -> Self {
         Self {

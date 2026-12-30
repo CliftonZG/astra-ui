@@ -3,32 +3,26 @@
 //! # Example
 //!
 //! ```rust
-//! use astra_reactive::{batch, Memo, ReactiveRuntime, Signal};
+//! use astra_reactive::{batch_updates, memo, signal};
 //!
-//! let rt = ReactiveRuntime::new();
-//! let root = rt.create_scope(None);
-//! let count = Signal::new(&rt, 1);
-//! let doubled = Memo::new(&rt, root, {
-//!     let count = count.clone();
-//!     move || count.get() * 2
-//! });
+//! let count = signal(1);
+//! let doubled = memo(move || count.get() * 2);
 //!
 //! assert_eq!(doubled.get(), 2);
-//! batch(&rt, || {
+//! batch_updates(|| {
 //!     count.set(3);
 //!     count.set(5);
 //! });
 //! assert_eq!(doubled.get(), 10);
 //! ```
 
+mod runtime;
+pub use runtime::{memo, scheduler, scope};
 pub mod cx;
 pub mod debounce;
 pub mod mapped;
-pub mod memo;
 pub mod radio;
 pub mod resource;
-pub mod scheduler;
-pub mod scope;
 pub mod signal;
 pub mod store;
 pub use radio::{RadioListener, RadioStation};

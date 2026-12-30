@@ -8,7 +8,7 @@ use crate::AstraApp;
 impl AstraApp {
     /// Synchronizes `self.control_states[node_id]` from the live `ViewNode` in `self.nodes` so
     /// [`AstraApp::control_state`] never drifts after mount or external label edits.
-    pub(super) fn sync_control_state(&mut self, node_id: u64) {
+    pub(crate) fn sync_control_state(&mut self, node_id: u64) {
         if let Some(node) = self.nodes.get(&node_id) {
             if let Some(cs) = node.typed_state() {
                 self.control_states.insert(node_id, cs);
@@ -40,6 +40,12 @@ impl AstraApp {
             } else if let astra_widgets::ControlState::Chip { selected } = cs {
                 node.modifiers.selected = Some(*selected);
             }
+            let previous = self.semantics.get(node_id);
+            self.semantics.upsert(crate::reconcile::build_semantics(
+                node,
+                &self.resource_env,
+                previous,
+            ));
             self.render.mark_paint_dirty(node_id);
         }
     }
@@ -116,6 +122,10 @@ impl AstraApp {
             .nodes
             .get(&drag.node_id)
             .and_then(|n| n.modifiers.on_click.clone());
+        let callback = base_action
+            .as_ref()
+            .filter(|id| astra_widgets::is_click_action(id))
+            .cloned();
         let Some(state) = self.control_state_mut(drag.node_id) else {
             return (false, None);
         };
@@ -158,7 +168,7 @@ impl AstraApp {
             _ => return (false, None),
         };
         self.commit_control_state(drag.node_id);
-        (true, Some(action))
+        (true, Some(callback.unwrap_or(action)))
     }
 
     /// Releases any active control drag capture.

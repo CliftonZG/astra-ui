@@ -1,6 +1,10 @@
 //! Universal chainable view modifiers usable on **every** Astra widget and custom component.
 
+mod either;
+mod layout;
 mod modified_view;
+
+pub use either::{either_view, EitherView};
 
 pub use modified_view::ModifiedView;
 
@@ -20,296 +24,12 @@ pub trait ViewExt: View + Sized {
         ModifiedView::new(self, move |modifiers| modifiers.key = Some(key))
     }
 
-    /// Applies uniform padding in logical pixels.
-    fn pad(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.padding = Some(px)),
-        }
-    }
-
-    /// Applies symmetric horizontal and vertical padding in logical pixels.
-    fn pad_xy(self, horizontal: f32, vertical: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| {
-                m.padding_edges = Some([vertical, horizontal, vertical, horizontal]);
-            }),
-        }
-    }
-
-    /// Applies explicit `(top, right, bottom, left)` padding in logical pixels.
-    fn pad_edges(self, top: f32, right: f32, bottom: f32, left: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.padding_edges = Some([top, right, bottom, left])),
-        }
-    }
-
-    /// Applies direction-aware `(start, top, end, bottom)` padding in logical pixels.
-    /// In LTR, `start` maps to left and `end` maps to right; in RTL they swap.
-    fn pad_logical(self, start: f32, top: f32, end: f32, bottom: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            m.padding_logical = Some([start.max(0.0), top.max(0.0), end.max(0.0), bottom.max(0.0)]);
-        })
-    }
-
-    /// Sets logical leading padding (`left` in LTR, `right` in RTL).
-    fn pad_start(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            let mut edges = m.padding_logical.unwrap_or_else(|| {
-                let base = m.padding.unwrap_or(0.0).max(0.0);
-                [base, base, base, base]
-            });
-            edges[0] = px.max(0.0);
-            m.padding_logical = Some(edges);
-        })
-    }
-
-    /// Sets logical trailing padding (`right` in LTR, `left` in RTL).
-    fn pad_end(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            let mut edges = m.padding_logical.unwrap_or_else(|| {
-                let base = m.padding.unwrap_or(0.0).max(0.0);
-                [base, base, base, base]
-            });
-            edges[2] = px.max(0.0);
-            m.padding_logical = Some(edges);
-        })
-    }
-
-    /// Overrides the layout direction for this subtree.
-    fn layout_direction(self, dir: crate::FlowDirection) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| m.layout_direction = Some(dir))
-    }
-
-    /// Forces left-to-right layout for this subtree (for example, code editors in an RTL app).
-    fn ltr(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| {
-            m.layout_direction = Some(crate::FlowDirection::Ltr)
-        })
-    }
-
-    /// Forces right-to-left layout for this subtree.
-    fn rtl(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| {
-            m.layout_direction = Some(crate::FlowDirection::Rtl)
-        })
-    }
-
-    /// Binds this view's displayed label or placeholder to a stable localization key.
-    fn resource_key(self, key: impl Into<String>) -> ModifiedView<Self> {
-        let key = key.into();
-        ModifiedView::new(self, move |m| m.resource_key = Some(key))
-    }
-
-    /// Supplies `{placeholder}` arguments substituted into this view's localized template.
-    fn resource_args(
-        self,
-        args: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
-    ) -> ModifiedView<Self> {
-        let pairs: Vec<(String, String)> = args
-            .into_iter()
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect();
-        ModifiedView::new(self, move |m| m.resource_args = Some(pairs))
-    }
-
-    /// Applies direction-aware `(start, top, end, bottom)` padding resolved in LTR or RTL.
-    fn pad_directional(self, start: f32, top: f32, end: f32, bottom: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            m.padding_logical = Some([start, top, end, bottom]);
-        })
-    }
-
-    /// Supplies a `{name}` placeholder value for a view using [`Self::resource_key`].
-    fn resource_arg(self, name: impl Into<String>, value: impl Into<String>) -> ModifiedView<Self> {
-        let entry = (name.into(), value.into());
-        ModifiedView::new(self, move |m| {
-            m.resource_args.get_or_insert_with(Vec::new).push(entry);
-        })
-    }
-
-    /// Sets the corner radius in logical pixels.
-    fn rounded(self, radius: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.corner_radius = Some(radius)),
-        }
-    }
-
-    /// Expands this view to fill its parent's available width.
-    fn fill_width(self) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(|m| m.width_fill = true),
-        }
-    }
-
-    /// Expands this view to fill its parent's available height.
-    fn fill_height(self) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(|m| m.height_fill = true),
-        }
-    }
-
-    /// Expands this view to fill both width and height.
-    fn fill_max_size(self) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(|m| {
-                m.width_fill = true;
-                m.height_fill = true;
-            }),
-        }
-    }
-
-    /// Sets an explicit fixed width in logical pixels.
-    fn width(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.width = Some(px.max(0.0))),
-        }
-    }
-
-    /// Sets an explicit fixed height in logical pixels.
-    fn height(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.height = Some(px.max(0.0))),
-        }
-    }
-
-    /// Sets explicit fixed `(width, height)` in logical pixels.
-    fn size(self, width: f32, height: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| {
-                m.width = Some(width.max(0.0));
-                m.height = Some(height.max(0.0));
-            }),
-        }
-    }
-
-    /// Sets minimum `(width, height)` bounds in logical pixels.
-    fn min_size(self, min_w: f32, min_h: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.min_size = Some([min_w.max(0.0), min_h.max(0.0)])),
-        }
-    }
-
-    /// Sets maximum `(width, height)` bounds in logical pixels.
-    fn max_size(self, max_w: f32, max_h: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.max_size = Some([max_w.max(0.0), max_h.max(0.0)])),
-        }
-    }
-
-    /// Sets maximum width in logical pixels while preserving any existing maximum height.
-    fn max_width(self, max_w: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            let max_h = m.max_size.map_or(f32::INFINITY, |s| s[1]);
-            m.max_size = Some([max_w.max(0.0), max_h]);
-        })
-    }
-
-    /// Sets maximum height in logical pixels while preserving any existing maximum width.
-    fn max_height(self, max_h: f32) -> ModifiedView<Self> {
-        ModifiedView::new(self, move |m| {
-            let max_w = m.max_size.map_or(f32::INFINITY, |s| s[0]);
-            m.max_size = Some([max_w, max_h.max(0.0)]);
-        })
-    }
-
-    /// Draws a rounded border stroke with logical `width` and RGBA color.
-    fn border(self, width: f32, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
-        let rgba = rgba.into();
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.border = Some((width.max(0.0), rgba))),
-        }
-    }
-
-    /// Clips this view's contents to its resolved bounding box.
-    fn clip(self) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(|m| m.clip = true),
-        }
-    }
-
-    /// Sets font size in logical points.
-    fn text_size(self, pt: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.font_size = Some(pt)),
-        }
-    }
-
-    /// Draws a soft drop shadow behind this view's rounded background.
-    ///
-    /// `blur` is in logical pixels and `rgba` is `[r, g, b, a]` in `0.0..=1.0`.
-    /// Views that paint no box background ignore the shadow; `blur <= 0.0` or a
-    /// transparent color disables it.
-    fn shadow(self, blur: f32, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
-        let shadow = DropShadow {
-            blur: blur.max(0.0),
-            color: rgba.into(),
-        };
-        ModifiedView::new(self, move |m| m.shadow = Some(shadow))
-    }
-
-    /// Sets regular (400) font weight.
-    fn regular(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| {
-            m.font_weight = Some(crate::FontWeightMode::Regular)
-        })
-    }
-
-    /// Sets medium (500) font weight.
-    fn medium(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| {
-            m.font_weight = Some(crate::FontWeightMode::Medium)
-        })
-    }
-
-    /// Sets semibold (600) font weight.
-    fn semibold(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| {
-            m.font_weight = Some(crate::FontWeightMode::SemiBold)
-        })
-    }
-
-    /// Sets bold (700) font weight.
-    fn bold(self) -> ModifiedView<Self> {
-        ModifiedView::new(self, |m| m.font_weight = Some(crate::FontWeightMode::Bold))
-    }
-
-    /// Attaches a stylesheet class name.
-    fn style_class(self, class: impl Into<String>) -> ModifiedView<Self> {
-        let class = class.into();
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.style_class = Some(class)),
-        }
-    }
-
-    /// Give a text field or editor a unique name so edits follow it across layout changes.
-    fn field_id(self, name: impl Into<String>) -> ModifiedView<Self> {
-        let name = name.into();
-        ModifiedView::new(self, move |modifiers| modifiers.field_id = Some(name))
-    }
+    layout::layout_modifiers!();
 
     /// Attaches an action identifier dispatched by host runners on click/activate.
     fn on_click_id(self, action_id: impl Into<String>) -> ModifiedView<Self> {
         let action_id = action_id.into();
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.on_click = Some(action_id)),
-        }
+        ModifiedView::new(self, move |m| m.on_click = Some(action_id))
     }
 
     /// Attaches a typed closure callback triggered on click/activate (no magic action-ID strings).
@@ -380,19 +100,13 @@ pub trait ViewExt: View + Sized {
 
     /// Sets the `flex_grow` factor for distributing free main-axis space inside a parent stack.
     fn flex_grow(self, grow: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.flex_grow = Some(grow.max(0.0))),
-        }
+        ModifiedView::new(self, move |m| m.flex_grow = Some(grow.max(0.0)))
     }
 
     /// Sets an explicit foreground RGBA color (`[r, g, b, a]` in `0.0..=1.0` or `Color`).
     fn foreground(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.foreground = Some(rgba)),
-        }
+        ModifiedView::new(self, move |m| m.foreground = Some(rgba))
     }
 
     /// Alias for [`Self::foreground`] — sets the foreground text/icon color.
@@ -408,26 +122,17 @@ pub trait ViewExt: View + Sized {
     /// Sets an explicit background RGBA color (`[r, g, b, a]` in `0.0..=1.0` or `Color`).
     fn background(self, rgba: impl Into<[f32; 4]>) -> ModifiedView<Self> {
         let rgba = rgba.into();
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.background = Some(rgba)),
-        }
+        ModifiedView::new(self, move |m| m.background = Some(rgba))
     }
 
     /// Opt-in frosted glass backdrop blur (logical px) rendered via `DrawCommand::BackdropSurface`.
     fn frosted_glass(self, blur_radius: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.glass_blur = Some(blur_radius.max(0.0))),
-        }
+        ModifiedView::new(self, move |m| m.glass_blur = Some(blur_radius.max(0.0)))
     }
 
     /// Sets optional letter-spacing / tracking in logical pixels (negative tightens display headings).
     fn letter_spacing(self, px: f32) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.letter_spacing = Some(px)),
-        }
+        ModifiedView::new(self, move |m| m.letter_spacing = Some(px))
     }
 
     /// Paints `rgba` behind a container while the pointer is over it (rows, custom buttons).
@@ -492,10 +197,7 @@ pub trait ViewExt: View + Sized {
 
     /// Sets cross-axis alignment for flex and stack containers.
     fn align_items(self, align: crate::CrossAlign) -> ModifiedView<Self> {
-        ModifiedView {
-            inner: self,
-            apply: Box::new(move |m| m.align_items = Some(align)),
-        }
+        ModifiedView::new(self, move |m| m.align_items = Some(align))
     }
 
     /// Sets main-axis distribution for flex and stack containers.
@@ -649,37 +351,6 @@ pub trait ViewExt: View + Sized {
             Some(v) => f(self, v).erase(),
             None => self.erase(),
         }
-    }
-}
-
-/// Zero-allocation sum type unifying two concrete [`View`] branches without heap boxing or
-/// calling `.erase()`.
-pub enum EitherView<A, B> {
-    Left(A),
-    Right(B),
-}
-
-impl<A: View, B: View> View for EitherView<A, B> {
-    fn into_node(self, next_id: &mut u64) -> crate::view::ViewNode {
-        match self {
-            Self::Left(a) => a.into_node(next_id),
-            Self::Right(b) => b.into_node(next_id),
-        }
-    }
-}
-
-/// Lazily constructs and returns one of two heterogeneous [`View`] branches without `.erase()`.
-///
-/// Only the taken closure runs, so the unused branch allocates nothing.
-pub fn either_view<A: View, B: View>(
-    condition: bool,
-    when_true: impl FnOnce() -> A,
-    when_false: impl FnOnce() -> B,
-) -> EitherView<A, B> {
-    if condition {
-        EitherView::Left(when_true())
-    } else {
-        EitherView::Right(when_false())
     }
 }
 

@@ -416,9 +416,6 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
             .unwrap_or_default();
     }
     let resolved = resolve_node_label(node, env);
-    if node.modifiers.resource_key.is_none() {
-        return resolved;
-    }
     match node.typed_kind() {
         astra_widgets::WidgetKind::Switch => {
             crate::measure::split_bool_suffix(&resolved).0.to_owned()

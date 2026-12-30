@@ -30,11 +30,20 @@ impl ReusableVertexBuffer {
 
     /// Uploads `vertices` in-place, reallocating only when capacity must grow.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        self.upload_range(device, queue, vertices, 0..vertices.len());
+    }
+
+    pub(super) fn upload_range(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vertices: &[Vertex],
+        mut changed: std::ops::Range<usize>,
+    ) {
         if vertices.is_empty() {
             return;
         }
-        let bytes = bytemuck::cast_slice(vertices);
-        let needed = bytes.len() as u64;
+        let needed = std::mem::size_of_val(vertices) as u64;
         if needed > self.capacity_bytes {
             let next_cap = needed.next_power_of_two().max(self.capacity_bytes * 2);
             self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -44,8 +53,16 @@ impl ReusableVertexBuffer {
                 mapped_at_creation: false,
             });
             self.capacity_bytes = next_cap;
+            changed = 0..vertices.len();
         }
-        queue.write_buffer(&self.buffer, 0, bytes);
+        if !changed.is_empty() {
+            let offset = changed.start * std::mem::size_of::<Vertex>();
+            queue.write_buffer(
+                &self.buffer,
+                offset as u64,
+                bytemuck::cast_slice(&vertices[changed]),
+            );
+        }
     }
 
     #[must_use]

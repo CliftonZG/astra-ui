@@ -1,11 +1,8 @@
 //! Multi-line text wrapping, ellipsis truncation, font style, and alignment resolution.
 
 use astra_render::{TextAlign, TextWeightStyle};
-use astra_text::{FontStyle, TextEngine};
-use astra_widgets::{FontWeightMode, TextAlignMode};
-
-const FALLBACK_CHAR_WIDTH_RATIO: f32 = 0.56;
-const ELLIPSIS: &str = "…";
+use astra_text::{FontStyle, ParagraphOptions, TextEngine, TextLayout, TextOverflow, TextWrap};
+use astra_widgets::{FontWeightMode, TextAlignMode, ViewModifier};
 
 /// Options controlling [`wrap_text_lines`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,137 +90,85 @@ pub fn wrap_text_lines_with_spacing(
     text: &str,
     opts: WrapOptions,
     letter_spacing: f32,
-    mut engine: Option<&mut TextEngine>,
+    engine: Option<&mut TextEngine>,
 ) -> Vec<String> {
-    if opts.max_lines == Some(0) {
-        return Vec::new();
-    }
-
-    let bounded = opts.max_width.is_finite() && opts.max_width > 0.0;
-    let mut lines = Vec::new();
-
-    for raw_para in text.split('\n') {
-        let para = raw_para.strip_suffix('\r').unwrap_or(raw_para);
-        if !bounded {
-            lines.push(para.to_owned());
+    let options = ParagraphOptions {
+        max_width: opts.max_width,
+        max_lines: opts.max_lines,
+        overflow: if opts.ellipsis {
+            TextOverflow::Ellipsis
         } else {
-            wrap_paragraph(para, opts, letter_spacing, &mut engine, &mut lines);
-        }
-    }
-
-    if let Some(limit) = opts.max_lines {
-        if lines.len() > limit {
-            lines.truncate(limit);
-            if opts.ellipsis {
-                if let Some(last) = lines.last_mut() {
-                    fit_with_ellipsis(last, opts, letter_spacing, &mut engine);
-                }
-            }
-        }
-    }
-
-    lines
-}
-
-fn measure_width(
-    text: &str,
-    opts: WrapOptions,
-    letter_spacing: f32,
-    engine: &mut Option<&mut TextEngine>,
-) -> f32 {
-    if text.is_empty() {
-        return 0.0;
-    }
-    let base = match engine.as_deref_mut() {
-        Some(te) if te.has_fonts() => te.measure_width(text, opts.style, opts.font_size),
-        _ => text.chars().count() as f32 * opts.font_size * FALLBACK_CHAR_WIDTH_RATIO,
+            TextOverflow::Clip
+        },
+        ..Default::default()
     };
-    let delta = if letter_spacing.is_finite() && letter_spacing.abs() > 1e-5 {
-        text.chars().count().saturating_sub(1) as f32 * letter_spacing
-    } else {
-        0.0
+    layout_with_spacing(
+        text,
+        opts.style,
+        opts.font_size,
+        options,
+        letter_spacing,
+        engine,
+    )
+    .lines
+    .into_iter()
+    .map(|line| line.text)
+    .collect()
+}
+
+/// Intrinsic sizing, final width measurement and painting share these label defaults.
+/// Only painting supplies a height limit; layout needs to know the requested height.
+pub(crate) fn layout_label(
+    label: &str,
+    modifiers: &ViewModifier,
+    style: FontStyle,
+    font_size: f32,
+    width: f32,
+    height: Option<f32>,
+    engine: Option<&mut TextEngine>,
+) -> TextLayout {
+    let line_height = crate::measure::resolve_line_height(font_size, modifiers.line_height);
+    let mut max_lines = modifiers.max_lines;
+    if let Some(height) = height {
+        let visible = (height / line_height + 0.001).floor().max(1.) as usize;
+        max_lines = Some(visible.min(max_lines.unwrap_or(usize::MAX)));
+    }
+    let wrap = modifiers.wrap != Some(false);
+    let ellipsis = wrap || modifiers.ellipsis || modifiers.max_lines.is_some();
+    let options = ParagraphOptions {
+        wrap: if wrap { TextWrap::Word } else { TextWrap::None },
+        overflow: if ellipsis {
+            TextOverflow::Ellipsis
+        } else {
+            TextOverflow::Visible
+        },
+        max_width: width.max(1.),
+        max_lines,
+        line_height_multiplier: line_height / font_size,
     };
-    (base + delta).max(0.0)
+    layout_with_spacing(
+        label,
+        style,
+        font_size,
+        options,
+        modifiers.letter_spacing.unwrap_or_default(),
+        engine,
+    )
 }
 
-fn wrap_paragraph(
-    para: &str,
-    opts: WrapOptions,
-    letter_spacing: f32,
-    engine: &mut Option<&mut TextEngine>,
-    out: &mut Vec<String>,
-) {
-    let mut words = para.split_whitespace();
-    let Some(first) = words.next() else {
-        out.push(String::new());
-        return;
-    };
-
-    let mut current = String::new();
-    push_word(first, opts, letter_spacing, engine, &mut current, out);
-
-    for word in words {
-        let prev_len = current.len();
-        current.push(' ');
-        current.push_str(word);
-        if measure_width(&current, opts, letter_spacing, engine) > opts.max_width {
-            current.truncate(prev_len);
-            out.push(std::mem::take(&mut current));
-            push_word(word, opts, letter_spacing, engine, &mut current, out);
-        }
-    }
-
-    out.push(current);
-}
-
-fn push_word(
-    word: &str,
-    opts: WrapOptions,
-    letter_spacing: f32,
-    engine: &mut Option<&mut TextEngine>,
-    current: &mut String,
-    out: &mut Vec<String>,
-) {
-    if measure_width(word, opts, letter_spacing, engine) <= opts.max_width {
-        current.push_str(word);
-        return;
-    }
-    for ch in word.chars() {
-        let prev_len = current.len();
-        current.push(ch);
-        if prev_len > 0 && measure_width(current, opts, letter_spacing, engine) > opts.max_width {
-            current.truncate(prev_len);
-            out.push(std::mem::take(current));
-            current.push(ch);
-        }
-    }
-}
-
-fn fit_with_ellipsis(
-    line: &mut String,
-    opts: WrapOptions,
-    letter_spacing: f32,
-    engine: &mut Option<&mut TextEngine>,
-) {
-    let bounded = opts.max_width.is_finite() && opts.max_width > 0.0;
-    let trimmed_len = line.trim_end().len();
-    line.truncate(trimmed_len);
-
-    if !bounded {
-        line.push_str(ELLIPSIS);
-        return;
-    }
-
-    loop {
-        let base_len = line.trim_end().len();
-        line.truncate(base_len);
-        line.push_str(ELLIPSIS);
-        if measure_width(line, opts, letter_spacing, engine) <= opts.max_width || base_len == 0 {
-            return;
-        }
-        line.truncate(base_len);
-        line.pop();
-    }
+fn layout_with_spacing(
+    label: &str,
+    style: FontStyle,
+    font_size: f32,
+    options: ParagraphOptions,
+    spacing: f32,
+    mut engine: Option<&mut TextEngine>,
+) -> TextLayout {
+    astra_text::paragraph::layout_measured(label, font_size, options, |run| {
+        let width =
+            crate::measure::measure_label_width(run, style, font_size, engine.as_deref_mut());
+        (width + crate::measure::letter_spacing_delta(run, Some(spacing))).max(0.)
+    })
 }
 
 #[cfg(test)]

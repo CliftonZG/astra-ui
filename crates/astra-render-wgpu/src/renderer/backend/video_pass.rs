@@ -110,7 +110,7 @@ impl WgpuBackend {
             return;
         }
 
-        let format = self.config.format;
+        let format = self.target_format;
         let gpu = &self.gpu;
         let draws = {
             let pipe = self

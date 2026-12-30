@@ -60,7 +60,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let mode = i32(in.params.z + 0.5);
 
     if mode == 3 {
-        let coverage = clamp(textureSample(atlas_tex, atlas_samp, in.uv).r, 0.0, 1.0);
+        // The glyph atlas has one mip level. Explicit LOD avoids derivatives in this per-fragment branch.
+        let coverage = clamp(textureSampleLevel(atlas_tex, atlas_samp, in.uv, 0.0).r, 0.0, 1.0);
         // Luminance-aware stem darkening matching macOS CoreText in linear color space.
         let lum = dot(in.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
         let gamma = mix(1.06, 0.82, smoothstep(0.04, 0.55, lum));

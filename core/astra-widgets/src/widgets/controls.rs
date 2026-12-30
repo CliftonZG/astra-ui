@@ -23,7 +23,7 @@ impl VStack {
         Self {
             spacing,
             children: Vec::new(),
-            modifiers: ViewModifier::default(),
+            modifiers: ViewModifier::container(),
         }
     }
 
@@ -135,7 +135,7 @@ impl HStack {
         Self {
             spacing,
             children: Vec::new(),
-            modifiers: ViewModifier::default(),
+            modifiers: ViewModifier::container(),
         }
     }
 
@@ -227,7 +227,7 @@ impl ZStack {
     pub fn new() -> Self {
         Self {
             children: Vec::new(),
-            modifiers: ViewModifier::default(),
+            modifiers: ViewModifier::container(),
         }
     }
 

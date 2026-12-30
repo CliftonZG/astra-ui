@@ -21,13 +21,12 @@
 //! assert_eq!(clock.spring_value(x), Some(100.0));
 //! ```
 
+mod motion;
+pub use motion::{hero, motion_policy, motion_scheme};
 pub mod animatable;
 pub mod easing;
-pub mod hero;
-pub mod motion_policy;
 pub mod projection;
 pub mod keyframes;
-pub mod motion_scheme;
 pub mod movie_clip;
 pub use keyframes::{AnimationTrack, TimingFunction};
 pub mod spring;

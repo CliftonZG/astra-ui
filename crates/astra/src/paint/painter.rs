@@ -280,7 +280,6 @@ pub(crate) fn paint_view_node_with_scrollbar(
             ButtonPaintCtx {
                 node,
                 rect,
-                radius,
                 label,
                 font_size,
                 hover_t,

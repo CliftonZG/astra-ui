@@ -33,6 +33,7 @@ pub struct ActiveTouch {
 /// Grouped transient pointer/modifier interaction state on [`crate::AstraApp`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct InteractionState {
+    pub(crate) dragging_slider: Option<u64>,
     pub(crate) dragging_control: Option<ControlDrag>,
     pub(crate) dragging_text_id: Option<u64>,
     pub(crate) dragging_split_id: Option<u64>,
@@ -49,6 +50,7 @@ pub(crate) struct InteractionState {
 
 impl InteractionState {
     pub(crate) fn clear_drags(&mut self) {
+        self.dragging_slider = None;
         self.dragging_control = None;
         self.dragging_text_id = None;
         self.dragging_split_id = None;
@@ -59,6 +61,9 @@ impl InteractionState {
     }
 
     pub(crate) fn clear_node(&mut self, id: u64) {
+        if self.dragging_slider == Some(id) {
+            self.dragging_slider = None;
+        }
         if self.dragging_text_id == Some(id) {
             self.dragging_text_id = None;
         }
@@ -94,7 +99,9 @@ impl InteractionState {
 
     #[must_use]
     pub(crate) fn has_active_drag(&self) -> bool {
-        self.dragging_text_id.is_some()
+        self.dragging_slider.is_some()
+            || self.dragging_canvas.is_some()
+            || self.dragging_text_id.is_some()
             || self.dragging_split_id.is_some()
             || self.dragging_tab.is_some()
             || self.dragging_control.is_some()

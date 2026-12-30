@@ -2,14 +2,14 @@
 
 **One declarative UI framework. Multiple rendering environments.**
 
-Astra UI separates application authoring from reactive state, incremental style/layout, retained scene graphs, and hardware-specific rendering backends across 8 focused private repositories:
+The Cargo workspace contains eight first-party foundation crates under `core/` and thirteen application, renderer and tooling crates under `crates/`. Cargo resolves their local path dependencies in one checkout.
 
 ```text
 Application API (astra + astra-macros)
         │
         ▼
 Reactive Runtime (astra-reactive)
-   Signals · Memo::new_eq (backdating cutoff) · untracked · Effects · Scopes · Batching
+   signal · memo · untrack · effect · with_reactive_scope · batch_updates
         │
         ▼
 Style & Layout Engine (astra-style-layout)
@@ -36,14 +36,16 @@ Platform Adapters (astra-platform)
 
 | Capability | Full Profile | Embedded Profile (`astra-embedded`) |
 | --- | --- | --- |
-| Targets | Desktop, Mobile, Web | Microcontrollers, Embedded Linux, Industrial Panels |
+| Targets | Desktop; Android, iOS and WebGPU with platform integration | Microcontrollers, Embedded Linux, Industrial Panels |
 | Rendering | `wgpu` SDF + Swash R8 atlas + offscreen backdrop | CPU horizontal-strip partial refresh |
 | Memory | Pooled/cached GPU resources | `#![no_std]`, `MemoryBudget`, `StaticDrawBuffer<N>` |
-| Updates | Scissored `OverlayPartial` fast path | Exact dirty-region SPI/framebuffer transfers |
+| Updates | Retained layout and paint, changed vertex uploads, full presentation for exposure or backdrop effects | Dirty-region SPI/framebuffer transfers |
 | Input | Mouse, Keyboard, Touch, IME | Touch, Rotary Encoder, Hardware Buttons |
 
-## Existing Ecosystem Reuse
-- `design-engines` — WCAG contrast auditing, spacing scale, spring physics
-- `keymap-and-commands-engine` — multi-chord leader keymaps, `M-x` fuzzy commands, macros
-- `ui-surface-inspector-engine` — declarative JSON/TOML per-surface overrides & click-to-inspect metadata
-- `workspace-layout-engine` — binary split trees, magnetic docking, perspectives
+## Window lifecycle
+
+`run_app` and `MultiWindowApp` use the same [event handler](../crates/astra-app/src/runner/events.rs) and [frame submission](../crates/astra-app/src/runner/render.rs). A model change rebuilds the declarative view and reconciles it. Focus and hover changes can refresh the retained tree directly. Unkeyed structural changes can require full replacement. A swapchain image may still need a complete redraw even when only some vertex data changed. The IDE demo manages separate backdrop and overlay layers explicitly.
+
+For custom hosts, `AstraApp::reconcile_and_render` compares a new view with the current tree. `refresh` renders pending changes to the existing tree. `mount_and_render` explicitly replaces the tree, releasing transient focus and drag state. Compatible named text buffers and scroll positions can survive replacement.
+
+The optional AccessKit bridge queues native requests for execution on the UI thread. The desktop devtools command `get_metrics` reports the last submitted frame's elapsed time on that thread, from the start of the build or refresh through the renderer call. It does not measure GPU completion. `capture_screenshot` reads back the wgpu surface on demand. It returns an error when readback is unavailable or a requested output file cannot be created. Use a new `.png` or `.ppm` path.

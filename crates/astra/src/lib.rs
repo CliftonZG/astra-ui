@@ -48,21 +48,20 @@ pub use astra_style_layout as style_layout;
 pub use astra_widgets as widgets;
 
 use astra_devtools::{DevToolsInspector, FrameProfile};
-use astra_platform::{SemanticsNode, SemanticsState, SemanticsTree};
+use astra_platform::SemanticsTree;
 use astra_reactive::{ReactiveRuntime, ScopeId};
-use astra_render::{DisplayList, HeadlessBackend, Rect, RenderBackend, RenderTree, ResourcePool};
+use astra_render::{DisplayList, HeadlessBackend, Rect, RenderTree, ResourcePool};
 use astra_style_layout::{Constraints, LayoutTree, StyleSheet, StyleTree, ThemeTokens};
 use astra_text::TextEngine;
-use astra_widgets::{EditableTextState, ScrollPhase, ScrollState2D, View, ViewNode, WidgetTree};
+use astra_widgets::{EditableTextState, ScrollState2D, View, ViewNode, WidgetTree};
 use hit_test::HitTestTree;
-use measure::measure_view_node_with_env;
+use measure::measure_layout_content;
 use overlays::OverlayStack;
-use painter::{paint_view_node_with_scrollbar, PaintContext, PaintFlags};
 use reactive_bind::ReactiveBindings;
-use reconcile::{semantics_role_for, ReconcileStats};
+use reconcile::ReconcileStats;
 use resources::ResourceEnv;
 use std::collections::BTreeMap;
-use text_input::{apply_text_event, field_cursor_at_x, TextInputEvent};
+use text_input::{apply_text_event, TextInputEvent};
 
 pub mod prelude;
 
@@ -90,6 +89,7 @@ pub struct AstraApp {
     pub text_engine: TextEngine,
     pub text_states: BTreeMap<u64, EditableTextState>,
     named_fields: BTreeMap<String, u64>,
+    field_bindings: ui_widgets::bindings::FieldBindings,
     pub scroll_states: BTreeMap<u64, ScrollState2D>,
     pub(crate) extent_caches: BTreeMap<u64, astra_widgets::ExtentCache>,
     retained_scrolls: BTreeMap<String, (f32, f32)>,
@@ -112,6 +112,7 @@ pub struct AstraApp {
     pub callbacks: astra_widgets::CallbackBus,
     /// App-owned custom `Canvas` draw callbacks (drained from staging on mount, zero global bleed).
     pub(crate) canvas_painters: ui_widgets::canvas_paint::CanvasPainterMap,
+    pub(crate) canvas_handlers: ui_widgets::canvas_paint::CanvasHandlerMap,
     /// Grouped transient drag & modifier interaction state.
     pub(crate) interaction: runtime::interaction::InteractionState,
     pub(crate) nodes: runtime::id_map::IdMap<ViewNode>,
@@ -119,6 +120,9 @@ pub struct AstraApp {
     pub(crate) scratch_rects: runtime::rect_map::RectMap,
     last_display_list: DisplayList,
     last_viewport: Option<Rect>,
+    had_overlays: bool,
+    had_modal: bool,
+    hover_transitions: paint::hover_anim::HoverTransitions,
     last_semantics_focus: Option<u64>,
     compose_dirty: bool,
     pub(crate) has_scroll_views: bool,
@@ -172,6 +176,7 @@ impl AstraApp {
             text_engine,
             text_states: BTreeMap::new(),
             named_fields: BTreeMap::new(),
+            field_bindings: Default::default(),
             scroll_states: BTreeMap::new(),
             extent_caches: BTreeMap::new(),
             retained_scrolls: BTreeMap::new(),
@@ -190,12 +195,16 @@ impl AstraApp {
             control_states: runtime::id_map::IdMap::default(),
             callbacks: astra_widgets::CallbackBus::new(),
             canvas_painters: std::collections::HashMap::new(),
+            canvas_handlers: Default::default(),
             interaction: runtime::interaction::InteractionState::default(),
             nodes: runtime::id_map::IdMap::default(),
             last_rects: runtime::rect_map::RectMap::new(),
             scratch_rects: runtime::rect_map::RectMap::new(),
             last_display_list: DisplayList::new(),
             last_viewport: None,
+            had_overlays: false,
+            had_modal: false,
+            hover_transitions: Default::default(),
             last_semantics_focus: None,
             compose_dirty: true,
             has_scroll_views: false,
@@ -233,6 +242,7 @@ impl AstraApp {
         self.hit_targets = HitTestTree::new();
         self.text_states.clear();
         self.named_fields.clear();
+        self.field_bindings.clear();
         self.scroll_states.clear();
         self.retained_scrolls.clear();
         self.scroll_gesture = false;
@@ -246,12 +256,18 @@ impl AstraApp {
         self.control_states.clear();
         self.callbacks.clear();
         self.canvas_painters.clear();
+        self.canvas_handlers.clear();
         self.interaction.clear_drags();
         self.nodes.clear();
         self.last_rects.clear();
         self.scratch_rects.clear();
         self.scroll_dirty = false;
         self.last_display_list = DisplayList::new();
+        self.last_viewport = None;
+        self.had_overlays = false;
+        self.had_modal = false;
+        self.last_semantics_focus = None;
+        self.hover_transitions = Default::default();
         self.last_reconcile = ReconcileStats::default();
         self.last_damage_rect = None;
         self.frame_index = 0;
@@ -280,7 +296,8 @@ impl AstraApp {
         self.last_reconcile
     }
 
-    /// Returns the union damage rectangle of nodes repainted during the most recent frame.
+    /// Changed logical bounds for the last frame, including the full viewport when the
+    /// composition, viewport or overlays changed. `None` means no paint was needed.
     #[must_use]
     pub fn last_damage_rect(&self) -> Option<Rect> {
         self.last_damage_rect
@@ -298,307 +315,22 @@ impl AstraApp {
             if node.label.as_deref() == Some(new_label.as_str()) {
                 continue;
             }
-            node.label = Some(new_label.clone().into());
+            node.label = Some(new_label.into());
             let is_rtl = self.layout.effective_rtl(id);
             let (iw, ih) =
-                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
+                measure_layout_content(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.set_intrinsic_size(id, iw, ih);
-            let prev_bounds = self.semantics.get(id).and_then(|s| s.bounds);
-            self.semantics.upsert(SemanticsNode {
-                id,
-                role: semantics_role_for(&node.kind),
-                label: new_label,
-                state: SemanticsState::default(),
-                children: node.children.iter().map(|c| c.id.0).collect(),
-                bounds: prev_bounds,
-            });
+            let previous = self.semantics.get(id);
+            self.semantics.upsert(reconcile::build_semantics(
+                node,
+                &self.resource_env,
+                previous,
+            ));
+            self.sync_control_state(id);
             self.render.mark_paint_dirty(id);
             applied += 1;
         }
         applied
-    }
-
-    /// Updates the active theme tokens and marks all retained nodes dirty for style and paint.
-    pub fn set_theme(&mut self, theme: ThemeTokens) {
-        self.theme = theme;
-        for &id in self.nodes.keys() {
-            self.styles.mark_dirty(id);
-            self.render.mark_paint_dirty(id);
-        }
-    }
-
-    /// Toggles the opt-in layout debug overlay (bounding boxes + red overflow highlights).
-    pub fn set_layout_debug(&mut self, enabled: bool) {
-        if self.layout_debug != enabled {
-            self.layout_debug = enabled;
-            self.compose_dirty = true;
-        }
-    }
-
-    /// Executes the incremental Style -> Layout -> SyncBounds -> Paint -> Composite -> Present pass.
-    pub fn render_frame(&mut self, root_id: u64, constraints: Constraints) -> FrameProfile {
-        self.frame_index += 1;
-        self.apply_pending_field_writes();
-        self.sync_resource_env();
-        let style_stats = self.styles.recalculate_dirty(&self.theme, &self.stylesheet);
-        let layout_stats = self.layout.compute_layout(root_id, constraints);
-
-        let was_dirty_compose = self.compose_dirty;
-        self.compose_dirty = false;
-        let pending_scrolls = astra_widgets::take_pending_scrolls();
-        let has_pending_scrolls = !pending_scrolls.is_empty();
-        let scroll_dirty = std::mem::take(&mut self.scroll_dirty);
-        let geometry_dirty =
-            layout_stats.recomputed > 0 || was_dirty_compose || has_pending_scrolls;
-        // Measure first, then apply programmatic scrolls: a request to scroll to the end of
-        // content that grew this frame must clamp against the new extent, not last frame's.
-        if self.has_scroll_views && (geometry_dirty || scroll_dirty) {
-            if geometry_dirty {
-                self.measure_scroll_content();
-            }
-            for (name, x, y) in pending_scrolls {
-                self.set_scroll_offset(&name, x, y);
-            }
-            self.scroll_dirty = false;
-        }
-        if geometry_dirty || scroll_dirty {
-            self.sync_scroll_geometry(was_dirty_compose);
-        }
-
-        // Keep accessibility focus synchronized in O(1) when focus changes; bounds are updated
-        // incrementally inside `sync_scroll_geometry`.
-        let focused_id = self.hit_targets.focused_id();
-        if focused_id != self.last_semantics_focus || was_dirty_compose {
-            self.last_semantics_focus = focused_id;
-            self.semantics.set_focused(focused_id);
-        }
-
-        let hovered = self.hit_targets.hovered_id();
-        let focused = self.hit_targets.focused_id();
-        let focus_visible = self.hit_targets.focus_visible();
-        let window_focused = self.window_focused;
-        let nodes = &self.nodes;
-        let styles = &self.styles;
-        let layout = &self.layout;
-        let theme = &self.theme;
-        let resource_env = &self.resource_env;
-        let text_states = &self.text_states;
-        let scroll_states = &self.scroll_states;
-        let scrollbar_style = &self.scrollbar_style;
-        let hovered_sb = self.hovered_scrollbar;
-        let active_sb = self.dragging_scrollbar.map(|d| d.node_id);
-        let clock_secs = self.clock_secs;
-        let text_engine = &mut self.text_engine;
-        let viewport = Rect::new(0.0, 0.0, constraints.max_width, constraints.max_height);
-        let canvas_painters = &self.canvas_painters;
-        let paint_stats = self.render.rebuild_dirty_only(|id, rect| {
-            // Skip shaping/painting nodes completely outside the viewport; any scroll or resize
-            // that brings them on-screen updates their bounds and marks them dirty again.
-            if rect.y + rect.height < 0.0
-                || rect.y > viewport.height
-                || rect.x + rect.width < 0.0
-                || rect.x > viewport.width
-            {
-                return DisplayList::new();
-            }
-            if let Some(node) = nodes.get(&id) {
-                let is_rtl = layout.effective_rtl(id);
-                paint_view_node_with_scrollbar(
-                    node,
-                    rect,
-                    PaintContext {
-                        style: styles.computed(id),
-                        theme,
-                        flags: PaintFlags {
-                            hovered: hovered == Some(id) && window_focused,
-                            focused: focused == Some(id) && window_focused,
-                            focus_visible: focused == Some(id) && focus_visible && window_focused,
-                        },
-                        text_state: text_states.get(&id),
-                        scroll_state: scroll_states.get(&id),
-                        text_engine: Some(text_engine),
-                        resource_env: Some(resource_env),
-                        is_rtl,
-                    },
-                    Some(scroll::ScrollbarPaintState {
-                        style: scrollbar_style,
-                        hovered: hovered_sb == Some(id),
-                        active: active_sb == Some(id),
-                        is_rtl,
-                        now_secs: clock_secs,
-                    }),
-                    Some(canvas_painters),
-                )
-            } else {
-                DisplayList::new()
-            }
-        });
-
-        let can_reuse_composed = !was_dirty_compose
-            && layout_stats.recomputed == 0
-            && paint_stats.repainted == 0
-            && self.overlays.is_empty()
-            && self.last_viewport == Some(viewport)
-            && !self.last_display_list.commands.is_empty();
-
-        if can_reuse_composed {
-            self.overlay_hit_targets.clear();
-            self.overlay_focused_idx = None;
-            self.backend.begin_frame();
-            self.backend.submit_display_list(&self.last_display_list);
-            self.backend.present();
-        } else {
-            let mut composed = self.render.compose(viewport);
-            if !self.overlays.is_empty() {
-                crate::paint::overlay_render::compose_overlays(
-                    &self.overlays,
-                    viewport,
-                    &self.theme,
-                    &self.resource_env,
-                    &mut self.text_engine,
-                    self.overlay_focused_idx,
-                    &mut self.overlay_hit_targets,
-                    &mut composed,
-                );
-            } else {
-                self.overlay_hit_targets.clear();
-                self.overlay_focused_idx = None;
-            }
-            painter::compose_open_dropdown_overlays(
-                &self.nodes,
-                &self.last_rects,
-                viewport,
-                &self.theme,
-                &mut composed,
-            );
-            if self.layout_debug {
-                paint::layout_debug::paint_layout_debug(
-                    &self.nodes,
-                    &self.last_rects,
-                    viewport,
-                    &mut composed,
-                );
-            }
-            self.backend.begin_frame();
-            self.backend.submit_display_list(&composed);
-            self.backend.present();
-            self.last_display_list = composed;
-            self.last_viewport = Some(viewport);
-        }
-        self.last_damage_rect = paint_stats.damage_rect;
-
-        self.devtools.record_frame(
-            self.frame_index,
-            style_stats.recalculated,
-            layout_stats.recomputed,
-            paint_stats.repainted,
-            paint_stats.reused,
-            self.resources.estimated_bytes(),
-        );
-        // Publish named field values so click (and other) handlers can read live input they don't
-        // own, e.g. a Send button reading the composer. Cheap: only named fields, once per frame.
-        self.publish_field_snapshot();
-        *self.devtools.last_frame().expect("frame recorded")
-    }
-
-    /// Dispatches a pointer scroll/trackpad gesture to the topmost scrollable container at `(x, y)`
-    /// using [`ScrollState2D::scroll_axis_locked`]. Returns `true` only when the offset changed.
-    pub fn handle_scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, phase: ScrollPhase) -> bool {
-        if phase == ScrollPhase::Started {
-            self.scroll_gesture = true;
-            for state in self.scroll_states.values_mut() {
-                state.begin_gesture();
-            }
-        }
-        let changed = self.scroll_at_point(x, y, dx, dy);
-        if !self.scroll_gesture || matches!(phase, ScrollPhase::Ended | ScrollPhase::Cancelled) {
-            self.end_scroll_gesture();
-        }
-        changed
-    }
-
-    /// Updates pointer hover state and marks ONLY changed nodes paint-dirty.
-    pub fn pointer_move(&mut self, x: f32, y: f32) -> Option<u64> {
-        if let Some((prev, next)) = self.hit_targets.update_hover(x, y) {
-            if let Some(id) = prev {
-                self.render.mark_paint_dirty(id);
-            }
-            if let Some(id) = next {
-                self.render.mark_paint_dirty(id);
-            }
-        }
-        self.hit_targets.hovered_id()
-    }
-
-    /// Clears pointer hover state (e.g. on `WindowEvent::CursorLeft`) and marks the previously
-    /// hovered node paint-dirty so highlights never stick outside the window.
-    pub fn clear_hover(&mut self) -> bool {
-        if let Some(prev) = self.hit_targets.clear_hover() {
-            self.render.mark_paint_dirty(prev);
-            return true;
-        }
-        false
-    }
-
-    /// Dispatches a primary click at `(x, y)`, updating focus and placing `TextField` caret.
-    /// Resolve an `on_right_click` action at `(x, y)` without moving focus (for context menus).
-    pub fn pointer_right_click(&mut self, x: f32, y: f32) -> Option<String> {
-        self.hit_targets.dispatch_right_click(x, y)
-    }
-
-    /// Registers a per-app custom [`Canvas`](astra_widgets::Canvas) draw callback owned directly
-    /// by this [`AstraApp`] (no cross-window `thread_local!` bleed).
-    pub fn register_canvas_painter(
-        &mut self,
-        name: impl Into<String>,
-        paint: impl Fn(Rect, &mut DisplayList) + 'static,
-    ) {
-        self.canvas_painters
-            .insert(name.into(), std::rc::Rc::new(paint));
-    }
-
-    /// Returns the typed [`astra_widgets::ControlState`] for `node_id`, if any.
-    #[must_use]
-    pub fn control_state(&self, node_id: u64) -> Option<&astra_widgets::ControlState> {
-        self.control_states.get(&node_id)
-    }
-
-    pub fn pointer_click(&mut self, x: f32, y: f32) -> Option<String> {
-        let was_focus_visible = self.hit_targets.focus_visible();
-        let outcome = self.hit_targets.dispatch_click(x, y);
-        if let Some((prev, next)) = outcome.focus_change {
-            if let Some(id) = prev {
-                self.render.mark_paint_dirty(id);
-            }
-            if let Some(id) = next {
-                self.render.mark_paint_dirty(id);
-            }
-        } else if was_focus_visible && !self.hit_targets.focus_visible() {
-            if let Some(id) = self.hit_targets.focused_id() {
-                self.render.mark_paint_dirty(id);
-            }
-        }
-        let action = if outcome.preserved_focus {
-            outcome.action
-        } else if let Some(fid) = self.hit_targets.focused_id() {
-            if let (Some(node), Some(lr)) = (self.nodes.get(&fid), self.layout.rect(fid)) {
-                if node.typed_kind() == astra_widgets::WidgetKind::TextField {
-                    let host_rtl = self.layout.effective_rtl(fid);
-                    let state = self.text_states.entry(fid).or_default();
-                    state.cursor =
-                        field_cursor_at_x(state, node, lr, x, host_rtl, &mut self.text_engine);
-                    state.clear_selection();
-                    self.render.mark_paint_dirty(fid);
-                }
-            }
-            self.handle_control_pointer_click(fid, x, y, outcome.action)
-        } else {
-            outcome.action
-        };
-        if let Some(ref act) = action {
-            self.callbacks.invoke_click(act);
-        }
-        action
     }
 
     /// Dispatches a [`TextInputEvent`] to the currently focused `TextField` or `TextEditor`,
@@ -607,15 +339,12 @@ impl AstraApp {
         let Some(fid) = self.hit_targets.focused_id() else {
             return false;
         };
-        if self
-            .nodes
-            .get(&fid)
-            .is_none_or(|n| !n.typed_kind().is_text_input())
-        {
+        if self.overlays.has_modal() || !self.node_enabled(fid) || !self.is_text_field_node(fid) {
             return false;
         }
         let state = self.text_states.entry(fid).or_default();
         if apply_text_event(state, event) {
+            self.publish_field_edit(fid);
             self.render.mark_paint_dirty(fid);
             return true;
         }
@@ -633,6 +362,9 @@ impl AstraApp {
     #[must_use]
     pub fn focused_ime_cursor_rect(&self) -> Option<Rect> {
         let fid = self.hit_targets.focused_id()?;
+        if self.overlays.has_modal() || !self.node_enabled(fid) {
+            return None;
+        }
         let node = self.nodes.get(&fid)?;
         if !node.typed_kind().is_text_input() {
             return None;
@@ -679,6 +411,11 @@ impl AstraApp {
             return;
         }
         self.window_focused = focused;
+        if !focused {
+            self.interaction.clear_drags();
+            self.dragging_scrollbar = None;
+            self.clear_hover();
+        }
         if let Some(id) = self.hit_targets.focused_id() {
             self.render.mark_paint_dirty(id);
         }

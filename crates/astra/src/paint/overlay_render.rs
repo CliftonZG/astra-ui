@@ -1,8 +1,9 @@
 //! Overlay composition, layout, hit-testing, and keyboard navigation for [`crate::AstraApp`].
 
 use crate::events::{EventOutcome, KeyMods, PointerButton};
-use crate::measure::measure_view_node_with_env;
-use crate::overlays::{paint_overlay_scrim, OverlayStack};
+use crate::measure::{measure_layout_content, wrapped_height};
+use crate::hit_test::HitTestTree;
+use crate::overlays::{paint_overlay_scrim, OverlayEntry, OverlayStack};
 use crate::painter::{paint_view_node, PaintContext, PaintFlags};
 use crate::reconcile::build_layout;
 use crate::resources::ResourceEnv;
@@ -10,7 +11,7 @@ use crate::AstraApp;
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{Constraints, LayoutTree, ThemeTokens};
 use astra_text::TextEngine;
-use astra_widgets::{SemanticsRoleTag, ViewNode};
+use astra_widgets::ViewNode;
 
 /// Hit-test target collected from the topmost mounted [`crate::overlays::OverlayEntry`].
 #[derive(Debug, Clone, PartialEq)]
@@ -61,27 +62,23 @@ pub(crate) fn compose_overlays(
         paint_overlay_chrome(entry.rect, theme, composed);
 
         let mut layout = LayoutTree::new();
+        layout.set_rtl(resource_env.is_rtl());
         insert_overlay_layout(&entry.content, None, &mut layout, text_engine, resource_env);
-        layout.compute_layout(
+        let mut nodes = std::collections::BTreeMap::new();
+        crate::reconcile::collect_nodes(&entry.content, &mut nodes);
+        layout.compute_layout_with_measure(
             entry.content.id.0,
             Constraints {
                 max_width: entry.rect.width.max(1.0),
                 max_height: entry.rect.height.max(1.0),
             },
+            |id, width| wrapped_height(nodes.get(&id)?, width, text_engine, resource_env),
         );
-        let is_top = idx == last_idx;
-        let mut local_targets = Vec::new();
-        collect_overlay_targets(
-            &entry.id,
-            &entry.content,
-            &layout,
-            (entry.rect.x, entry.rect.y),
-            &mut local_targets,
-        );
-        let focused_node = if is_top {
+        let focused_node = if idx == last_idx {
+            collect_overlay_targets(entry, &layout, viewport, out_targets);
             focused_index
                 .and_then(|fi| {
-                    local_targets
+                    out_targets
                         .iter()
                         .filter(|t| t.focusable && t.enabled)
                         .nth(fi)
@@ -102,9 +99,6 @@ pub(crate) fn compose_overlays(
             composed,
         );
         composed.push(DrawCommand::PopClip);
-        if is_top {
-            *out_targets = local_targets;
-        }
     }
 }
 
@@ -146,7 +140,7 @@ fn insert_overlay_layout(
     text_engine: &mut TextEngine,
     env: &ResourceEnv,
 ) {
-    let (iw, ih) = measure_view_node_with_env(node, text_engine, env, false);
+    let (iw, ih) = measure_layout_content(node, text_engine, env, false);
     let mut ln = build_layout(node, (iw, ih));
     ln.parent = parent;
     layout.insert(ln);
@@ -159,46 +153,34 @@ fn insert_overlay_layout(
 }
 
 fn collect_overlay_targets(
-    overlay_id: &str,
-    node: &ViewNode,
+    entry: &OverlayEntry,
     layout: &LayoutTree,
-    origin: (f32, f32),
+    viewport: Rect,
     out: &mut Vec<OverlayHitTarget>,
 ) {
-    let enabled = node.modifiers.enabled != Some(false);
-    let role_int = node
-        .modifiers
-        .role
-        .is_some_and(SemanticsRoleTag::is_interactive);
-    let kind_focus = matches!(
-        node.kind.as_str(),
-        "Button" | "Switch" | "Checkbox" | "Slider" | "TextField" | "TextEditor"
-    );
-    let focusable = kind_focus || role_int;
-    let interactive = focusable
-        || node.modifiers.on_click.is_some()
-        || node.modifiers.on_right_click.is_some()
-        || node.modifiers.on_middle_click.is_some()
-        || node.modifiers.on_double_click.is_some();
-    if interactive {
-        if let Some(lr) = layout.rect(node.id.0) {
-            if lr.width > 0.0 && lr.height > 0.0 {
-                out.push(OverlayHitTarget {
-                    overlay_id: overlay_id.to_owned(),
-                    node_id: node.id.0,
-                    rect: Rect::new(origin.0 + lr.x, origin.1 + lr.y, lr.width, lr.height),
-                    action: node.modifiers.on_click.clone(),
-                    on_right_click: node.modifiers.on_right_click.clone(),
-                    on_middle_click: node.modifiers.on_middle_click.clone(),
-                    on_double_click: node.modifiers.on_double_click.clone(),
-                    enabled,
-                    focusable,
-                });
-            }
-        }
-    }
-    for child in &node.children {
-        collect_overlay_targets(overlay_id, child, layout, origin, out);
+    let Some(clip) = entry.rect.intersect(viewport) else {
+        return;
+    };
+    let mut hits = HitTestTree::new();
+    hits.rebuild_from_layout(&entry.content, layout);
+    for target in hits.targets() {
+        let mut rect = target.rect;
+        rect.x += entry.rect.x;
+        rect.y += entry.rect.y;
+        let Some(rect) = rect.intersect(clip) else {
+            continue;
+        };
+        out.push(OverlayHitTarget {
+            overlay_id: entry.id.clone(),
+            node_id: target.id,
+            rect,
+            action: target.action.clone(),
+            on_right_click: target.on_right_click.clone(),
+            on_middle_click: target.on_middle_click.clone(),
+            on_double_click: target.on_double_click.clone(),
+            enabled: target.enabled,
+            focusable: target.focusable,
+        });
     }
 }
 
@@ -213,6 +195,7 @@ fn paint_overlay_subtree(
     text_engine: &mut TextEngine,
     dl: &mut DisplayList,
 ) {
+    let clip_children = node.modifiers.clip && !node.children.is_empty();
     if let Some(lr) = layout.rect(node.id.0) {
         let rect = Rect::new(origin.0 + lr.x, origin.1 + lr.y, lr.width, lr.height);
         let focused = focused_node == Some(node.id.0);
@@ -231,13 +214,21 @@ fn paint_overlay_subtree(
                 scroll_state: None,
                 text_engine: Some(text_engine),
                 resource_env: Some(env),
-                is_rtl: false,
+                is_rtl: layout.effective_rtl(node.id.0),
             },
         );
         dl.commands.extend(sub.commands);
+        if clip_children {
+            dl.push(DrawCommand::PushClip { rect });
+        }
+    } else {
+        return;
     }
     for child in &node.children {
         paint_overlay_subtree(child, layout, origin, focused_node, theme, env, text_engine, dl);
+    }
+    if clip_children {
+        dl.push(DrawCommand::PopClip);
     }
 }
 

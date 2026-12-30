@@ -1,14 +1,10 @@
 //! Declarative [`ViewNode`] mounting and lowering into Astra's retained style, layout,
 //! render, semantics, and text-input trees.
 
-use crate::measure::measure_view_node_with_env;
-use crate::reconcile::{
-    build_layout, build_style, parse_dir_override, semantics_label_for_node,
-    semantics_role_for_node, ReconcileStats,
-};
+use crate::measure::measure_layout_content;
+use crate::reconcile::{build_layout, build_semantics, build_style, parse_dir_override, ReconcileStats};
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
-use astra_platform::{SemanticsNode, SemanticsState};
 use astra_render::Rect;
 use astra_style_layout::{Constraints, SelectorState};
 use astra_widgets::ViewNode;
@@ -35,25 +31,22 @@ impl AstraApp {
         self.text_states.clear();
         let root_id = incoming.id;
         let prev_hovered = self.hit_targets.hovered_id();
-        // A full mount reuses positional IDs. Drop removed siblings and their cached paint.
+        // Full replacement reuses positional IDs. Only reconciliation can retain pointer capture.
         if !self.nodes.is_empty() {
             self.render.clear();
             self.layout.clear();
             self.styles.clear();
             self.semantics = astra_platform::SemanticsTree::new();
             self.hit_targets.clear();
+            self.hover_transitions = Default::default();
             self.extent_caches.clear();
             self.interaction.clear_drags();
             self.control_states.clear();
             self.canvas_painters.clear();
+            self.canvas_handlers.clear();
             self.hovered_scrollbar = None;
             self.dragging_scrollbar = None;
             self.reactive_bindings.clear();
-        }
-        // Drain newly staged `canvas_view` painters AFTER clearing the previous mount's map.
-        let staged_canvases = crate::ui_widgets::canvas_paint::drain_staged_painters();
-        if !staged_canvases.is_empty() {
-            self.canvas_painters.extend(staged_canvases);
         }
         let root_rtl = self.resource_env.is_rtl();
         self.layout.set_rtl(root_rtl);
@@ -67,6 +60,7 @@ impl AstraApp {
             self.hit_targets.restore_hovered(Some(hid));
         }
         self.widgets.mount_validated(incoming);
+        self.adopt_view_bindings();
         self.restore_named_fields(fields);
         self.restore_named_scrolls(scrolls);
         self.apply_lazy_pending_offsets(pending_lazy);
@@ -103,7 +97,7 @@ impl AstraApp {
         );
         let is_rtl = parse_dir_override(node.modifiers.layout_direction).unwrap_or(parent_rtl);
         let (iw, ih) =
-            measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
+            measure_layout_content(node, &mut self.text_engine, &self.resource_env, is_rtl);
         let mut layout_node = build_layout(node, (iw, ih));
         layout_node.parent = parent_id;
         self.layout.insert(layout_node);
@@ -111,14 +105,8 @@ impl AstraApp {
             self.layout.attach_child_unique(pid, node.id.0);
         }
 
-        self.semantics.upsert(SemanticsNode {
-            id: node.id.0,
-            role: semantics_role_for_node(node),
-            label: semantics_label_for_node(node, &self.resource_env),
-            state: crate::reconcile::semantics_state_for(node, SemanticsState::default()),
-            children: node.children.iter().map(|c| c.id.0).collect(),
-            bounds: None,
-        });
+        self.semantics
+            .upsert(build_semantics(node, &self.resource_env, None));
 
         self.render
             .insert(node.id.0, Rect::new(0.0, 0.0, iw, ih), None);
@@ -133,7 +121,10 @@ impl AstraApp {
         if kind.is_text_input() {
             if let Some(name) = &node.modifiers.field_id {
                 let previous = self.named_fields.insert(name.clone(), node.id.0);
-                assert!(previous.is_none(), "duplicate field_id: {name}");
+                debug_assert!(
+                    previous.is_none(),
+                    "duplicate field_id: {name}; give each field a unique name within this window"
+                );
             }
             self.text_states.entry(node.id.0).or_default();
         }
@@ -220,11 +211,14 @@ pub(crate) fn validate_view(root: &ViewNode) {
     ) {
         if node.typed_kind().is_text_input() {
             if let Some(name) = &node.modifiers.field_id {
-                assert!(fields.insert(name.clone()), "duplicate field_id: {name}");
+                assert!(
+                    fields.insert(name.clone()),
+                    "duplicate field_id: {name}; give each field a unique name within this window"
+                );
             }
         }
         if let Some(name) = &node.modifiers.scroll_id {
-            assert!(scrolls.insert(name.clone()), "duplicate scroll_id: {name}");
+            assert!(scrolls.insert(name.clone()), "duplicate scroll_id: {name}; give each scroll container a unique name within this window");
         }
         for child in &node.children {
             names(child, fields, scrolls);

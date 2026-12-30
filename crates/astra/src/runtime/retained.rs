@@ -1,12 +1,11 @@
 //! Incremental property updates shared by same-topology and keyed structural edits.
-use crate::measure::measure_view_node_with_env;
+use crate::measure::measure_layout_content;
 use crate::reconcile::{
-    build_layout, build_style, diff_same_topology, parse_dir_override, semantics_label_for_node,
-    semantics_role_for_node, NodePatch, ReconcileStats,
+    build_layout, build_semantics, build_style, diff_same_topology, parse_dir_override, NodePatch,
+    ReconcileStats,
 };
 use crate::AstraApp;
 use astra_devtools::FrameProfile;
-use astra_platform::SemanticsNode;
 use astra_style_layout::{Constraints, SelectorState};
 use astra_widgets::{View, ViewNode};
 
@@ -33,10 +32,6 @@ impl AstraApp {
         let mut patches = Vec::new();
         let Some(unchanged) = diff_same_topology(&incoming, &self.nodes, &mut patches) else {
             return if keyed {
-                let staged = crate::ui_widgets::canvas_paint::drain_staged_painters();
-                if !staged.is_empty() {
-                    self.canvas_painters.extend(staged);
-                }
                 self.reconcile_structure_with_offsets(incoming, pending_lazy, constraints)
             } else {
                 let profile = self.mount_view_node_validated(incoming, constraints);
@@ -49,10 +44,6 @@ impl AstraApp {
                 profile
             };
         };
-        let staged = crate::ui_widgets::canvas_paint::drain_staged_painters();
-        if !staged.is_empty() {
-            self.canvas_painters.extend(staged);
-        }
         let root_id = incoming.id.0;
         let mut hit_targets_dirty = false;
         if !patches.is_empty() {
@@ -86,6 +77,7 @@ impl AstraApp {
             }
             self.widgets.mount_validated(incoming);
         }
+        self.adopt_view_bindings();
         self.render_frame(root_id, constraints)
     }
 
@@ -103,24 +95,13 @@ impl AstraApp {
             let is_rtl = parse_dir_override(node.modifiers.layout_direction)
                 .unwrap_or_else(|| self.layout.effective_rtl(node.id.0));
             let intrinsic =
-                measure_view_node_with_env(node, &mut self.text_engine, &self.resource_env, is_rtl);
+                measure_layout_content(node, &mut self.text_engine, &self.resource_env, is_rtl);
             self.layout.update(build_layout(node, intrinsic));
         }
         if patch.semantics_changed {
-            let (state, bounds) = self
-                .semantics
-                .get(node.id.0)
-                .map(|previous| (previous.state.clone(), previous.bounds))
-                .unwrap_or_default();
-            let state = crate::reconcile::semantics_state_for(node, state);
-            self.semantics.upsert(SemanticsNode {
-                id: node.id.0,
-                role: semantics_role_for_node(node),
-                label: semantics_label_for_node(node, &self.resource_env),
-                state,
-                children: node.children.iter().map(|child| child.id.0).collect(),
-                bounds,
-            });
+            let previous = self.semantics.get(node.id.0);
+            self.semantics
+                .upsert(build_semantics(node, &self.resource_env, previous));
         }
         if patch.paint_changed {
             self.render
@@ -133,6 +114,11 @@ impl AstraApp {
             self.mark_subtree_paint_dirty(node);
         }
         self.nodes.insert(node.id.0, crate::mount::clone_for_map(node));
+        self.sync_control_state(node.id.0);
+        if node.modifiers.enabled == Some(false) || node.modifiers.preserve_focus == Some(true) {
+            self.interaction.clear_node(node.id.0);
+            self.hit_targets.forget(node.id.0);
+        }
     }
 
     fn mark_subtree_paint_dirty(&mut self, node: &ViewNode) {
@@ -171,5 +157,9 @@ fn node_hit_target_changed(prev: Option<&ViewNode>, next: &ViewNode, patch: &Nod
         || pm.on_double_click != nm.on_double_click
         || pm.cursor != nm.cursor
         || pm.role != nm.role
+        || pm.preserve_focus != nm.preserve_focus
+        || pm.hover_enabled != nm.hover_enabled
+        || pm.hover_background != nm.hover_background
+        || pm.hover_style != nm.hover_style
         || pm.enabled != nm.enabled
 }

@@ -65,7 +65,7 @@ tree.insert_on_layer(100, LayerId::OVERLAY, Rect::new(300.0, 120.0, 2.0, 18.0), 
 tree.set_clip_rect(100, Some(editor_clip));
 
 if !tree.is_node_visible(100, viewport) {
-    // Disarm blink/animation timer — 0 CPU wakeups, 0 GPU frames.
+    // Stop this node's blink or animation timer until it becomes visible again.
 }
 ```
 
@@ -103,13 +103,16 @@ let normal = glass.resolve_for(EffectQuality::Balanced, EffectPolicy::FollowGlob
 let hero = glass.resolve_for(EffectQuality::Opaque, EffectPolicy::Force(EffectQuality::Ultra));
 ```
 
-## 6. Embedded `#![no_std]` Partial Refresh
+## 6. Simulate partial refresh for an embedded display
 
 ```sh
 cargo run -p astra-render-software --example embedded_clock
 ```
 
-The software/embedded backend automatically resolves every `BackdropSurface` to `EffectQuality::Opaque` (zero blur passes) and only transfers changed horizontal strips over SPI/RGB buses.
+This host example uses `std` and a `MemoryDisplayDriver`. It reports how many bytes
+a full refresh and a clock tick would transfer. For a `no_std` device, depend on
+`astra-embedded` with `default-features = false` and implement `DisplayDriver` for
+the display bus. The software backend draws opaque surfaces without a blur pass.
 
 ## 7. Test a Retained Component Without a Window
 
@@ -129,8 +132,9 @@ Snapshots contain display commands, hit targets, semantics, focus and frame
 counters from the same render. Use `scene.dispatch(UiEvent::...)` for keyboard,
 scroll and text input. `scene.resize(...)` refreshes the retained view without
 rebuilding it. Domain actions are returned, not executed by the harness.
-Load pinned fonts through `scene.host.text_engine` for shaping tests; the default
-uses heuristic metrics. Native IME, screen-reader and GPU pixel tests remain separate.
+Load pinned fonts through `scene.host.text_engine` for deterministic shaping tests;
+the default uses installed fonts with a bundled fallback. Native IME, screen-reader
+and GPU pixel tests remain separate.
 
 ## 8. Display Actionable Reload Results
 
@@ -342,8 +346,8 @@ assert_eq!(
 `SemanticsRoleTag::{Button, Checkbox, Switch, Slider, Link, ListItem}` are interactive, so
 declaring one of them also makes a custom container keyboard- and assistive-technology-focusable.
 Decorative roles (`Group`, `Text`, `List`) stay non-focusable. `.disabled(true)` and
-`.enabled(false)` are equivalent; add `.selected(true)` for toggle/checked controls to surface
-`SemanticsState.checked`.
+`.enabled(false)` are equivalent. `.selected(true)` sets `SemanticsState.selected`
+for tabs and other selectable items. Checkboxes and switches expose `SemanticsState.checked`.
 
 ## 14. Test an Animation Deterministically
 
@@ -372,7 +376,7 @@ let settled = scene.advance_until_idle(
 assert!(settled);                    // reached its target within the cap
 assert!(offset.get().abs() < 0.01);  // rests at 0
 
-// Once idle, stepping again does zero layout/paint work (zero idle CPU).
+// Once idle, stepping again reuses the cached layout and paint.
 let frame = scene.advance(
     Duration::from_nanos(16_666_667),
     |dt| offset.tick(dt.as_secs_f32()),

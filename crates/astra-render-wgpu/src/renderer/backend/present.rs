@@ -1,10 +1,10 @@
 //! Frame submission, direct-to-swapchain fast path, lazy offscreen layer lifecycle,
 //! and incremental glyph-atlas upload for [`WgpuBackend`].
 
+use super::batches::ClipRange;
 use super::WgpuBackend;
-use crate::tessellator::{DrawBatch, Vertex};
 use astra_render::{LayerLifecycle, Rect};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 const LAYER_LIFECYCLE: LayerLifecycle = LayerLifecycle {
     reclaim_idle: Duration::from_secs(15),
@@ -14,31 +14,49 @@ const LAYER_LIFECYCLE: LayerLifecycle = LayerLifecycle {
     shrink_area_pct: 75,
 };
 
-pub(super) type ClipRange = (Option<Rect>, u32, u32);
+impl WgpuBackend {
+    pub(super) fn swap_view(&self, frame: &wgpu::SurfaceTexture) -> wgpu::TextureView {
+        frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.target_format),
+            ..Default::default()
+        })
+    }
 
-/// Reusable per-layer flatten scratch buffers so steady-state frames avoid heap allocations.
-#[derive(Default)]
-pub(super) struct BatchScratch {
-    pub(super) verts: Vec<Vertex>,
-    pub(super) ranges: Vec<ClipRange>,
-}
-
-impl BatchScratch {
-    fn flatten(&mut self, batches: &[DrawBatch]) {
-        self.verts.clear();
-        self.ranges.clear();
-        for batch in batches {
-            let start = self.verts.len() as u32;
-            let count = batch.vertices.len() as u32;
-            self.verts.extend_from_slice(&batch.vertices);
-            self.ranges.push((batch.clip, start, count));
+    /// Present the ordered UI list. Glass samples the underlying scene and requires a
+    /// complete backdrop refresh when that scene may have changed.
+    pub fn present_ui(&mut self, damage: Option<Rect>) {
+        if let Some(rect) = damage.filter(|_| {
+            self.frames_presented > 0
+                && !self.surface_dirty
+                && self.overlay_glass_batches.is_empty()
+        }) {
+            self.present_overlay_partial(&[rect]);
+        } else {
+            self.present_full_backdrop();
         }
     }
-}
 
-impl WgpuBackend {
+    /// Re-present the current frame into a readable swapchain texture on explicit request.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn capture_framebuffer(&mut self) -> Result<astra_render_software::RgbaCanvas, String> {
+        self.capture = Some(Err("no drawable was available for the screenshot".into()));
+        self.present_full_backdrop();
+        self.capture
+            .take()
+            .ok_or("screenshot request was cancelled")?
+    }
+
+    pub(super) fn finish_present(&mut self, frame: wgpu::SurfaceTexture) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.capture.is_some() {
+            self.capture = Some(crate::readback::copy_rgba(&self.gpu, &frame.texture));
+        }
+        frame.present();
+    }
+
     /// Returns `Some(remaining)` when offscreen layers were allocated for Liquid Glass but
     /// glass is no longer active, so the worker thread can release them once idle cooldown elapses.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn time_until_layer_reclaim(&self) -> Option<Duration> {
         LAYER_LIFECYCLE.time_until_reclaim(
             self.layers.is_some(),
@@ -50,6 +68,7 @@ impl WgpuBackend {
     /// Drops idle offscreen layer textures and the Kawase blur pyramid, then waits for any
     /// in-flight GPU work on the background render thread to retire so Metal/Vulkan immediately
     /// frees the backing VRAM heaps.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn reclaim_idle_layers(&mut self) {
         if self.time_until_layer_reclaim() == Some(Duration::ZERO) {
             self.layers = None;
@@ -65,6 +84,7 @@ impl WgpuBackend {
 
     /// Non-blocking poll run shortly after frames go quiet so Metal/Vulkan reaps completed
     /// command buffers and transient staging pools instead of holding them while idle.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_idle_reclaim(&mut self) {
         self.gpu.device.poll(wgpu::Maintain::Poll);
     }
@@ -83,6 +103,7 @@ impl WgpuBackend {
     }
 
     /// Shrinks oversized active glass offscreen layer textures while idle.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn shrink_layers_if_due(&mut self) {
         if self.time_until_layer_shrink() == Some(Duration::ZERO) {
             self.refresh_backdrop_if_cached();
@@ -193,14 +214,14 @@ impl WgpuBackend {
             return;
         }
         self.upload_atlas_if_dirty();
-        self.ov_pre_scratch.flatten(&self.overlay_pre_batches);
-        self.ov_scratch.flatten(&self.overlay_batches);
-        self.overlay_pre_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_pre_scratch.verts);
-        self.overlay_vbuf
-            .upload(&self.gpu.device, &self.gpu.queue, &self.ov_scratch.verts);
-        self.last_quad_count =
-            (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
+        self.ov_pre_scratch.update(
+            &self.overlay_pre_batches,
+            &self.gpu,
+            &mut self.overlay_pre_vbuf,
+        );
+        self.ov_scratch
+            .update(&self.overlay_batches, &self.gpu, &mut self.overlay_vbuf);
+        self.last_quad_count = (self.ov_pre_scratch.verts.len() + self.ov_scratch.verts.len()) / 6;
         self.present_direct_to_swapchain(false, &physical_rects);
     }
 
@@ -224,9 +245,7 @@ impl WgpuBackend {
         if target_size.0 == 0 || target_size.1 == 0 {
             return;
         }
-        let swap_view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let swap_view = self.swap_view(&frame);
         let mut encoder = self
             .gpu
             .device
@@ -294,7 +313,7 @@ impl WgpuBackend {
         self.render_overlay_videos(&mut encoder, &swap_view, target_size);
 
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
-        frame.present();
+        self.finish_present(frame);
         self.gpu.device.poll(wgpu::Maintain::Poll);
 
         let total_px = (target_size.0 as u64) * (target_size.1 as u64);

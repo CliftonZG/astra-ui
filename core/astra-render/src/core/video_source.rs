@@ -171,6 +171,12 @@ pub fn submit_video_frame(frame: PendingVideoFrame) -> bool {
     }
 }
 
+pub(crate) fn has_pending() -> bool {
+    PENDING_VIDEO_FRAMES
+        .get()
+        .is_some_and(|queue| queue.lock().is_ok_and(|items| !items.is_empty()))
+}
+
 /// Drains all pending video frame uploads without allocating when the queue is empty.
 #[must_use]
 pub fn take_pending_video_frames() -> Vec<PendingVideoFrame> {

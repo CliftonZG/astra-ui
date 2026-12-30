@@ -6,6 +6,10 @@
 use winit::event::WindowEvent;
 
 /// Lifecycle hook trait implemented by optional `astra-app` plugins.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` must implement AstraPlugin",
+    note = "provide a unique name() and implement the lifecycle hooks your plugin needs"
+)]
 pub trait AstraPlugin: 'static {
     /// Stable human-readable plugin name (used for logging and deduplication).
     fn name(&self) -> &'static str;

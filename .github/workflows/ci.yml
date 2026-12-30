@@ -7,6 +7,7 @@ on:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   check:
@@ -20,17 +21,36 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - name: Test root workspace (including examples compile check)
+      - name: Check source size and locked build
         run: |
-          cargo test --workspace
-          cargo check --workspace --examples
-      - name: Test all core crates (not in root workspace.members)
+          python3 scripts/check_source_size.py
+          cargo build --workspace --locked
+      - name: Test workspace, examples and counter
         run: |
-          cargo test -p astra-collections -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded
+          cargo test --workspace --locked
+          cargo check --workspace --examples --locked
+          cargo run --locked --example counter
+      - name: Check optional and minimal configurations
+        run: |
+          cargo test --workspace --locked --all-features
+          cargo check --locked -p astra --no-default-features --all-targets
       - name: Clippy (-D warnings)
         run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy -p astra-collections -p astra-render -p astra-text -p astra-widgets -p astra-style-layout -p astra-platform -p astra-reactive -p astra-embedded --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Docs (Linux only)
         if: runner.os == 'Linux'
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
+      - name: Cross-check native, browser and embedded targets
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown aarch64-linux-android x86_64-pc-windows-msvc thumbv7em-none-eabihf
+          cargo build --locked -p astra-app --example quick_app --target wasm32-unknown-unknown
+          cargo check --locked -p astra-app --example quick_app --target aarch64-linux-android
+          cargo check --locked -p astra-app --example quick_app --target x86_64-pc-windows-msvc
+          cargo check --locked -p astra-embedded --no-default-features --target thumbv7em-none-eabihf
+      - name: Check iOS simulator
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          cargo check --locked -p astra-app --example quick_app --target aarch64-apple-ios-sim

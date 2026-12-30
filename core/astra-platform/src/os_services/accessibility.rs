@@ -116,6 +116,15 @@ impl SemanticsTree {
         }
     }
 
+    /// Publish the current value without replacing the node's role, name, or focus.
+    pub fn set_value(&mut self, id: u64, value: &str) {
+        if let Some(node) = self.nodes.get_mut(&id) {
+            if node.state.value.as_deref() != Some(value) {
+                node.state.value = Some(value.to_owned());
+            }
+        }
+    }
+
     /// Updates the `focused` flag for every node so only `focused_id` is marked focused.
     pub fn set_focused(&mut self, focused_id: Option<u64>) {
         for (&id, node) in &mut self.nodes {

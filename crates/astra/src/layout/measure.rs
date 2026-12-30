@@ -7,7 +7,7 @@ use crate::reconcile::node_padding_for_dir;
 use crate::resources::{resolve_node_label, ResourceEnv};
 use crate::rich_widgets::{decode_editor_spec, decode_image_spec};
 use crate::scroll::ScrollSpec;
-use crate::text_layout::{resolve_font_style, wrap_text_lines_with_spacing, WrapOptions};
+use crate::text_layout::{layout_label, resolve_font_style};
 use astra_text::{FontStyle, TextEngine};
 use astra_widgets::ViewNode;
 
@@ -69,7 +69,7 @@ pub(crate) fn measure_label_width(
     }
 }
 
-/// Computes intrinsic `(width, height)` resolving `resource_key` against `env` and logical padding for `is_rtl`.
+/// Computes intrinsic `(width, height)` including padding, resolving `resource_key` against `env`.
 #[must_use]
 pub fn measure_view_node_with_env(
     node: &ViewNode,
@@ -96,13 +96,36 @@ pub fn measure_view_node(node: &ViewNode) -> (f32, f32) {
 
 fn measure_view_node_inner(
     node: &ViewNode,
-    mut text_engine: Option<&mut TextEngine>,
+    text_engine: Option<&mut TextEngine>,
     env: Option<&ResourceEnv>,
     is_rtl: bool,
 ) -> (f32, f32) {
-    let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
     let pad = node_padding_for_dir(node, is_rtl);
-    let resolved = env.map(|e| resolve_node_label(node, e));
+    let (w, h) = measure_content(node, text_engine, env, pad);
+    (w + pad.left + pad.right, h + pad.top + pad.bottom)
+}
+
+/// The layout engine adds padding after resolving content dimensions.
+pub(crate) fn measure_layout_content(
+    node: &ViewNode,
+    text_engine: &mut TextEngine,
+    env: &ResourceEnv,
+    is_rtl: bool,
+) -> (f32, f32) {
+    let pad = node_padding_for_dir(node, is_rtl);
+    measure_content(node, Some(text_engine), Some(env), pad)
+}
+
+fn measure_content(
+    node: &ViewNode,
+    mut text_engine: Option<&mut TextEngine>,
+    env: Option<&ResourceEnv>,
+    pad: astra_style_layout::Edges,
+) -> (f32, f32) {
+    let font_size = node.modifiers.font_size.unwrap_or(14.0).max(8.0);
+    let resolved = env
+        .filter(|_| node.modifiers.resource_key.is_some())
+        .map(|e| resolve_node_label(node, e));
     let raw_label = resolved.as_deref().or(node.label.as_deref()).unwrap_or("");
     use astra_widgets::WidgetKind as K;
     let kind = node.typed_kind();
@@ -123,7 +146,7 @@ fn measure_view_node_inner(
         text_engine.as_deref_mut(),
     );
 
-    let (w, h) = match kind {
+    match kind {
         K::Text => {
             let ls = node.modifiers.letter_spacing;
             let wrap_w = node
@@ -131,36 +154,20 @@ fn measure_view_node_inner(
                 .width
                 .or_else(|| node.modifiers.max_size.map(|[mw, _]| mw))
                 .map(|mw| (mw - pad.left - pad.right).max(1.0));
-            let multiline = node.modifiers.wrap == Some(true)
+            if wrap_w.is_some()
                 || display_label.contains('\n')
-                || node.modifiers.max_lines.is_some();
-            if multiline {
-                let max_width = if node.modifiers.wrap == Some(false) {
-                    f32::INFINITY
-                } else {
-                    wrap_w.unwrap_or(f32::INFINITY)
-                };
-                let lines = wrap_text_lines_with_spacing(
+                || node.modifiers.max_lines.is_some()
+            {
+                let paragraph = layout_label(
                     display_label,
-                    WrapOptions {
-                        max_width,
-                        font_size,
-                        style: font_style,
-                        max_lines: node.modifiers.max_lines,
-                        ellipsis: node.modifiers.ellipsis,
-                    },
-                    ls.unwrap_or(0.0),
+                    &node.modifiers,
+                    font_style,
+                    font_size,
+                    wrap_w.unwrap_or(f32::INFINITY),
+                    None,
                     text_engine.as_deref_mut(),
                 );
-                let max_line_w = lines
-                    .iter()
-                    .map(|l| {
-                        (measure_label_width(l, font_style, font_size, text_engine.as_deref_mut())
-                            + letter_spacing_delta(l, ls))
-                            .max(0.0)
-                    })
-                    .fold(1.0_f32, f32::max);
-                (max_line_w, lines.len().max(1) as f32 * line_h)
+                (paragraph.width.max(1.), paragraph.height.max(line_h))
             } else {
                 ((text_w + letter_spacing_delta(display_label, ls)).max(1.0), line_h)
             }
@@ -186,7 +193,7 @@ fn measure_view_node_inner(
                     })
                     .fold(28.0_f32, f32::max);
                 let h = (r.options.len().max(1) as f32) * 24.0;
-                return (max_w + pad.left + pad.right, h + pad.top + pad.bottom);
+                return (max_w, h);
             } else {
                 28.0
             };
@@ -306,6 +313,42 @@ fn measure_view_node_inner(
             ScrollSpec::decode(raw_label).map_or((300.0, 200.0), |s| s.viewport_size())
         }
         _ => (0.0, 0.0),
-    };
-    (w + pad.left + pad.right, h + pad.top + pad.bottom)
+    }
+}
+
+/// Measure a wrapping label at the width assigned by flex or grid layout.
+pub(crate) fn wrapped_height(
+    node: &ViewNode,
+    width: f32,
+    engine: &mut TextEngine,
+    env: &ResourceEnv,
+) -> Option<f32> {
+    let modifiers = &node.modifiers;
+    if modifiers.wrap == Some(false)
+        || modifiers.height.is_some()
+        || modifiers.height_fill
+        || modifiers.max_lines == Some(1)
+    {
+        return None;
+    }
+    let font_size = modifiers.font_size.unwrap_or(14.).max(8.);
+    let (style, _) = resolve_font_style(modifiers.font_family.as_deref(), modifiers.font_weight);
+    let localized = modifiers
+        .resource_key
+        .as_ref()
+        .map(|_| resolve_node_label(node, env));
+    let label = localized
+        .as_deref()
+        .or(node.label.as_deref())
+        .unwrap_or_default();
+    let paragraph = layout_label(
+        label,
+        modifiers,
+        style,
+        font_size,
+        width,
+        None,
+        Some(engine),
+    );
+    Some(paragraph.height.max(paragraph.line_height))
 }

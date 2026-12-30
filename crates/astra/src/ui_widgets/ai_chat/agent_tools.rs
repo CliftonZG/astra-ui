@@ -167,9 +167,21 @@ pub fn approval_card_view(req: &ApprovalRequest, _theme: &ThemeTokens) -> ViewNo
     if req.decision == ApprovalDecision::Pending {
         col = col.push(
             hstack(8.0)
-                .push(button("Approve").style(ButtonStyle::Primary))
-                .push(button("Always Allow").style(ButtonStyle::Secondary))
-                .push(button("Deny").style(ButtonStyle::Destructive)),
+                .push(
+                    button("Approve")
+                        .style(ButtonStyle::Primary)
+                        .on_click_id(format!("ai_chat:approve:{}", req.target)),
+                )
+                .push(
+                    button("Always Allow")
+                        .style(ButtonStyle::Secondary)
+                        .on_click_id(format!("ai_chat:approve_always:{}", req.target)),
+                )
+                .push(
+                    button("Deny")
+                        .style(ButtonStyle::Destructive)
+                        .on_click_id(format!("ai_chat:deny:{}", req.target)),
+                ),
         );
     }
 
@@ -187,8 +199,16 @@ pub fn inline_diff_card_view(diff: &InlineDiffCard, theme: &ThemeTokens) -> View
     let mut col = vstack(4.0).push(
         hstack(8.0)
             .push(text(&diff.file_path).font_size(12.5))
-            .push(button("Accept").style(ButtonStyle::Primary))
-            .push(button("Reject").style(ButtonStyle::Ghost)),
+            .push(
+                button("Accept")
+                    .style(ButtonStyle::Primary)
+                    .on_click_id(format!("ai_chat:diff_accept:{}", diff.file_path)),
+            )
+            .push(
+                button("Reject")
+                    .style(ButtonStyle::Ghost)
+                    .on_click_id(format!("ai_chat:diff_reject:{}", diff.file_path)),
+            ),
     );
     for line in &diff.lines {
         let (prefix, bg) = match line.kind {

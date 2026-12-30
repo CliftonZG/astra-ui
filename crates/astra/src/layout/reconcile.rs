@@ -5,7 +5,7 @@
 //! instead of tearing down and remounting the entire tree.
 
 use crate::resources::{resolve_semantics_label, ResourceEnv};
-use astra_platform::SemanticsRole;
+use astra_platform::{SemanticsNode, SemanticsRole};
 use astra_style_layout::{
     AlignItems, Edges, FlexDirection, FlexWrap, JustifyContent, LayoutNode, Length, Style,
 };
@@ -174,10 +174,13 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
         K::DockTabBar | K::DockTabItem => {
             LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing)
         }
-        K::Text if node.modifiers.ellipsis || node.modifiers.max_lines.is_some() => {
-            // Ellipsized or line-capped text shrinks automatically inside bounded HStacks
-            // so callers do not need manual `max_size(parent_w - padding, ...)` math.
-            LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1).with_flex_shrink(1.0)
+        K::Text if node.modifiers.wrap != Some(false) || node.modifiers.ellipsis => {
+            let mut leaf = LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1);
+            leaf.constrain_auto_width = true;
+            if node.modifiers.max_lines.is_some() || node.modifiers.ellipsis {
+                leaf.flex_shrink = 1.0;
+            }
+            leaf
         }
         _ => LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1),
     };
@@ -191,13 +194,22 @@ pub(crate) fn collect_nodes<'a>(node: &'a ViewNode, out: &mut BTreeMap<u64, &'a 
     }
 }
 
-/// Builds dynamic semantics state for a node, reflecting the split ratio on a `"SplitDivider"`,
-/// the declared `disabled`/`selected` modifiers, and preserving any carried-over state.
-pub(crate) fn semantics_state_for(
+/// Use the same name, role and control state for mounts, edits and locale changes.
+/// A retained node also carries its focus, editing value and last computed bounds.
+pub(crate) fn build_semantics(
     node: &ViewNode,
-    previous: astra_platform::SemanticsState,
-) -> astra_platform::SemanticsState {
-    let mut state = previous;
+    env: &ResourceEnv,
+    previous: Option<&SemanticsNode>,
+) -> SemanticsNode {
+    let mut state = previous.map(|n| n.state.clone()).unwrap_or_default();
+    let label = node.label.as_deref().unwrap_or_default();
+    match node.typed_kind() {
+        astra_widgets::WidgetKind::Checkbox | astra_widgets::WidgetKind::Switch => {
+            state.checked = crate::measure::split_bool_suffix(label).1;
+        }
+        astra_widgets::WidgetKind::Slider => state.value = Some(label.to_owned()),
+        _ => {}
+    }
     if node.typed_kind() == astra_widgets::WidgetKind::SplitDivider {
         if let Some(ratio) = node
             .label
@@ -209,12 +221,15 @@ pub(crate) fn semantics_state_for(
         }
     }
     state.disabled = node.modifiers.enabled == Some(false);
-    if let Some(selected) = node.modifiers.selected {
-        // Selection is distinct from checkedness: a selected tab/nav row/list item announces as
-        // "selected" (aria-selected), not "checked" (aria-checked, reserved for checkables).
-        state.selected = Some(selected);
+    state.selected = node.modifiers.selected;
+    SemanticsNode {
+        id: node.id.0,
+        role: semantics_role_for_node(node),
+        label: semantics_label_for_node(node, env),
+        state,
+        children: node.children.iter().map(|child| child.id.0).collect(),
+        bounds: previous.and_then(|n| n.bounds),
     }
-    state
 }
 
 /// Maps a widgets-local [`SemanticsRoleTag`] onto the platform [`SemanticsRole`] (Decision D3).
@@ -264,7 +279,9 @@ pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
         K::Checkbox | K::RadioGroup => SemanticsRole::Checkbox,
         K::Switch => SemanticsRole::Switch,
         K::Slider | K::RangeSlider | K::Knob | K::DragValue | K::Spinbox => SemanticsRole::Slider,
-        K::LazyColumn | K::LazyRow | K::NavigationRail | K::NavigationDrawer => SemanticsRole::List,
+        K::ScrollView | K::LazyColumn | K::LazyRow | K::NavigationRail | K::NavigationDrawer => {
+            SemanticsRole::List
+        }
         K::DockTabBar | K::TabRow => SemanticsRole::TabList,
         K::DockTab => SemanticsRole::Tab,
         K::SplitDivider => SemanticsRole::Splitter,
@@ -359,6 +376,7 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
         || prev.modifiers.line_height != incoming.modifiers.line_height
         || prev.modifiers.letter_spacing != incoming.modifiers.letter_spacing
         || prev.modifiers.max_lines != incoming.modifiers.max_lines
+        || prev.modifiers.ellipsis != incoming.modifiers.ellipsis
         || prev.modifiers.wrap != incoming.modifiers.wrap
         || prev.modifiers.width_fill != incoming.modifiers.width_fill
         || (label_changed

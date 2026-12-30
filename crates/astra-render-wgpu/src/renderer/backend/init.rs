@@ -23,6 +23,11 @@ impl WgpuBackend {
         let scale_factor = astra_render::PixelScale::new(window.scale_factor() as f32, 1.).factor();
         let device = &gpu.device;
         let config = gpu.configure_surface(&surface, size.width, size.height);
+        let target_format = config
+            .view_formats
+            .first()
+            .copied()
+            .unwrap_or(config.format);
 
         let tex_bgl = |label| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -116,7 +121,7 @@ impl WgpuBackend {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
+                    format: target_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -145,6 +150,7 @@ impl WgpuBackend {
 
         Ok(Self {
             surface,
+            target_format,
             gpu,
             config,
             pipeline,
@@ -170,7 +176,7 @@ impl WgpuBackend {
             text_engine,
             scale_factor,
             surface_dirty: false,
-            last_resize_at: std::time::Instant::now(),
+            last_resize_at: web_time::Instant::now(),
             clear_color: wgpu::Color {
                 r: f64::from(srgb_to_linear(0.067)),
                 g: f64::from(srgb_to_linear(0.075)),
@@ -187,15 +193,17 @@ impl WgpuBackend {
             overlay_pre_order: Vec::new(),
             overlay_post_order: Vec::new(),
             overlay_video_cmds: Vec::new(),
-            bd_scratch: super::present::BatchScratch::default(),
-            ov_pre_scratch: super::present::BatchScratch::default(),
-            ov_scratch: super::present::BatchScratch::default(),
+            bd_scratch: Default::default(),
+            ov_pre_scratch: Default::default(),
+            ov_scratch: Default::default(),
             stats: GpuFrameStats {
                 last_path: "init",
                 ..GpuFrameStats::default()
             },
             last_quad_count: 0,
             frames_presented: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            capture: None,
         })
     }
 }

@@ -1,6 +1,19 @@
 # Changelog
 
 ## Unreleased
+### Fixed
+- Single- and multi-window runners share input routing and retain compatible view state across redraws. Bound fields publish edits before the next build. Disabled controls and modal backgrounds reject edits.
+- Signals and memos stay on their owning thread. Scoped storage is released on exit, and effects observe settled values after batching.
+- Bounded text wraps and truncates using the same paragraph layout for measurement and painting. Font discovery now includes minimal Linux installations and a bundled public-domain fallback.
+- Retained updates invalidate exposed content, removed overlays, changed canvas painters and control state. GPU uploads skip evicted images and reuse unchanged vertex data.
+- AccessKit requests are forwarded to the window. Native devtools measure frame submission time and can capture the actual wgpu surface when readback is supported.
+- Restored Linux lint and documentation builds, hot-reload test imports, target-specific startup and the locked workspace build. The runner uses the lean facade by default; its examples enable all suites.
+
+### Integration notes
+- Keep `CxSignal` and `CxMemo` on the UI thread. Send worker results through a channel and call `astra_app::wake()`.
+- Build raw canvases with `Canvas::new` so their callback registration stays with the view. Direct `Canvas` struct literals need updating. For visible overflow on a stack, grid or container, use `.overflow_visible()`.
+- Custom renderer integrations constructing `FrameContext` should pass `damage: None` for a full presentation. Use `LayoutNode::leaf` or the container constructors to initialize the new `constrain_auto_width` field.
+
 ### Added
 - Dock accessibility and keyboard edge-dock (P5.1): dock tabs now expose the dedicated `Tab`/`TabList` semantics roles (previously `ListItem`/`List`) so screen readers announce a real tab list with the active tab `selected`; interaction is unchanged. A focused tab gains `Ctrl/Cmd+Alt+Arrow` to split out to a pane edge (horizontal for left/right, vertical for up/down) — the keyboard equivalent of dragging a tab to an edge — emitting the same `dock:splittab:{pane}:{key}@{pane}:{h|v}` action a drag would. It only fires for a pane with two or more tabs; `Alt` takes priority over `Shift` (move) when both are held.
 - `astra::testing::TestScene` deterministic time stepping: `advance`, `advance_until_idle`, and `advance_until` drive a caller-held animation/timer `world` closure with a fixed `dt`, re-render through the real layout/paint path, and hard-cap iterations so a running animation (spring, tween, caret blink, timer) can never hang a headless test.

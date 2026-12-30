@@ -3,10 +3,7 @@
 use super::controls::paint_focus_ring;
 use super::hover::resolve_button_colors;
 use super::{to_rgba, PaintFlags};
-use crate::measure::resolve_line_height;
-use crate::text_layout::{
-    resolve_text_align_for_dir, wrap_text_lines_with_spacing, WrapOptions,
-};
+use crate::text_layout::{layout_label, resolve_text_align_for_dir};
 use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_style_layout::{ComputedStyle, ThemeTokens};
 use astra_text::{FontStyle, TextEngine};
@@ -149,70 +146,33 @@ pub(super) fn paint_text_node(ctx: TextNodePaintCtx<'_>, dl: &mut DisplayList) {
         TextAlign::Start
     };
     let align = resolve_text_align_for_dir(node.modifiers.text_align, fallback_align, is_rtl);
-    let letter_spacing = node.modifiers.letter_spacing;
-    let multiline = node.modifiers.wrap == Some(true)
-        || label.contains('\n')
-        || node.modifiers.max_lines.is_some()
-        || node.modifiers.ellipsis;
-    if multiline {
-        let max_width = if node.modifiers.wrap == Some(false) {
-            f32::INFINITY
+    let paragraph = layout_label(
+        label,
+        &node.modifiers,
+        font_style,
+        font_size,
+        inner.width,
+        Some(inner.height),
+        text_engine,
+    );
+    let single_line = paragraph.lines.len() == 1 && node.modifiers.wrap != Some(true);
+    let lh = paragraph.line_height;
+    for (idx, line) in paragraph.lines.into_iter().enumerate() {
+        let bounds = if single_line {
+            inner
         } else {
-            inner.width.max(1.0)
+            Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh)
         };
-        let lines = wrap_text_lines_with_spacing(
-            label,
-            WrapOptions {
-                max_width,
-                font_size,
-                style: font_style,
-                max_lines: node.modifiers.max_lines,
-                ellipsis: node.modifiers.ellipsis,
-            },
-            letter_spacing.unwrap_or(0.0),
-            text_engine,
-        );
-        let lh = resolve_line_height(font_size, node.modifiers.line_height);
-        if lines.len() == 1 && node.modifiers.wrap != Some(true) {
-            push_aligned_or_tracked_text(
-                dl,
-                inner,
-                lines.into_iter().next().unwrap_or_default(),
-                TextRunStyle {
-                    font_size,
-                    weight,
-                    align,
-                    color: text_col,
-                    letter_spacing,
-                },
-            );
-        } else {
-            for (idx, line) in lines.into_iter().enumerate() {
-                push_aligned_or_tracked_text(
-                    dl,
-                    Rect::new(inner.x, inner.y + idx as f32 * lh, inner.width, lh),
-                    line,
-                    TextRunStyle {
-                        font_size,
-                        weight,
-                        align,
-                        color: text_col,
-                        letter_spacing,
-                    },
-                );
-            }
-        }
-    } else {
         push_aligned_or_tracked_text(
             dl,
-            inner,
-            label.to_owned(),
+            bounds,
+            line.text,
             TextRunStyle {
                 font_size,
                 weight,
                 align,
                 color: text_col,
-                letter_spacing,
+                letter_spacing: node.modifiers.letter_spacing,
             },
         );
     }
@@ -221,7 +181,6 @@ pub(super) fn paint_text_node(ctx: TextNodePaintCtx<'_>, dl: &mut DisplayList) {
 pub(super) struct ButtonPaintCtx<'a> {
     pub node: &'a ViewNode,
     pub rect: Rect,
-    pub radius: f32,
     pub label: &'a str,
     pub font_size: f32,
     pub hover_t: f32,
@@ -233,7 +192,6 @@ pub(super) fn paint_button_node(ctx: ButtonPaintCtx<'_>, dl: &mut DisplayList) {
     let ButtonPaintCtx {
         node,
         rect,
-        radius,
         label,
         font_size,
         hover_t,
@@ -257,15 +215,55 @@ pub(super) fn paint_button_node(ctx: ButtonPaintCtx<'_>, dl: &mut DisplayList) {
             color: bc,
         });
     }
+    let align = resolve_text_align_for_dir(node.modifiers.text_align, TextAlign::Center, false);
+    let text_rect = if align == TextAlign::Center {
+        rect
+    } else {
+        let (pad_left, pad_right) = if let Some([_, right, _, left]) = node.modifiers.padding_edges
+        {
+            (left.max(0.0), right.max(0.0))
+        } else {
+            let p = node.modifiers.padding.unwrap_or(8.0).max(0.0);
+            (p, p)
+        };
+        Rect {
+            x: rect.x + pad_left,
+            y: rect.y,
+            width: (rect.width - pad_left - pad_right).max(0.0),
+            height: rect.height,
+        }
+    };
+    let fg = node
+        .modifiers
+        .foreground
+        .map(|[r, g, b, a]| ColorRgba { r, g, b, a })
+        .unwrap_or(fg);
+    let weight = match node.modifiers.font_weight {
+        Some(astra_widgets::FontWeightMode::Bold) => TextWeightStyle::SansBold,
+        Some(astra_widgets::FontWeightMode::SemiBold) => TextWeightStyle::SansSemiBold,
+        Some(astra_widgets::FontWeightMode::Medium) => TextWeightStyle::SansMedium,
+        Some(astra_widgets::FontWeightMode::Light | astra_widgets::FontWeightMode::Italic | astra_widgets::FontWeightMode::Regular) => {
+            TextWeightStyle::Sans
+        }
+        None => {
+            if matches!(node.modifiers.button_style, Some(astra_widgets::ButtonStyle::Ghost)) {
+                TextWeightStyle::Sans
+            } else {
+                TextWeightStyle::SansMedium
+            }
+        }
+    };
+    dl.push(DrawCommand::PushClip { rect: text_rect });
     dl.push(DrawCommand::AlignedTextRun {
-        rect,
+        rect: text_rect,
         text: label.to_owned(),
         font_size,
-        style: TextWeightStyle::SansMedium,
-        align: TextAlign::Center,
+        style: weight,
+        align,
         color: fg,
     });
+    dl.push(DrawCommand::PopClip);
     if flags.focus_visible {
-        paint_focus_ring(rect, radius, theme, dl);
+        paint_focus_ring(rect, btn_radius, theme, dl);
     }
 }

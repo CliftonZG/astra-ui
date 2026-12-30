@@ -1,26 +1,26 @@
 # Astra UI
 
-A declarative, reactive, retained-mode cross-platform Rust UI framework spanning desktop, mobile, web, and `#![no_std]` embedded devices.
+Astra UI is a declarative Rust UI framework with reactive state, retained layout and painting, and a winit/wgpu application runner. Desktop is the primary development target. Mobile and browser hosts need platform setup; microcontrollers use the separate `astra-embedded` profile.
 
 ## 60-Second Mental Model
 
 Astra UI is designed so you only need **three concepts** to build an app:
 
-1. **State (`Signal`, `Memo`, `Store`)** — changes notify only the exact consumers reading them.
+1. **State (`signal`, `memo`, `effect`)** — keep copyable handles on the UI thread. `batch_updates` lets effects observe related writes together.
 2. **View (`col!`, `row!`, `text`, `button`, …)** — ordinary Rust functions returning declarative widget trees.
-3. **Automatic Incremental Frames** — Astra tracks dirtiness independently across style, layout, paint, and GPU compositing, so a blinking caret never repaints your whole editor and an idle app uses zero CPU wakeups.
+3. **Retained frames** — `run_app` reconciles changes with the mounted tree. An unchanged view can reuse its layout and paint. Use `.key(...)` for reorderable children. Structural changes to unkeyed trees can trigger a remount. An idle window waits for events; call `request_animation_frame()` while animating or `astra_app::wake()` when worker data arrives.
 
-> **Progressive disclosure:** Start with `use astra::prelude::*;` for 90% of apps (`Color` is the clear default, with `impl Into<Color>` accepting `[f32; 4]`, `[f32; 3]`, `[u8; 3]`, tuples, or `ColorRgba`). Drop down into individual subsystem crates—or disable `default-features` and enable only the domain widget features you need—when optimizing binary size or building custom render backends, shaders, embedded `#![no_std]` drivers, or devtools.
+Start with `use astra::prelude::*;`. The color modifiers accept `Color`, `astra::render::ColorRgba` and `[f32; 4]`. For RGB inputs use `Color::from([255_u8, 128, 0])` or `Color::from([1.0_f32, 0.5, 0.0])`.
 
 ## Quick Start
 
 Open a real GPU window:
 
 ```sh
-cargo run -p astra-app --example quick_app            # 20-line live counter window
+cargo run -p astra-app --example quick_app            # Live counter window
 cargo run -p astra-app --example interactive_showcase # Buttons, switches, sliders, progress
 cargo run -p astra-app --example hello_astra          # Same, using col!/row!/txt! and *_bind helpers
-cargo run -p astra-app --example banking_nav          # Direct-manipulation NavStack transitions
+cargo run -p astra-app --example banking_nav          # Keyed NavStack push, pop and reset
 cargo run -p astra-app --example rich_surfaces        # Oklab conic gradients, squircles, film grain
 ```
 
@@ -53,21 +53,32 @@ fn main() {
 cargo run -p astra --example counter          # Headless frame-stats walkthrough (no window)
 cargo run -p astra --example settings_panel   # Headless: state, springs, Liquid Glass tiers
 cargo run -p astra-ide-demo -- .              # Native IDE demo (Cmd+P, Cmd+G, Cmd+S, Cmd+J)
-cargo run -p astra-render-software --example embedded_clock  # #![no_std] partial SPI refresh demo
+cargo run -p astra-render-software --example embedded_clock  # Host simulation of partial SPI refresh
 ```
 
 The `astra` crate examples render headlessly and print frame statistics — they are useful for
-understanding the pipeline, not for seeing a UI. Use the `astra-app` examples above for a window.
+understanding the pipeline. Use the `astra-app` examples above for a window.
+
+### Platform setup
+
+| Target | Integration |
+| --- | --- |
+| Desktop | `astra-app` creates a winit window. Enable its `accesskit` feature to publish native semantics and handle focus, activation, adjustment and scrolling requests. |
+| Android | The runner uses winit's NativeActivity integration. In `android_main`, pass the supplied activity to `AppConfig::android_app` before `run_app`. The Android package must provide its own activity entry point. |
+| iOS | Use an iOS application target and launch on the UI thread. Cross-compiling the example checks the Rust integration; it does not build an app bundle. |
+| Browser | Build for `wasm32-unknown-unknown` and load the generated module with matching `wasm-bindgen` tooling in a WebGPU-capable secure context. The runner appends a canvas and requests the GPU asynchronously. The browser clipboard is local to the app. Native presentation threads and loopback devtools are unavailable. |
+| Embedded | Disable default features on `astra-embedded` for `no_std`. The desktop facade and `embedded_clock` use `std`. Supply a display driver for real hardware. |
+
+`TextEngine::new` discovers installed fonts and falls back to the [public-domain Tuffy face](core/astra-text/assets/Tuffy-LICENSE.txt) when no system sans face is available. Supply fonts with suitable script coverage via `AppConfig::font` for multilingual applications.
 
 ## Domain Widget Suites (Opt-In Cargo Features)
 
-`astra` ships with `default = ["full"]` so everything works out of the box, while all 24 domain widget suites are gated behind opt-in Cargo features for lean builds (`default-features = false`):
+`astra` defaults to `full`. `astra-app` leaves the facade's default features off; choose suites on your direct `astra` dependency. The runner's `full` feature and its example builds enable all 24 suites. Cargo combines features requested by dependencies in a build.
 
 ```toml
-# Minimal core widgets only:
-astra = { path = "crates/astra", default-features = false }
-
-# Or pick only the domain suites your app needs:
+[dependencies]
+astra-app = { path = "crates/astra-app" }
+# Omit `features` for just the core widgets.
 astra = { path = "crates/astra", default-features = false, features = ["spreadsheet", "trading"] }
 ```
 
@@ -120,25 +131,25 @@ gets everything, with no `git submodule update` step.
 | Crate | Responsibility |
 | --- | --- |
 | `astra-collections` | Zero-dependency, 100%-safe collection primitives shared across Astra core crates |
-| `astra-reactive` | Single-threaded `Signal`, `Memo::new_eq`, `untracked`, `Effect`, `Store`, scoped disposal |
+| `astra-reactive` | UI-thread `signal`, `memo`, `effect`, `untrack`, batching and scoped disposal |
 | `astra-style-layout` | SwiftUI-style modifiers, focused CSS cascade, safe `Overflow::Clip`/`TextWrap::Word`/`Ellipsis` defaults, incremental Flex/Grid with relayout boundaries |
 | `astra-render` | Retained display lists, per-node `clip_rect`, visibility culling, blur-halo damage, `BackdropMaterial` & `EffectPolicy` |
 | `astra-text` | `fontdb` + `rustybuzz` + `swash` shaping, glyph atlas, word/char wrapping & ellipsis truncation |
 | `astra-platform` | Window lifecycle, IME, accessibility, gestures (`Tap`/`Drag`/`Pinch`/`Swipe`), i18n/RTL, `SystemPreferences`, chrome, notifications & OS service ports |
 | `astra-widgets` | `View` trait, Material 3 form controls, overlays, navigation/scaffolding, `Table`, `DatePicker`, `ColorPicker`, virtualized lists |
-| `astra-embedded` | Zero-dep `#![no_std]` LVGL-inspired profile with `DisplayDriver`, rotary encoders, static buffers & partial strip refresh |
+| `astra-embedded` | `no_std` with default features disabled; `DisplayDriver`, rotary encoders, static buffers and partial strip refresh |
 
 ### Workspace Crates (`crates/`)
 
 | Crate | Responsibility |
 | --- | --- |
 | `astra` | Facade, `astra::prelude::*`, `col!`/`row!` macros, beginner-friendly builders & 24 opt-in domain widget suites |
-| `astra-app` | Unified desktop/mobile GPU application runner (`run_app`, `AppConfig`) over `wgpu` + 24+ live demos |
+| `astra-app` | Window and input management (`run_app`, `AppConfig`), GPU presentation, and 31 windowed examples |
 | `astra-3d` | Optional safe-Rust 3D math, procedural meshes, and backend-agnostic DisplayList scene renderer (`viewport-3d`) |
 | `astra-animation` | Physics springs (`SpringSpec`, 240 Hz RK4), `CubicBezier` easings, `Animatable<T>`, idle-safe `AnimationClock`, Flash-inspired `MovieClip` |
 | `astra-image` | Non-blocking image decoding and byte-budget LRU cache |
 | `astra-video` | Backend-agnostic video playback contracts, A/V sync clock, non-blocking frame mailbox & reactive player controller |
-| `astra-video-native` | OS-native hardware video decoder backends and zero-copy surface handle contracts |
+| `astra-video-native` | Command queues, frame mailboxes and native surface adapters. Hosts supply the decoder and submit decoded surfaces. Target detection describes platform compatibility; it does not probe hardware codecs. |
 | `astra-macros` | `#[component]` attribute macro |
 | `astra-devtools` | `InspectorSnapshot`, `FrameBudget` (60Hz/120Hz percentiles), `DebugOverlays` |
 | `astra-render-wgpu` | Hardware-accelerated `wgpu` backend (Metal/Vulkan/DX12/WebGPU) with retained layers, scissor clipping, Dual Kawase blur & Liquid Glass shader |
@@ -149,8 +160,10 @@ gets everything, with no `git submodule update` step.
 ## Verification
 
 ```sh
-cargo test -p astra --lib
-cargo test --workspace
-cargo clippy --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+cargo build --workspace --locked
+cargo test --workspace --locked
+cargo run --locked --example counter
+cargo clippy --locked --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --workspace
+cargo test --workspace --all-features --locked
 ```

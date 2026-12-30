@@ -183,7 +183,7 @@ impl View for Container {
             kind: "Container".into(),
             label: None,
             spacing: 0.0,
-            modifiers: ViewModifier::default(),
+            modifiers: ViewModifier::container(),
             children,
         }
     }

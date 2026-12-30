@@ -62,8 +62,23 @@ let controls = row![10.0;
 # let _ = controls;
 ```
 
-Peek without subscribing with `untrack(|| count.get())`, and run side effects with
-`effect(move || { /* re-runs when read signals change */ })`.
+`effect` runs once and subscribes to the signals it reads. Use `untrack` to read
+without subscribing. `batch_updates` lets effects see the final values together:
+
+```rust
+use astra::prelude::*;
+
+let quantity = signal(1);
+let price = signal(5);
+let total = memo(move || quantity.get() * price.get());
+effect(move || println!("Total: {}", total.get()));
+
+batch_updates(|| {
+    quantity.set(2);
+    price.set(6);
+});
+assert_eq!(untrack(|| total.get()), 12);
+```
 
 ## 3. Two-Way Bindings for Form Controls
 
@@ -85,28 +100,28 @@ let settings = col![12.0;
 # let _ = settings;
 ```
 
+Edits update the bound signal before the next view build. A later `query.set(...)`
+replaces the displayed text on the next frame. In a loop, use `text_field_bind_id`
+with a stable, unique name for each field in the window.
+
 ## 4. Safe Layout & Overflow Defaults
 
-Unlike CSS (which spills content out of boxes), Astra UI defaults to:
+The built-in stacks, containers and grids clip their children by default. Bounded labels use these defaults:
 
-- **`Overflow::Clip`** on container content boxes (shadows and borders stay unclipped).
+- **Clipping** at container bounds for both painting and pointer input.
 - **`TextWrap::Word`** inside bounded widths (falling back to character breaks for long URLs/tokens).
 - **`TextOverflow::Ellipsis`** (`…`) when `max_lines` or a fixed height is reached.
 
-Opt out explicitly for badges, popovers, or code lines:
+Use `.overflow_visible()` on a container when content should extend beyond its bounds. Disable wrapping on a code line with `.wrap(false)`:
 
 ```rust
 use astra::prelude::*;
-use astra::style_layout::{Overflow, TextOverflow, TextWrap};
-
-let badge = Style::new()
-    .overflow(Overflow::Visible)
-    .text_wrap(TextWrap::None)
-    .text_overflow(TextOverflow::Clip);
-# let _ = badge;
+let code = container(text("let count = signal(0);").mono().wrap(false))
+    .overflow_visible();
+# let _ = code;
 ```
 
-## 5. Physics Animations (Zero Idle CPU)
+## 5. Physics Animations
 
 ```rust
 use astra::prelude::*;
@@ -118,14 +133,15 @@ panel_x.animate_to(240.0, SpringSpec::SMOOTH);
 while panel_x.is_running() {
     panel_x.tick(1.0 / 60.0);
 }
-// Once settled, stop scheduling frames — zero idle CPU wakeups.
+// Once settled, stop scheduling animation frames.
 assert!((panel_x.get() - 240.0).abs() < 1.0);
 ```
 
 ## 6. Run It in a Window
 
-Pass a `build` closure to `run_app`. It returns a fresh `View` each frame and reads
-your signals, so the window stays in sync with state:
+Pass a `build` closure to `run_app`. It returns a fresh `View` when the model changes.
+Keep long-lived signals outside the builder and on the UI thread. Send worker results
+through a channel and call `astra_app::wake()` to request a rebuild:
 
 ```rust,no_run
 use astra::prelude::*;

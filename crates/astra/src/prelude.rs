@@ -32,14 +32,17 @@ pub use crate::ui_widgets::gradient::{
     scroll_edge_fade_top, Gradient,
 };
 pub use crate::ui_widgets::bindings::{
-    checkbox_bind, slider_bind, switch_bind, text_field_bind, text_field_bind_id,
+    checkbox_bind, column_resize_handle, column_resize_handle_trailing, slider_bind, switch_bind,
+    text_field_bind, text_field_bind_id,
 };
 pub use crate::{col, component, row, txt, AstraApp};
 pub use astra_animation::{
     AnimationClock, CubicBezier, FrameAction, MotionScheme, MovieClip, ReducedMotionPolicy,
     SpringSpec, StaggerConfig, TrackEasing, TrackKeyframe, TweenSpec,
 };
-pub use astra_reactive::{batch, effect, memo, signal, Memo, Signal};
+pub use astra_reactive::{
+    batch, batch_updates, effect, memo, signal, untrack, CxMemo, CxSignal, Memo, Signal,
+};
 pub use astra_render::{
     hit_test_path, hit_test_stroke, path_bounds, FillRule, GradientDirection, MotionGuide,
     MotionPose, Scale9Grid, Scale9Patch, ShapeTween, TextAlign, VectorPath,

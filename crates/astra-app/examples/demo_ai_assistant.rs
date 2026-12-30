@@ -172,7 +172,8 @@ fn main() {
 
         let right = VStack::new(10.0)
             .push(artifact_panel_view(&artifact.borrow(), &theme))
-            .push(HStack::new(10.0).push(orb).push(voice_live_hud_view(&voice.borrow(), &theme)));
+            .push(voice_live_hud_view(&voice.borrow(), &theme))
+            .push(orb);
 
         HStack::new(14.0)
             .push(sidebar)

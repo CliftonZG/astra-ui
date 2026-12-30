@@ -1,13 +1,17 @@
 //! Retained multi-layer `wgpu` backend with offscreen backdrop caching, partial-damage
 //! scissor passes, grow-only GPU vertex buffers, Swash R8 glyph atlas, and SDF shapes.
 
+mod batches;
 mod init;
 mod layers_pass;
+#[cfg(not(target_arch = "wasm32"))]
 mod mailbox;
 mod present;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod threaded;
 pub(crate) mod video_pass;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub use threaded::ThreadedWgpuRenderer;
 
 use astra_render::{DisplayList, EffectQuality, RenderBackend};
@@ -27,6 +31,7 @@ use video_pass::VideoDrawCmd;
 /// Live GPU renderer targeting Metal (macOS), Vulkan (Linux/Android), DX12 (Windows), or WebGPU.
 pub struct WgpuBackend {
     surface: wgpu::Surface<'static>,
+    target_format: wgpu::TextureFormat,
     gpu: Arc<GpuContext>,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
@@ -40,7 +45,7 @@ pub struct WgpuBackend {
     layers: Option<LayerSurfaceCache>,
     layers_backdrop_valid: bool,
     layers_uv_size: (u32, u32),
-    last_glass_used_at: Option<std::time::Instant>,
+    last_glass_used_at: Option<web_time::Instant>,
     backdrop_vbuf_atlas_epoch: u64,
     glass: Option<GlassPipeline>,
     image_pipeline: Option<ImagePipeline>,
@@ -54,7 +59,7 @@ pub struct WgpuBackend {
     text_engine: TextEngine,
     scale_factor: f32,
     surface_dirty: bool,
-    last_resize_at: std::time::Instant,
+    last_resize_at: web_time::Instant,
     clear_color: wgpu::Color,
     backdrop_batches: Vec<DrawBatch>,
     backdrop_cache: BackdropNodeCache,
@@ -66,18 +71,30 @@ pub struct WgpuBackend {
     overlay_pre_order: Vec<BatchOp>,
     overlay_post_order: Vec<BatchOp>,
     overlay_video_cmds: Vec<VideoDrawCmd>,
-    bd_scratch: present::BatchScratch,
-    ov_pre_scratch: present::BatchScratch,
-    ov_scratch: present::BatchScratch,
+    bd_scratch: batches::BatchScratch,
+    ov_pre_scratch: batches::BatchScratch,
+    ov_scratch: batches::BatchScratch,
     pub stats: GpuFrameStats,
     pub last_quad_count: usize,
     pub frames_presented: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    capture: Option<Result<astra_render_software::RgbaCanvas, String>>,
 }
 
 impl WgpuBackend {
     /// Initializes a `wgpu` surface, device, retained offscreen layers, and SDF pipeline.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         Self::new_with_text_engine(window, TextEngine::new())
+    }
+
+    /// Create a renderer asynchronously, allowing the WebGPU adapter to resolve.
+    pub async fn new_async(window: Arc<Window>) -> Result<Self, String> {
+        let instance = wgpu::Instance::default();
+        let surface = instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|e| format!("create_surface failed: {e}"))?;
+        let gpu = GpuContext::request_for_surface(instance, &surface).await?;
+        Self::new_with_surface(window, surface, gpu, TextEngine::new())
     }
 
     /// Like [`Self::new`], supplying an explicit [`TextEngine`] (e.g. [`TextEngine::empty()`]
@@ -122,7 +139,7 @@ impl WgpuBackend {
 
     /// Uploads or replaces a cached RGBA8 sRGB image texture on the GPU.
     pub fn upload_image(&mut self, id: u64, width: u32, height: u32, rgba: &[u8]) {
-        let format = self.config.format;
+        let format = self.target_format;
         let gpu = &self.gpu;
         self.image_pipeline
             .get_or_insert_with(|| ImagePipeline::new(&gpu.device, format))
@@ -139,7 +156,7 @@ impl WgpuBackend {
         height: u32,
         rgba: &[u8],
     ) {
-        let format = self.config.format;
+        let format = self.target_format;
         let gpu = &self.gpu;
         self.image_pipeline
             .get_or_insert_with(|| ImagePipeline::new(&gpu.device, format))
@@ -343,7 +360,7 @@ impl RenderBackend for WgpuBackend {
         if width > 0 && height > 0 {
             self.config.width = width;
             self.config.height = height;
-            self.last_resize_at = std::time::Instant::now();
+            self.last_resize_at = web_time::Instant::now();
             // Defer swapchain + offscreen layer reallocation until the next frame presents
             // so rapid maximize/unmaximize resize bursts coalesce into a single GPU rebuild.
             self.surface_dirty = true;

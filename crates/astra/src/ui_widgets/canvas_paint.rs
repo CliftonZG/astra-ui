@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 pub(crate) type PainterFn = Rc<dyn Fn(Rect, &mut DisplayList)>;
 pub(crate) type CanvasPainterMap = HashMap<String, PainterFn>;
-type CanvasPointerFn = Rc<RefCell<dyn FnMut(CanvasPointerEvent)>>;
+pub(crate) type CanvasHandlerMap = HashMap<String, Box<dyn FnMut(CanvasPointerEvent)>>;
 
 /// Pointer or wheel event delivered in canvas-local pixel coordinates (`0..rect.width`, `0..rect.height`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,10 +27,11 @@ pub enum CanvasPointerEvent {
 
 thread_local! {
     static CANVAS_PAINTERS: RefCell<HashMap<String, PainterFn>> = RefCell::new(HashMap::new());
-    static CANVAS_POINTER_HANDLERS: RefCell<HashMap<String, CanvasPointerFn>> = RefCell::new(HashMap::new());
+    static CANVAS_POINTER_HANDLERS: RefCell<CanvasHandlerMap> = RefCell::new(HashMap::new());
 }
 
-/// Registers a custom draw callback for a named [`Canvas`] node.
+/// Stage a draw callback for the next view lowered on this thread. For an already
+/// mounted canvas use [`crate::AstraApp::register_canvas_painter`].
 pub fn register_canvas_painter(
     name: impl Into<String>,
     paint: impl Fn(Rect, &mut DisplayList) + 'static,
@@ -48,32 +49,23 @@ pub fn register_canvas_pointer_handler(
 ) {
     let key = name.into();
     CANVAS_POINTER_HANDLERS.with(|map| {
-        map.borrow_mut().insert(key, Rc::new(RefCell::new(handler)));
+        map.borrow_mut().insert(key, Box::new(handler));
     });
 }
 
-/// Returns `true` when `name` has a registered canvas pointer handler.
-#[must_use]
-pub(crate) fn has_canvas_pointer_handler(name: &str) -> bool {
-    CANVAS_POINTER_HANDLERS.with(|map| map.borrow().contains_key(name))
-}
-
-/// Dispatches a [`CanvasPointerEvent`] to the handler registered under `name`, returning `true` if handled.
-pub(crate) fn dispatch_canvas_pointer(name: &str, event: CanvasPointerEvent) -> bool {
-    let handler = CANVAS_POINTER_HANDLERS.with(|map| map.borrow().get(name).cloned());
-    let Some(handler) = handler else {
+pub(crate) fn dispatch_canvas_pointer(
+    handlers: &mut CanvasHandlerMap,
+    name: &str,
+    event: CanvasPointerEvent,
+) -> bool {
+    let Some(handler) = handlers.get_mut(name) else {
         return false;
     };
-    let ok = if let Ok(mut f) = handler.try_borrow_mut() {
-        f(event);
-        true
-    } else {
-        false
-    };
-    ok
+    handler(event);
+    true
 }
 
-/// Clears all registered custom [`Canvas`] painters and pointer handlers on the current thread.
+/// Clears staged callbacks. Mounted hosts retain ownership of their callbacks.
 pub fn clear_canvas_painters() {
     CANVAS_PAINTERS.with(|map| map.borrow_mut().clear());
     CANVAS_POINTER_HANDLERS.with(|map| map.borrow_mut().clear());
@@ -87,9 +79,7 @@ pub fn canvas_view(
     height: f32,
     paint: impl Fn(Rect, &mut DisplayList) + 'static,
 ) -> Canvas {
-    let name = name.into();
-    register_canvas_painter(name.clone(), paint);
-    Canvas::new(name, width, height)
+    Canvas::new(name, width, height).on_build(move |name| register_canvas_painter(name, paint))
 }
 
 /// Builds an interactive [`Canvas`] registering both its draw closure and canvas-local
@@ -102,28 +92,73 @@ pub fn interactive_canvas_view(
     paint: impl Fn(Rect, &mut DisplayList) + 'static,
     on_pointer: impl FnMut(CanvasPointerEvent) + 'static,
 ) -> Canvas {
-    let name = name.into();
-    register_canvas_painter(name.clone(), paint);
-    register_canvas_pointer_handler(name.clone(), on_pointer);
-    Canvas::new(name, width, height)
+    Canvas::new(name, width, height).on_build(move |name| {
+        register_canvas_painter(name, paint);
+        register_canvas_pointer_handler(name, on_pointer);
+    })
 }
 
-/// Drains any staged thread-local painters registered via [`canvas_view`] into an app-owned map.
-pub(crate) fn drain_staged_painters() -> HashMap<String, PainterFn> {
-    CANVAS_PAINTERS.with(|map| std::mem::take(&mut *map.borrow_mut()))
+impl crate::AstraApp {
+    /// Transfer callbacks once the new tree is valid and its final node IDs are known.
+    pub(crate) fn adopt_view_bindings(&mut self) {
+        self.field_bindings = super::bindings::take_field_bindings();
+        self.field_bindings
+            .retain(|name, _| self.named_fields.contains_key(name));
+        let mut painters = CANVAS_PAINTERS.take();
+        let mut handlers = CANVAS_POINTER_HANDLERS.take();
+        if self.canvas_painters.is_empty()
+            && self.canvas_handlers.is_empty()
+            && painters.is_empty()
+            && handlers.is_empty()
+        {
+            return;
+        }
+        let mut active = std::collections::HashSet::new();
+        for (&id, node) in &self.nodes {
+            if node.typed_kind() != astra_widgets::WidgetKind::Canvas {
+                continue;
+            }
+            let Some(name) = node.label.as_deref() else {
+                continue;
+            };
+            active.insert(name);
+            if let Some(painter) = painters.remove(name) {
+                self.canvas_painters.insert(name.to_owned(), painter);
+                self.canvas_handlers.remove(name);
+                self.render.mark_paint_dirty(id);
+            }
+            if let Some(handler) = handlers.remove(name) {
+                self.canvas_handlers.insert(name.to_owned(), handler);
+            }
+        }
+        self.canvas_painters
+            .retain(|name, _| active.contains(name.as_str()));
+        self.canvas_handlers
+            .retain(|name, _| active.contains(name.as_str()));
+        if let Some((id, name, ..)) = &self.interaction.dragging_canvas {
+            let survives = self.nodes.get(id).is_some_and(|node| {
+                node.label.as_deref() == Some(name)
+                    && self.canvas_handlers.contains_key(name)
+                    && node.modifiers.enabled != Some(false)
+            });
+            if !survives {
+                self.interaction.dragging_canvas = None;
+            }
+        }
+    }
 }
 
-/// Paints a named [`Canvas`] into `dl` using the app-owned registry first, falling back to any
-/// staged closure, and wrapping custom commands cleanly in `PushClip`/`PopClip`.
+/// Paints a named [`Canvas`] using its host's registry or an isolated unmounted view.
 pub(crate) fn paint_canvas_with_registry(
     name: &str,
     rect: Rect,
     registry: Option<&CanvasPainterMap>,
     dl: &mut DisplayList,
 ) -> bool {
-    let painter = registry
-        .and_then(|map| map.get(name).cloned())
-        .or_else(|| CANVAS_PAINTERS.with(|map| map.borrow().get(name).cloned()));
+    let painter = match registry {
+        Some(map) => map.get(name).cloned(),
+        None => CANVAS_PAINTERS.with_borrow(|map| map.get(name).cloned()),
+    };
     let Some(painter) = painter else {
         return false;
     };

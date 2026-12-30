@@ -16,23 +16,44 @@ impl GpuContext {
         instance: wgpu::Instance,
         surface: &wgpu::Surface<'_>,
     ) -> Result<Arc<Self>, String> {
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(surface),
-            force_fallback_adapter: false,
-        }))
-        .ok_or_else(|| "No compatible GPU adapter found".to_string())?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (instance, surface);
+            Err(
+                "WebGPU initialization is asynchronous; await GpuContext::request_for_surface"
+                    .into(),
+            )
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        pollster::block_on(Self::request_for_surface(instance, surface))
+    }
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("astra-wgpu-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-                memory_hints: wgpu::MemoryHints::default(),
-            },
-            None,
-        ))
-        .map_err(|e| format!("request_device failed: {e}"))?;
+    /// Request a device without blocking a browser's main thread.
+    pub async fn request_for_surface(
+        instance: wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+    ) -> Result<Arc<Self>, String> {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(surface),
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No compatible GPU adapter found".to_string())?;
+
+        let (device, queue) = adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("astra-wgpu-device"),
+                    required_features: wgpu::Features::empty(),
+                    required_limits: wgpu::Limits::default(),
+                    memory_hints: wgpu::MemoryHints::default(),
+                },
+                None,
+            )
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
 
         Ok(Arc::new(Self {
             instance,
@@ -80,14 +101,35 @@ impl GpuContext {
             .copied()
             .find(wgpu::TextureFormat::is_srgb)
             .unwrap_or(caps.formats[0]);
+        let alpha_mode = caps
+            .alpha_modes
+            .iter()
+            .copied()
+            .find(|m| matches!(m, wgpu::CompositeAlphaMode::PostMultiplied))
+            .or_else(|| {
+                caps.alpha_modes
+                    .iter()
+                    .copied()
+                    .find(|m| matches!(m, wgpu::CompositeAlphaMode::PreMultiplied))
+            })
+            .unwrap_or(caps.alpha_modes[0]);
+        // Browser canvases expose linear UNORM storage. Render through a compatible
+        // sRGB view so the same linear shader colors are valid on every backend.
+        let srgb = format.add_srgb_suffix();
+        let use_srgb_view = cfg!(target_arch = "wasm32") && srgb != format;
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (caps.usages & wgpu::TextureUsages::COPY_SRC),
             format,
             width: width.max(1),
             height: height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
+            alpha_mode,
+            view_formats: if use_srgb_view {
+                vec![srgb]
+            } else {
+                Vec::new()
+            },
             desired_maximum_frame_latency: 2,
         };
         surface.configure(&self.device, &config);

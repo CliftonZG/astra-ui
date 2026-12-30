@@ -1,3 +1,7 @@
+mod accessibility;
+mod frame;
+mod pointer;
+mod slider;
 pub(crate) mod commands;
 pub mod command_history;
 pub(crate) mod control_drag;

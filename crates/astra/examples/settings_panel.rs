@@ -37,18 +37,17 @@ fn main() {
         max_height: 640.0,
     };
 
-    // 1. Fine-grained reactive state with equality cutoff (Memo::new_eq).
-    let quality = Signal::new(&app.runtime, EffectQuality::Ultra);
-    let label = Memo::new_eq(&app.runtime, app.root_scope, {
-        let quality = quality.clone();
-        move || quality.get().label().to_string()
-    });
+    // 1. Derive a label from the selected quality tier.
+    let quality = signal(EffectQuality::Ultra);
+    let label = memo(move || quality.get().label().to_string());
 
     // 2. Mount the declarative view tree.
     let first = app.mount_and_render(settings_view(&label.get(), 18.0), bounds);
-    let second = app.render_frame(1, bounds);
+    let second = app
+        .refresh(bounds)
+        .expect("mount the settings view before refreshing it");
 
-    // 3. Smooth spring animation with idle-aware clock (0 CPU wakeups once settled).
+    // 3. Stop advancing the animation when the spring settles.
     let clock = AnimationClock::new();
     let mut blur = Animatable::new(0.0_f32);
     blur.animate_to(18.0, SpringSpec::SMOOTH);
@@ -92,7 +91,7 @@ fn main() {
     .fill_max_size();
     let split_frame = app.mount_and_render(split, bounds);
 
-    // 6. DevTools frame budget summary.
+    // 6. Demonstrate the frame budget with two sample timings in milliseconds.
     let mut budget = FrameBudget::new(RefreshTarget::Hz120, 60);
     budget.record_frame(1, 3.2, false, 1);
     budget.record_frame(2, 0.4, true, 0);
@@ -113,7 +112,7 @@ fn main() {
     );
     println!("Battery-saver material: {resolved_battery:?}");
     println!(
-        "Budget p50: {:.2}ms | partial ratio: {:.0}% | dropped: {}",
+        "Sample budget p50: {:.2}ms | partial ratio: {:.0}% | dropped: {}",
         budget.p50_ms().unwrap_or(0.0),
         budget.partial_ratio() * 100.0,
         budget.dropped_frames()

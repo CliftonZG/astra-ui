@@ -119,6 +119,9 @@ pub struct LayoutNode {
     pub width: Length,
     pub height: Length,
     pub intrinsic_size: (f32, f32),
+    /// Limit an auto-sized wrapping leaf to the width allocated by its parent.
+    #[serde(default)]
+    pub constrain_auto_width: bool,
     #[serde(default)]
     pub is_relayout_boundary: bool,
     pub dirty: bool,
@@ -158,6 +161,7 @@ impl LayoutNode {
             width: Length::Auto,
             height: Length::Auto,
             intrinsic_size: (width, height),
+            constrain_auto_width: false,
             is_relayout_boundary: false,
             dirty: true,
             cached_constraints: None,

@@ -1,6 +1,7 @@
 #![cfg(feature = "hot-reload")]
 
-use astra::devtools::ReloadReport;
+use astra::devtools::{HotReload, ReloadReport};
+use astra::host::DeclarativeHost;
 use astra::prelude::*;
 use std::{
     fs,
