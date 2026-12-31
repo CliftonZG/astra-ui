@@ -240,6 +240,50 @@ impl<'a> DrawCtx<'a> {
         });
     }
 
+    /// Draws horizontally centered text in canvas-local coordinates.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_center(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+    ) {
+        self.dl.push(DrawCommand::AlignedTextRun {
+            rect: Rect::new(self.rect.x + x, self.rect.y + y, w, h),
+            text: text.into(),
+            font_size: size,
+            style: TextWeightStyle::Sans,
+            align: TextAlign::Center,
+            color: rgba(color),
+        });
+    }
+
+    /// Draws right-aligned text in canvas-local coordinates.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_right(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: impl Into<String>,
+        size: f32,
+        color: Color,
+    ) {
+        self.dl.push(DrawCommand::AlignedTextRun {
+            rect: Rect::new(self.rect.x + x, self.rect.y + y, w, h),
+            text: text.into(),
+            font_size: size,
+            style: TextWeightStyle::Sans,
+            align: TextAlign::End,
+            color: rgba(color),
+        });
+    }
+
     /// Projects a world-space point through the attached [`Camera2D`] (or identity if none).
     #[must_use]
     pub fn project(&self, wx: f32, wy: f32) -> (f32, f32) {

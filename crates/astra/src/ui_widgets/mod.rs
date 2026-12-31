@@ -7,6 +7,7 @@ pub mod blueprint;
 pub mod canvas_paint;
 #[cfg(feature = "classics")]
 pub mod classics;
+pub mod cockpit_telemetry;
 pub mod components;
 #[cfg(feature = "compose-compat")]
 pub mod compose;
@@ -19,6 +20,8 @@ pub mod compose_layout;
 #[cfg(feature = "compose-compat")]
 pub mod compose_scoped;
 pub mod data_viz;
+pub mod creative_optical;
+pub mod desk_instruments;
 pub mod dials;
 #[cfg(feature = "sci-viz")]
 pub mod domain;
@@ -45,9 +48,11 @@ pub mod os_controls;
 pub mod osk;
 #[cfg(feature = "media-fx")]
 pub mod overlay_hud;
+pub mod paper_editorial;
 pub mod patterns;
 #[cfg(feature = "porting")]
 pub mod porting;
+pub mod retro_hud;
 pub mod rich_surface;
 pub mod rich_text;
 pub mod rich_widgets;

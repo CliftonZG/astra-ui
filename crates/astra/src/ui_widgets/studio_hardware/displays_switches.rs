@@ -86,7 +86,7 @@ pub fn paint_flip_clock(ctx: &mut DrawCtx<'_>, cards: &[&str]) {
         let y = pad;
         ctx.rounded_rect(x, y, card_w, card_h, 6.0, Color::rgba(0.16, 0.17, 0.20, 1.0));
         ctx.rounded_rect(x, y + card_h * 0.5, card_w, card_h * 0.5, 4.0, Color::rgba(0.13, 0.14, 0.17, 1.0));
-        ctx.text(x, y, card_w, card_h, lbl, (card_h * 0.52).clamp(14.0, 32.0), Color::rgba(0.95, 0.94, 0.90, 1.0));
+        ctx.text_center(x, y, card_w, card_h, lbl, (card_h * 0.52).clamp(14.0, 32.0), Color::rgba(0.96, 0.96, 0.94, 1.0));
         // Mechanical center split seam + hinge pins.
         ctx.rounded_rect(x, y + card_h * 0.5 - 1.0, card_w, 2.0, 0.0, Color::rgba(0.04, 0.04, 0.05, 0.95));
     }
@@ -107,7 +107,7 @@ pub fn paint_bat_toggle(ctx: &mut DrawCtx<'_>, on: bool, label: &str, led_color:
     let tip_y = if on { cy - 18.0 } else { cy + 18.0 };
     ctx.line(cx, cy, cx, tip_y, 5.5, Color::rgba(0.82, 0.84, 0.88, 1.0));
     ctx.circle(cx, tip_y, 5.5, Color::rgba(0.88, 0.90, 0.94, 1.0));
-    ctx.text(0.0, rect.height - 16.0, rect.width, 14.0, label, 9.5, Color::rgba(0.85, 0.87, 0.90, 0.9));
+    ctx.text_center(0.0, rect.height - 16.0, rect.width, 14.0, label, 9.5, Color::rgba(0.90, 0.92, 0.96, 0.95));
 }
 
 /// Interactive bat-handle toggle switch: click to flip.
@@ -160,9 +160,9 @@ pub fn paint_pad_grid(ctx: &mut DrawCtx<'_>, rows: usize, cols: usize, velocitie
                 (pw - 5.0).max(4.0),
                 (ph - 5.0).max(4.0),
                 4.0,
-                Color::rgba(0.16 + accent.r * vel * 0.45, 0.17 + accent.g * vel * 0.45, 0.20 + accent.b * vel * 0.45, 1.0),
+                Color::rgba(0.14 + accent.r * vel * 0.34, 0.15 + accent.g * vel * 0.34, 0.18 + accent.b * vel * 0.34, 1.0),
             );
-            ctx.text(x, y, pw, ph, format!("P{}", idx + 1), 10.5, Color::rgba(0.92, 0.94, 0.96, 0.9));
+            ctx.text_center(x, y, pw, ph, format!("P{}", idx + 1), 11.0, Color::rgba(0.98, 0.98, 1.0, 0.98));
         }
     }
 }
@@ -256,7 +256,7 @@ pub fn paint_mod_wheel(ctx: &mut DrawCtx<'_>, value: f32, label: &str, accent: C
     }
     let ind_y = 8.0 + h * (1.0 - value.clamp(0.0, 1.0));
     ctx.rounded_rect(pad_x + 2.0, ind_y - 3.0, w - 4.0, 6.0, 2.0, accent);
-    ctx.text(0.0, rect.height - 16.0, rect.width, 14.0, label, 9.5, Color::rgba(0.85, 0.87, 0.90, 0.9));
+    ctx.text_center(0.0, rect.height - 16.0, rect.width, 14.0, label, 9.5, Color::rgba(0.90, 0.92, 0.96, 0.95));
 }
 
 /// Interactive pitch/mod wheel: drag vertically or scroll; if `spring_return`, snaps back to `0.5` on release.

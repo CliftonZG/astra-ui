@@ -61,7 +61,7 @@ pub fn paint_channel_fader(ctx: &mut DrawCtx<'_>, spec: &ChannelFaderSpec) {
         (0.55, "-6"),
         (0.38, "-12"),
         (0.20, "-24"),
-        (0.0, "-∞"),
+        (0.04, "-∞"),
     ];
     for &(frac, lbl) in db_marks {
         let y = top_pad + track_h * (1.0 - frac);
@@ -119,7 +119,7 @@ pub fn paint_channel_fader(ctx: &mut DrawCtx<'_>, spec: &ChannelFaderSpec) {
     ctx.rounded_rect(slot_x - cap_w * 0.5 + 2.0, cap_y + 4.0, cap_w - 4.0, cap_h - 8.0, 2.0, Color::rgba(0.76, 0.78, 0.82, 1.0));
     ctx.rounded_rect(slot_x - cap_w * 0.5 + 2.0, cap_y + cap_h * 0.5 - 1.0, cap_w - 4.0, 2.0, 1.0, Color::rgba(0.12, 0.13, 0.16, 1.0));
 
-    ctx.text(0.0, rect.height - 19.0, rect.width, 16.0, &spec.label, 10.0, Color::rgba(0.86, 0.88, 0.92, 0.95));
+    ctx.text_center(0.0, rect.height - 19.0, rect.width, 16.0, &spec.label, 10.0, Color::rgba(0.92, 0.94, 0.97, 0.98));
 }
 
 /// Interactive linear channel fader supporting click, vertical drag, and mouse wheel.
