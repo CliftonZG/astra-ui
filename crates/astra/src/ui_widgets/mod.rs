@@ -8,6 +8,7 @@ pub mod canvas_paint;
 #[cfg(feature = "classics")]
 pub mod classics;
 pub mod cockpit_telemetry;
+pub mod commerce_chance;
 pub mod components;
 #[cfg(feature = "compose-compat")]
 pub mod compose;
@@ -26,6 +27,7 @@ pub mod dials;
 #[cfg(feature = "sci-viz")]
 pub mod domain;
 pub mod draw_ctx;
+pub mod energy_scada;
 pub mod extra_ui;
 pub(crate) mod fields;
 pub mod frame_rate;
@@ -43,6 +45,7 @@ pub mod lab_controls;
 pub mod media;
 pub mod menus;
 pub mod motion;
+pub mod music_sequencer;
 pub mod nav_host;
 pub mod os_controls;
 pub mod osk;
@@ -60,6 +63,7 @@ pub mod rich_widgets;
 pub mod sci_plot;
 #[cfg(feature = "media-fx")]
 pub mod shaders;
+pub mod smart_appliances;
 pub mod soft_keyboard;
 pub mod studio_hardware;
 pub mod tactile_controls;
@@ -74,6 +78,7 @@ pub mod swiftui_nav;
 #[cfg(feature = "swiftui-compat")]
 pub mod swiftui_state;
 pub mod text_area;
+pub mod transit_wayfinding;
 pub mod ui;
 pub mod visual_metaphors;
 #[cfg(feature = "viewport-3d")]

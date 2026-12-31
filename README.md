@@ -67,7 +67,7 @@ Every preview below is rendered live by Astra's pure-Rust rendering pipeline wit
   </tr>
 </table>
 
-> **35 live domain & visual metaphor screenshots** (Trading, Video NLE, CAD/PCB, Terminal, Spreadsheet, SQL Studio, Observability, AI Chat, 3D Viewport, Whiteboard, and more) are cataloged in [**docs/WIDGET_SUITES.md**](docs/WIDGET_SUITES.md).
+> **40 live domain & visual metaphor screenshots** (Trading, Video NLE, CAD/PCB, Terminal, Spreadsheet, SQL Studio, Observability, AI Chat, 3D Viewport, Whiteboard, and more) are cataloged in [**docs/WIDGET_SUITES.md**](docs/WIDGET_SUITES.md).
 
 ---
 
