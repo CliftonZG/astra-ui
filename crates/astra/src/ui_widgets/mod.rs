@@ -1,5 +1,6 @@
 #[cfg(feature = "ai-chat")]
 pub mod ai_chat;
+pub mod audio_recorder;
 pub mod bindings;
 #[cfg(feature = "sci-viz")]
 pub mod blueprint;
@@ -18,6 +19,7 @@ pub mod compose_layout;
 #[cfg(feature = "compose-compat")]
 pub mod compose_scoped;
 pub mod data_viz;
+pub mod dials;
 #[cfg(feature = "sci-viz")]
 pub mod domain;
 pub mod draw_ctx;
@@ -54,6 +56,8 @@ pub mod sci_plot;
 #[cfg(feature = "media-fx")]
 pub mod shaders;
 pub mod soft_keyboard;
+pub mod studio_hardware;
+pub mod tactile_controls;
 #[cfg(feature = "swiftui-compat")]
 pub mod swiftui_chrome;
 #[cfg(feature = "swiftui-compat")]
@@ -66,6 +70,7 @@ pub mod swiftui_nav;
 pub mod swiftui_state;
 pub mod text_area;
 pub mod ui;
+pub mod visual_metaphors;
 #[cfg(feature = "viewport-3d")]
 pub mod viewport_3d;
 #[cfg(feature = "whiteboard")]

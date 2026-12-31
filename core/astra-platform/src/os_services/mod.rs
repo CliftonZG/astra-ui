@@ -1,6 +1,7 @@
 pub mod accessibility;
 pub mod alarm_dispatch;
 pub mod app_capabilities;
+pub mod audio_in;
 pub mod audio_out;
 pub mod backends;
 pub mod device_capabilities;
