@@ -68,6 +68,19 @@ impl Color {
             self.a + (other.a - self.a) * k,
         )
     }
+
+    /// WCAG relative luminance of the RGB channels, ignoring alpha.
+    #[must_use]
+    pub fn relative_luminance(self) -> f32 {
+        let linear = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
+    }
 }
 
 impl From<[f32; 4]> for Color {
@@ -470,5 +483,8 @@ mod tests {
         assert_eq!(ThemeTokens::sepia().mode, ThemeMode::Light);
         assert_eq!(ThemeTokens::high_contrast_dark().foreground, Color::WHITE);
         assert_eq!(ThemeTokens::colorblind_safe().mode, ThemeMode::Light);
+        assert_eq!(Color::BLACK.relative_luminance(), 0.0);
+        assert!((Color::WHITE.relative_luminance() - 1.0).abs() < 1e-5);
+        assert!(Color::from_hex("#6750A4").unwrap().relative_luminance() < 0.3);
     }
 }

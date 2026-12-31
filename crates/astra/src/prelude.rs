@@ -47,7 +47,10 @@ pub use astra_render::{
     hit_test_path, hit_test_stroke, path_bounds, FillRule, GradientDirection, MotionGuide,
     MotionPose, Scale9Grid, Scale9Patch, ShapeTween, TextAlign, VectorPath,
 };
-pub use astra_style_layout::{Color, Constraints, Length, Style, StyleSheet, ThemeTokens};
+pub use astra_style_layout::{
+    Color, Constraints, Length, Material3ColorScheme, Material3ControlStyle, ShapeMorph,
+    ShapeScale, StateLayerRole, Style, StyleSheet, ThemeTokens, TonalPalette,
+};
 pub use astra_widgets::{
     clear_click_handlers, dock_titled, dock_view as dock, either_view, invoke_click_handler,
     register_click_handler, Button, ButtonStyle, CrossAlign, DividerStyle, DockLayout, DockPanel,

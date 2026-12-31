@@ -55,9 +55,14 @@ pub struct Material3ColorScheme {
     pub secondary: Color,
     pub on_secondary: Color,
     pub secondary_container: Color,
+    pub on_secondary_container: Color,
     pub tertiary: Color,
     pub on_tertiary: Color,
+    pub tertiary_container: Color,
+    pub on_tertiary_container: Color,
     pub surface: Color,
+    pub surface_dim: Color,
+    pub surface_bright: Color,
     pub surface_container_lowest: Color,
     pub surface_container_low: Color,
     pub surface_container: Color,
@@ -67,6 +72,10 @@ pub struct Material3ColorScheme {
     pub on_surface_variant: Color,
     pub outline: Color,
     pub outline_variant: Color,
+    pub inverse_surface: Color,
+    pub inverse_on_surface: Color,
+    pub inverse_primary: Color,
+    pub scrim: Color,
     pub error: Color,
     pub on_error: Color,
 }
@@ -91,9 +100,14 @@ impl Material3ColorScheme {
                 secondary: secondary_p.tone(78),
                 on_secondary: secondary_p.tone(20),
                 secondary_container: secondary_p.tone(28),
+                on_secondary_container: secondary_p.tone(90),
                 tertiary: tertiary_p.tone(78),
                 on_tertiary: tertiary_p.tone(20),
+                tertiary_container: tertiary_p.tone(30),
+                on_tertiary_container: tertiary_p.tone(90),
                 surface: neutral_p.tone(8),
+                surface_dim: neutral_p.tone(6),
+                surface_bright: neutral_p.tone(24),
                 surface_container_lowest: neutral_p.tone(4),
                 surface_container_low: neutral_p.tone(10),
                 surface_container: neutral_p.tone(13),
@@ -103,6 +117,10 @@ impl Material3ColorScheme {
                 on_surface_variant: neutral_var_p.tone(72),
                 outline: neutral_var_p.tone(54),
                 outline_variant: neutral_var_p.tone(26),
+                inverse_surface: neutral_p.tone(90),
+                inverse_on_surface: neutral_p.tone(20),
+                inverse_primary: primary_p.tone(40),
+                scrim: Color::BLACK,
                 error: error_p.tone(78),
                 on_error: error_p.tone(20),
             }
@@ -115,9 +133,14 @@ impl Material3ColorScheme {
                 secondary: secondary_p.tone(40),
                 on_secondary: secondary_p.tone(100),
                 secondary_container: secondary_p.tone(90),
+                on_secondary_container: secondary_p.tone(10),
                 tertiary: tertiary_p.tone(40),
                 on_tertiary: tertiary_p.tone(100),
+                tertiary_container: tertiary_p.tone(90),
+                on_tertiary_container: tertiary_p.tone(10),
                 surface: neutral_p.tone(98),
+                surface_dim: neutral_p.tone(87),
+                surface_bright: neutral_p.tone(98),
                 surface_container_lowest: neutral_p.tone(100),
                 surface_container_low: neutral_p.tone(96),
                 surface_container: neutral_p.tone(94),
@@ -127,6 +150,10 @@ impl Material3ColorScheme {
                 on_surface_variant: neutral_var_p.tone(36),
                 outline: neutral_var_p.tone(50),
                 outline_variant: neutral_var_p.tone(82),
+                inverse_surface: neutral_p.tone(20),
+                inverse_on_surface: neutral_p.tone(95),
+                inverse_primary: primary_p.tone(80),
+                scrim: Color::BLACK,
                 error: error_p.tone(40),
                 on_error: error_p.tone(100),
             }
@@ -232,6 +259,73 @@ impl ShapeMorph {
     }
 }
 
+/// Resolved Material 3 appearance for a control. Apps retain the platform's
+/// layout and hit testing but share the role, state-layer, and shape choices.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Material3ControlStyle {
+    pub container: Color,
+    pub content: Color,
+    pub hover_container: Color,
+    pub radius: f32,
+    pub height: f32,
+    pub padding_x: f32,
+}
+
+impl Material3ControlStyle {
+    /// Filled primary button with a pill shape and an `on_primary` hover layer.
+    #[must_use]
+    pub fn filled_button(scheme: &Material3ColorScheme, shapes: &ShapeScale) -> Self {
+        Self {
+            container: scheme.primary,
+            content: scheme.on_primary,
+            hover_container: StateLayerRole::Hover.apply(scheme.primary, scheme.on_primary),
+            radius: shapes.full,
+            height: 40.0,
+            padding_x: 16.0,
+        }
+    }
+
+    /// Selectable filter chip using the tonal secondary container when selected.
+    #[must_use]
+    pub fn filter_chip(scheme: &Material3ColorScheme, shapes: &ShapeScale, selected: bool) -> Self {
+        let (container, content) = if selected {
+            (scheme.secondary_container, scheme.on_secondary_container)
+        } else {
+            (scheme.surface_container_high, scheme.on_surface)
+        };
+        Self {
+            container,
+            content,
+            hover_container: StateLayerRole::Hover.apply(container, content),
+            radius: shapes.large,
+            height: 38.0,
+            padding_x: 13.0,
+        }
+    }
+
+    /// Capsule behind a selected navigation destination's icon.
+    #[must_use]
+    pub fn navigation_indicator(
+        scheme: &Material3ColorScheme,
+        shapes: &ShapeScale,
+        selected: bool,
+    ) -> Self {
+        let (container, content) = if selected {
+            (scheme.secondary_container, scheme.on_secondary_container)
+        } else {
+            (scheme.surface_container_low, scheme.on_surface_variant)
+        };
+        Self {
+            container,
+            content,
+            hover_container: StateLayerRole::Hover.apply(container, content),
+            radius: shapes.full,
+            height: 30.0,
+            padding_x: 0.0,
+        }
+    }
+}
+
 fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -317,5 +411,39 @@ mod tests {
         assert!((morph.lerp(0.5) - 18.0).abs() < 1e-5);
         assert!((morph.lerp(1.0) - 8.0).abs() < 1e-5);
         assert!((morph.lerp(f32::NAN) - 28.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn complete_roles_and_control_presets_stay_consistent() {
+        let light = Material3ColorScheme::from_seed(Color::from_hex("#6750A4").unwrap(), false);
+        let dark = Material3ColorScheme::from_seed(Color::from_hex("#6750A4").unwrap(), true);
+        assert_ne!(light.on_secondary_container, light.secondary_container);
+        assert_ne!(dark.on_tertiary_container, dark.tertiary_container);
+        assert_eq!(light.scrim, Color::BLACK);
+        assert_ne!(light.inverse_surface, light.surface);
+        assert_ne!(dark.inverse_on_surface, dark.on_surface);
+        assert_ne!(light.surface_dim, light.surface_bright);
+
+        let shapes = ShapeScale::default();
+        let filled = Material3ControlStyle::filled_button(&light, &shapes);
+        assert_eq!(filled.container, light.primary);
+        assert_eq!(filled.content, light.on_primary);
+        assert_eq!(filled.radius, shapes.full);
+        assert_eq!(filled.height, 40.0);
+        assert_ne!(filled.hover_container, filled.container);
+
+        let chip = Material3ControlStyle::filter_chip(&light, &shapes, true);
+        assert_eq!(chip.container, light.secondary_container);
+        assert_eq!(chip.content, light.on_secondary_container);
+        assert_eq!(chip.radius, shapes.large);
+        let unselected = Material3ControlStyle::filter_chip(&light, &shapes, false);
+        assert_eq!(unselected.container, light.surface_container_high);
+        assert_ne!(chip.container, unselected.container);
+
+        let selected = Material3ControlStyle::navigation_indicator(&dark, &shapes, true);
+        assert_eq!(selected.container, dark.secondary_container);
+        assert_eq!(selected.height, 30.0);
+        let idle = Material3ControlStyle::navigation_indicator(&dark, &shapes, false);
+        assert_eq!(idle.container, dark.surface_container_low);
     }
 }

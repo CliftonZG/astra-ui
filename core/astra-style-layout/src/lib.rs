@@ -32,7 +32,10 @@ pub use layout::{
     AlignItems, Constraints, DisplayMode, FlexDirection, FlexWrap, JustifyContent, LayoutNode,
     LayoutRect, LayoutStats, LayoutTree,
 };
-pub use material3::{Material3ColorScheme, ShapeMorph, ShapeScale, StateLayerRole, TonalPalette};
+pub use material3::{
+    Material3ColorScheme, Material3ControlStyle, ShapeMorph, ShapeScale, StateLayerRole,
+    TonalPalette,
+};
 pub use responsive_grid::{GridTemplate, MediaQuery, ViewportEnv};
 pub use style::{
     Alignment, ComputedStyle, Overflow, Style, StyleStats, StyleTree, TextOverflow, TextWrap,
