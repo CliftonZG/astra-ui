@@ -242,7 +242,7 @@ mod tests {
             state,
             "decompiler",
             || Text::new("decompiler online"),
-            |err| Text::new(err),
+            Text::new,
         )
         .into_node(&mut next_id);
         assert_eq!(recovered.label.as_deref(), Some("decompiler online"));
