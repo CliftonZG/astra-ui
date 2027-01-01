@@ -37,11 +37,19 @@ impl HitTarget {
 
     /// Whether this target participates in primary-click dispatch.
     ///
-    /// A purely decorative node that only joined the hit list to paint a hover highlight
-    /// (`hover_background`/`hover_style`, no click/hover/context/cursor/focus/role) is
-    /// *click-transparent*: it still hovers, but a click passes through to the interactive
-    /// ancestor beneath it. Without this, an `on_click` parent wrapping a hover-styled child
-    /// (the idiomatic rail/tab/row pattern) would have its clicks swallowed by the child.
+    /// A target is *click-transparent* when it has none of the click-participating traits below
+    /// (no `on_click`/hover/right/middle/double handler, no cursor, not focusable, not a disabled
+    /// control that must still swallow, no interactive role). Such a target still hovers and still
+    /// scrolls, but a primary click passes through it to the interactive ancestor beneath.
+    ///
+    /// Scope note: this is intentionally broader than the motivating "hover-styled child" case.
+    /// [`collect_targets`] also admits a node to the hit list for reasons that are *not* about
+    /// accepting a click — a `hover_background`/`hover_style` highlight, a `scrollable` container,
+    /// or a decorative `Canvas` (`WidgetKind::Canvas`) with no action/role/cursor/focus. None of
+    /// those terms appear here, so every such purely decorative/scroll/paint-only node is
+    /// click-transparent and a click resolves to the nearest participating ancestor. Without this,
+    /// an `on_click` parent wrapping any of them (the idiomatic rail/tab/row pattern, or an
+    /// interactive card over a decorative `Canvas`) would have its clicks swallowed by the child.
     fn participates_in_click(&self) -> bool {
         self.action.is_some()
             || self.on_hover.is_some()
