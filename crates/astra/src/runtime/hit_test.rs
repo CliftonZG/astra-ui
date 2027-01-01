@@ -34,6 +34,25 @@ impl HitTarget {
             && y >= self.rect.y
             && y <= self.rect.y + self.rect.height
     }
+
+    /// Whether this target participates in primary-click dispatch.
+    ///
+    /// A purely decorative node that only joined the hit list to paint a hover highlight
+    /// (`hover_background`/`hover_style`, no click/hover/context/cursor/focus/role) is
+    /// *click-transparent*: it still hovers, but a click passes through to the interactive
+    /// ancestor beneath it. Without this, an `on_click` parent wrapping a hover-styled child
+    /// (the idiomatic rail/tab/row pattern) would have its clicks swallowed by the child.
+    fn participates_in_click(&self) -> bool {
+        self.action.is_some()
+            || self.on_hover.is_some()
+            || self.on_right_click.is_some()
+            || self.on_middle_click.is_some()
+            || self.on_double_click.is_some()
+            || self.cursor.is_some()
+            || self.focusable
+            || !self.enabled
+            || self.role.is_some_and(SemanticsRoleTag::is_interactive)
+    }
 }
 
 /// Result of dispatching a primary click against [`HitTestTree`].
@@ -129,6 +148,10 @@ impl HitTestTree {
     }
 
     /// Returns the topmost interactive (non-scroll-only) target containing `(x, y)`.
+    ///
+    /// Drives hover and pointer tracking, so a decorative `hover_styled` node is included
+    /// here (it must still highlight under the cursor). Primary-click activation instead uses
+    /// `click_target`, which skips such click-transparent nodes.
     #[must_use]
     pub fn hit_test(&self, x: f32, y: f32) -> Option<&HitTarget> {
         self.targets.iter().rev().find(|t| {
@@ -142,6 +165,18 @@ impl HitTestTree {
                 || t.cursor.is_some())
                 && t.contains(x, y)
         })
+    }
+
+    /// Returns the topmost target at `(x, y)` that participates in primary-click dispatch,
+    /// passing through purely decorative `hover_styled` nodes (see
+    /// `HitTarget::participates_in_click`). This restores pre-hover-highlight click
+    /// resolution: a click on a decorative child resolves its interactive ancestor's action.
+    #[must_use]
+    fn click_target(&self, x: f32, y: f32) -> Option<&HitTarget> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|t| t.participates_in_click() && t.contains(x, y))
     }
 
     /// Returns the topmost scrollable container target containing `(x, y)`.
@@ -226,7 +261,7 @@ impl HitTestTree {
     /// Dispatches a primary click at `(x, y)`, updating focus and returning any `on_click_id`.
     /// Clears `focus_visible` so pointer clicks on non-text controls do not paint a keyboard ring.
     pub fn dispatch_click(&mut self, x: f32, y: f32) -> ClickOutcome {
-        let target = self.hit_test(x, y).cloned();
+        let target = self.click_target(x, y).cloned();
         // Controls marked `preserve_focus` (e.g. on-screen keyboard keys) fire their action
         // without stealing focus from an active TextField or clearing focus-visible state.
         if target

@@ -337,6 +337,68 @@ fn a_hover_background_paints_only_while_the_pointer_is_over_the_row() {
 }
 
 #[test]
+fn a_decorative_hover_child_does_not_swallow_its_interactive_ancestor_click() {
+    use astra::events::UiEvent;
+    use astra_render::DrawCommand;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    // The idiomatic nested pattern: an interactive parent (a11y_label + on_click) wrapping a
+    // purely decorative hover-styled child that covers the parent's center. A center click must
+    // resolve the PARENT's action even though the child paints on top, and the child's hover
+    // highlight must still appear under the pointer. Regression guard for the hover hit-target
+    // change that briefly let a decorative child with no action swallow the ancestor's click.
+    let hover = [0.2, 0.4, 0.6, 1.0];
+    let fired = Rc::new(Cell::new(0u32));
+    let sink = Rc::clone(&fired);
+    let build = move || {
+        let sink = Rc::clone(&sink);
+        VStack::new(0.)
+            .push(
+                // Decorative tile: hover_background but NO on_click / role / cursor / focus.
+                box_view()
+                    .width(80.)
+                    .height(40.)
+                    .background([0.1, 0.1, 0.1, 1.0])
+                    .hover_background(hover),
+            )
+            .width(80.)
+            .a11y_label("Chat")
+            .role(SemanticsRoleTag::Button)
+            .on_click(move || sink.set(sink.get() + 1))
+    };
+    let painted = |frame: &astra::testing::SceneSnapshot| {
+        frame.display_list.commands.iter().any(|c| {
+            matches!(c, DrawCommand::RoundedRect { color, .. }
+                if (color.r - 0.2).abs() < 1e-3 && (color.b - 0.6).abs() < 1e-3)
+        })
+    };
+    let mut scene = TestScene::new(Constraints {
+        max_width: 80.,
+        max_height: 40.,
+    });
+    scene.render_with(build.clone());
+
+    // A center click resolves the parent's action, not the decorative child's (which has none).
+    assert!(
+        scene.click_label_action("Chat"),
+        "the interactive ancestor's on_click must run on a center click"
+    );
+    assert_eq!(fired.get(), 1, "the parent handler ran exactly once");
+
+    // The decorative child still highlights on hover (hover hit-targeting preserved).
+    assert!(
+        !painted(&scene.render_with(build.clone())),
+        "no hover highlight before the pointer arrives"
+    );
+    scene.dispatch(UiEvent::PointerMove { x: 40., y: 20. });
+    assert!(
+        painted(&scene.render_with(build)),
+        "the decorative child paints its hover_background under the pointer"
+    );
+}
+
+#[test]
 fn a_right_click_runs_the_on_right_click_handler_without_moving_focus() {
     use std::cell::Cell;
     use std::rc::Rc;
