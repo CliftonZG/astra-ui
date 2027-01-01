@@ -5,10 +5,12 @@
 //! delivers canvas-local pointer down/drag/move/up/wheel events for pan/zoom cameras,
 //! 3D orbit controls, interactive graphs, and simulations.
 
-use astra_render::{DisplayList, DrawCommand, Rect};
+use crate::runtime::error_boundary::panic_payload_message;
+use astra_render::{ColorRgba, DisplayList, DrawCommand, Rect, TextAlign, TextWeightStyle};
 use astra_widgets::Canvas;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 
 pub(crate) type PainterFn = Rc<dyn Fn(Rect, &mut DisplayList)>;
@@ -28,6 +30,13 @@ pub enum CanvasPointerEvent {
 thread_local! {
     static CANVAS_PAINTERS: RefCell<HashMap<String, PainterFn>> = RefCell::new(HashMap::new());
     static CANVAS_POINTER_HANDLERS: RefCell<CanvasHandlerMap> = RefCell::new(HashMap::new());
+    static LAST_CANVAS_FAULT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+}
+
+/// Returns and clears the most recent panic caught inside a canvas painter or pointer handler.
+#[must_use]
+pub fn take_last_canvas_fault() -> Option<(String, String)> {
+    LAST_CANVAS_FAULT.with(|slot| slot.borrow_mut().take())
 }
 
 /// Stage a draw callback for the next view lowered on this thread. For an already
@@ -61,7 +70,12 @@ pub(crate) fn dispatch_canvas_pointer(
     let Some(handler) = handlers.get_mut(name) else {
         return false;
     };
-    handler(event);
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| handler(event))) {
+        let msg = panic_payload_message(&*payload);
+        LAST_CANVAS_FAULT.with(|slot| {
+            *slot.borrow_mut() = Some((name.to_owned(), msg));
+        });
+    }
     true
 }
 
@@ -163,7 +177,37 @@ pub(crate) fn paint_canvas_with_registry(
         return false;
     };
     dl.push(DrawCommand::PushClip { rect });
-    painter(rect, dl);
+    let cmd_mark = dl.commands.len();
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| painter(rect, dl))) {
+        dl.commands.truncate(cmd_mark);
+        let msg = panic_payload_message(&*payload);
+        LAST_CANVAS_FAULT.with(|slot| {
+            *slot.borrow_mut() = Some((name.to_owned(), msg.clone()));
+        });
+        dl.push(DrawCommand::RoundedRect {
+            rect,
+            radius: 6.0,
+            color: ColorRgba {
+                r: 0.28,
+                g: 0.08,
+                b: 0.09,
+                a: 0.96,
+            },
+        });
+        dl.push(DrawCommand::AlignedTextRun {
+            rect,
+            text: format!("Canvas '{name}' fault: {msg}"),
+            font_size: 11.0,
+            style: TextWeightStyle::Sans,
+            align: TextAlign::Center,
+            color: ColorRgba {
+                r: 1.0,
+                g: 0.84,
+                b: 0.84,
+                a: 1.0,
+            },
+        });
+    }
     dl.push(DrawCommand::PopClip);
     true
 }
@@ -274,5 +318,38 @@ mod tests {
             CanvasPointerEvent::Wheel { dy, .. } if (dy + 12.0).abs() < 0.01
         ));
         clear_canvas_painters();
+    }
+
+    #[test]
+    fn canvas_painter_and_pointer_panics_are_quarantined_safely() {
+        let mut painters: CanvasPainterMap = HashMap::new();
+        painters.insert(
+            "bad_canvas".into(),
+            Rc::new(|_r, _dl| panic!("corrupt shader input")),
+        );
+        let mut dl = DisplayList::default();
+        let rect = Rect::new(0.0, 0.0, 120.0, 60.0);
+        assert!(paint_canvas_with_registry("bad_canvas", rect, Some(&painters), &mut dl));
+        assert!(matches!(dl.commands.first(), Some(DrawCommand::PushClip { .. })));
+        assert!(matches!(dl.commands.last(), Some(DrawCommand::PopClip)));
+        assert_eq!(
+            take_last_canvas_fault(),
+            Some(("bad_canvas".into(), "corrupt shader input".into()))
+        );
+
+        let mut handlers: CanvasHandlerMap = HashMap::new();
+        handlers.insert(
+            "bad_canvas".into(),
+            Box::new(|_ev| panic!("pointer handler boom")),
+        );
+        assert!(dispatch_canvas_pointer(
+            &mut handlers,
+            "bad_canvas",
+            CanvasPointerEvent::Down { x: 1.0, y: 1.0, rect }
+        ));
+        assert_eq!(
+            take_last_canvas_fault(),
+            Some(("bad_canvas".into(), "pointer handler boom".into()))
+        );
     }
 }

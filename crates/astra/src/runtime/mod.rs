@@ -4,6 +4,7 @@ mod pointer;
 mod slider;
 pub(crate) mod commands;
 pub mod command_history;
+pub mod command_journal;
 pub(crate) mod control_drag;
 pub(crate) mod control_input;
 #[cfg(test)]
