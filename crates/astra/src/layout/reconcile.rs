@@ -174,10 +174,13 @@ pub(crate) fn build_layout(node: &ViewNode, intrinsic: (f32, f32)) -> LayoutNode
         K::DockTabBar | K::DockTabItem => {
             LayoutNode::flex(node.id.0, FlexDirection::Row, node.spacing)
         }
-        K::Text if node.modifiers.wrap != Some(false) || node.modifiers.ellipsis => {
+        K::Text | K::Math if node.modifiers.wrap != Some(false) || node.modifiers.ellipsis => {
             let mut leaf = LayoutNode::leaf(node.id.0, intrinsic.0, intrinsic.1);
             leaf.constrain_auto_width = true;
-            if node.modifiers.max_lines.is_some() || node.modifiers.ellipsis {
+            if node.modifiers.max_lines.is_some()
+                || node.modifiers.ellipsis
+                || node.typed_kind() == K::Math
+            {
                 leaf.flex_shrink = 1.0;
             }
             leaf
@@ -273,7 +276,7 @@ pub(crate) fn semantics_label_for_node(node: &ViewNode, env: &ResourceEnv) -> St
 pub(crate) fn semantics_role_for(kind: &str) -> SemanticsRole {
     use astra_widgets::WidgetKind as K;
     match K::parse(kind) {
-        K::Text | K::RichText | K::Badge => SemanticsRole::Text,
+        K::Text | K::RichText | K::Math | K::Badge => SemanticsRole::Text,
         K::Button | K::Chip | K::DropdownSelect | K::SegmentedControl => SemanticsRole::Button,
         K::TextField | K::TextEditor | K::TextArea => SemanticsRole::TextField,
         K::Checkbox | K::RadioGroup => SemanticsRole::Checkbox,
@@ -370,6 +373,7 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
         || prev.modifiers.flex_shrink != incoming.modifiers.flex_shrink
         || prev.modifiers.flex_basis != incoming.modifiers.flex_basis
         || prev.modifiers.flex_wrap != incoming.modifiers.flex_wrap
+        || prev.modifiers.inline_math != incoming.modifiers.inline_math
         || prev.modifiers.font_size != incoming.modifiers.font_size
         || prev.modifiers.font_family != incoming.modifiers.font_family
         || prev.modifiers.font_weight != incoming.modifiers.font_weight
@@ -386,6 +390,7 @@ pub(crate) fn node_patch(prev: &ViewNode, incoming: &ViewNode) -> Option<NodePat
             ));
     let paint_changed = label_changed || prev.modifiers != incoming.modifiers;
     let semantics_changed = label_changed
+        || prev.modifiers.inline_math != incoming.modifiers.inline_math
         || prev.modifiers.resource_key != incoming.modifiers.resource_key
         || prev.modifiers.resource_args != incoming.modifiers.resource_args
         || prev.modifiers.role != incoming.modifiers.role

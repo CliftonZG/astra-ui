@@ -3,6 +3,7 @@ pub mod markdown;
 pub mod metrics;
 pub(crate) mod mono_lut;
 pub mod paragraph;
+mod positioned;
 pub mod shaper;
 mod shaper_font;
 mod shaper_raster;

@@ -547,3 +547,37 @@ Screen readers announce each tab as a `Tab` inside a `TabList`, with the active 
 
 Your update function applies these to the owned `DockLayout` and re-renders, keeping product policy
 in the app. An unchanged dock re-renders with zero layout and zero paint work.
+
+## 16. Typeset a LaTeX formula
+
+Enable `math` on `astra` (also included in `knowledge` and `full`). The window runner forwards the same feature. Run `cargo run -p astra-app --example demo_oxitex` to edit the quadratic formula, series, integral, matrix and cases examples.
+
+```rust,no_run
+use astra::prelude::*;
+use astra_app::{run_app, AppConfig};
+
+fn main() {
+    let source = signal(r"\frac{x_i^2}{\sqrt{1+\alpha}}".to_owned());
+    run_app(AppConfig::default().title("Formula preview"), move || {
+        col![16.0;
+            text_field_bind("LaTeX source", source).mono().fill_width(),
+            math(source.get()).font_size(28.0),
+        ].pad(24.0)
+    });
+}
+```
+
+`math` accepts one [OxiTeX](https://github.com/CliftonZG/OxiTeX) expression. Single dollar signs and `\(…\)` select inline style. Bare formulas, `$$…$$` and `\[…\]` use display style. Override the choice with `.inline()` or `.display()`. A formula scales to fit a narrower parent as a single unit. Use `.foreground(...)` for the default ink and `.a11y_label(...)` to replace its generated English reading.
+
+```rust
+use astra::prelude::*;
+
+let formula = math(r"\sum_{i=1}^n i").inline().font_size(18.0);
+assert!(formula.layout().is_ok());
+let row = row![6.0; txt!("Total:"), formula].align_items(CrossAlign::Center);
+assert!(math(r"\frac{x}").layout().is_err());
+```
+
+Incomplete or unsupported input displays as source. Call `.layout()` for the error and `.span()` for its UTF-8 byte range when available. The block editor typesets math in live preview and WYSIWYG; source mode preserves the original text. Document-level LaTeX, package loading and equation tags are outside the supported subset.
+
+For a custom parser, use `astra::math::oxitex` and pass the resulting nodes to `astra::math::renderer::layout_nodes`. `astra::math::paint_layout` draws that layout in a `DrawCtx`. [OxiTeX Render](https://github.com/CliftonZG/OxiTeX-Render) also exports SVG independently. When distributing the bundled STIX Two Math font, include the notice in `astra::math::renderer::MATH_FONT_LICENSE`.

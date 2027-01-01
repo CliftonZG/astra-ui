@@ -250,7 +250,7 @@ pub(crate) fn paint_view_node_with_scrollbar(
         | K::ModalBottomSheet
         | K::DockTabBar
         | K::DockTabItem => paint_container_node(node, rect, radius, explicit_bg, style, &mut dl),
-        K::Text => paint_text_node(
+        K::Text | K::Math => paint_text_node(
             TextNodePaintCtx {
                 node,
                 rect,

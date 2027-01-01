@@ -237,6 +237,7 @@ dependencies = [
  "astra-style-layout",
  "astra-text",
  "astra-widgets",
+ "oxitex-render",
  "serde_json",
 ]
 
@@ -1115,6 +1116,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
+name = "formel"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f62d456d9ae67abc559a5a975c56fd727510718846cddaa02b290baff7253601"
+dependencies = [
+ "bitflags 2.13.2",
+ "harfrust",
+ "read-fonts",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fsevent-sys"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1282,6 +1296,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fdf242682df893b86f33a73828fb09ca4b2d3bb6cc95249707fc684d27484b91"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "read-fonts",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -2114,6 +2141,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser 0.25.1",
+]
+
+[[package]]
+name = "oxitex"
+version = "0.1.0"
+source = "git+https://github.com/CliftonZG/OxiTeX.git?rev=7dcba62e54bee9fb8983e5ebe056720907e4ed06#7dcba62e54bee9fb8983e5ebe056720907e4ed06"
+
+[[package]]
+name = "oxitex-render"
+version = "0.1.0"
+source = "git+https://github.com/CliftonZG/OxiTeX-Render.git?rev=fb2836b50ea3b660b1b34d923729496c8d92d627#fb2836b50ea3b660b1b34d923729496c8d92d627"
+dependencies = [
+ "formel",
+ "oxitex",
 ]
 
 [[package]]

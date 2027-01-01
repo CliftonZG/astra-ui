@@ -1,4 +1,4 @@
-//! Master demo gallery launcher for all 27 new Astra UI demos.
+//! Master demo gallery launcher for Astra UI demos.
 //!
 //! Pre-build all demos once for instant launching:
 //! `cargo build -p astra-app --examples`
@@ -96,6 +96,12 @@ const DEMOS: &[DemoEntry] = &[
         name: "demo_knowledge_graph",
         title: "Knowledge Graph",
         description: "Force-directed note graph canvas",
+        category: Category::Productivity,
+    },
+    DemoEntry {
+        name: "demo_oxitex",
+        title: "OxiTeX",
+        description: "Edit LaTeX formulas with a live math preview",
         category: Category::Productivity,
     },
     DemoEntry {
@@ -259,7 +265,10 @@ fn main() {
     let theme = ThemeTokens::dark();
 
     let cfg = AppConfig::default()
-        .title("Astra UI — Master Demo Gallery (27 Demos)")
+        .title(format!(
+            "Astra UI — Master Demo Gallery ({} Demos)",
+            DEMOS.len()
+        ))
         .size(900.0, 680.0);
 
     run_app(cfg, move || {

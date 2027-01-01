@@ -2,8 +2,8 @@
 
 use crate::tessellator::DrawBatch;
 use crate::tessellator_geom::{
-    map_text_style, push_glyph_quad, push_rich_text_run, push_shaped_line, scale_alpha,
-    RichRunParams, SurfaceMetrics,
+    map_text_style, push_glyph_quad, push_glyphs, push_rich_text_run, scale_alpha, RichRunParams,
+    SurfaceMetrics,
 };
 use astra_render::{DrawCommand, Rect, TextAlign};
 use astra_text::{FontStyle, TextEngine, VectorIcon};
@@ -60,6 +60,18 @@ pub(crate) fn try_tessellate_text_or_icon(
                     surface,
                 );
             }
+            DrawCommand::GlyphRun { origin, run, color } => {
+                let glyphs = text_engine.rasterize_glyph_run(
+                    &run.font,
+                    run.positions(*origin),
+                    dpi,
+                    false,
+                );
+                if let Some(batch) = batches.last_mut() {
+                    let tint = scale_alpha(*color, opacity);
+                    push_glyphs(&mut batch.vertices, &glyphs, (0.0, 0.0), tint, surface);
+                }
+            }
             DrawCommand::TextRun {
                 origin,
                 text,
@@ -69,7 +81,7 @@ pub(crate) fn try_tessellate_text_or_icon(
                 let c = scale_alpha(*color, opacity);
                 let shaped = text_engine.shape_line_cached(text, text_style, *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                push_shaped_line(out, &shaped, *origin, c, surface);
+                push_glyphs(out, &shaped.glyphs, *origin, c, surface);
             }
             DrawCommand::StyledTextRun {
                 origin,
@@ -82,7 +94,7 @@ pub(crate) fn try_tessellate_text_or_icon(
                 let shaped =
                     text_engine.shape_line_cached(text, map_text_style(*style), *font_size, dpi);
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                push_shaped_line(out, &shaped, *origin, c, surface);
+                push_glyphs(out, &shaped.glyphs, *origin, c, surface);
             }
             DrawCommand::AlignedTextRun {
                 rect,
@@ -102,7 +114,7 @@ pub(crate) fn try_tessellate_text_or_icon(
                 };
                 let origin_y = rect.y + (rect.height - shaped.line_height) * 0.5;
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                push_shaped_line(out, &shaped, (origin_x, origin_y), c, surface);
+                push_glyphs(out, &shaped.glyphs, (origin_x, origin_y), c, surface);
             }
             DrawCommand::TrackedTextRun {
                 rect,
@@ -124,7 +136,7 @@ pub(crate) fn try_tessellate_text_or_icon(
                 };
                 let origin_y = rect.y + (rect.height - shaped.line_height) * 0.5;
                 let out = &mut batches.last_mut().expect("batch").vertices;
-                push_shaped_line(out, &shaped, (origin_x, origin_y), c, surface);
+                push_glyphs(out, &shaped.glyphs, (origin_x, origin_y), c, surface);
             }
             DrawCommand::RichTextRun {
                 origin,

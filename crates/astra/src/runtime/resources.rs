@@ -416,6 +416,12 @@ pub(crate) fn resolve_semantics_label(node: &astra_widgets::ViewNode, env: &Reso
             .unwrap_or_default();
     }
     let resolved = resolve_node_label(node, env);
+    #[cfg(feature = "math")]
+    if let Some(formula) = crate::math::Formula::for_node(node, &resolved) {
+        if !formula.spoken().is_empty() {
+            return formula.spoken().to_owned();
+        }
+    }
     match node.typed_kind() {
         astra_widgets::WidgetKind::Switch => {
             crate::measure::split_bool_suffix(&resolved).0.to_owned()

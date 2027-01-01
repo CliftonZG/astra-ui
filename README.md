@@ -67,7 +67,7 @@ Every preview below is rendered live by Astra's pure-Rust rendering pipeline wit
   </tr>
 </table>
 
-> **40 live domain & visual metaphor screenshots** (Trading, Video NLE, CAD/PCB, Terminal, Spreadsheet, SQL Studio, Observability, AI Chat, 3D Viewport, Whiteboard, and more) are cataloged in [**docs/WIDGET_SUITES.md**](docs/WIDGET_SUITES.md).
+> **41 live domain & visual metaphor screenshots** (Trading, Video NLE, CAD/PCB, Terminal, Spreadsheet, SQL Studio, Observability, AI Chat, OxiTeX, 3D Viewport, Whiteboard, and more) are cataloged in [**docs/WIDGET_SUITES.md**](docs/WIDGET_SUITES.md).
 
 ---
 
@@ -90,6 +90,7 @@ Run any windowed example directly from a fresh clone (all `core/` crates live di
 cargo run -p astra-app --example quick_app             # Live reactive counter window
 cargo run -p astra-app --example interactive_showcase  # Buttons, switches, sliders, progress
 cargo run -p astra-app --example rich_surfaces         # Oklab gradients, squircles, Liquid Glass
+cargo run -p astra-app --example demo_oxitex           # Live LaTeX input and typeset equations
 cargo run -p astra-app --example demo_tactile_controls # Jog wheel, tumbler lock & safety interlocks
 ```
 
@@ -129,7 +130,7 @@ fn main() {
 | Guide | What's Inside |
 | --- | --- |
 | [**Getting Started**](docs/GETTING_STARTED.md) | 5-minute walkthrough from Hello World to springs and Liquid Glass |
-| [**Cookbook**](docs/COOKBOOK.md) | Copy-paste recipes for state, wrapping, clipping, animation, glass, and embedded |
+| [**Cookbook**](docs/COOKBOOK.md) | Copy-paste recipes for state, wrapping, clipping, animation, glass, embedded, and [math](docs/COOKBOOK.md#16-typeset-a-latex-formula) |
 | [**Widget Suites & Demos**](docs/WIDGET_SUITES.md) | All 10 core visual metaphor packs + 24 opt-in domain Cargo feature suites |
 | [**Platforms & Ecosystem**](docs/PLATFORMS_AND_ECOSYSTEM.md) | Desktop, Android, iOS, WebGPU/WASM, `no_std` embedded setup & full crate map |
 | [**Architecture**](docs/ARCHITECTURE.md) | Subsystem boundaries and the incremental layout/render pipeline |

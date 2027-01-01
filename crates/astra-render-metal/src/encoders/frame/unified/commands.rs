@@ -263,6 +263,16 @@ pub(super) fn encode_command(
                 viewport: vp,
             });
         }
+        DrawCommand::GlyphRun { origin, run, color } => {
+            let glyphs = text_engine.rasterize_glyph_run(
+                &run.font,
+                run.positions(*origin),
+                dpi,
+                is_light_on_dark(*color),
+            );
+            let tint = color_to_linear(*color, opacity);
+            push_glyphs(plan.text(scissor), &glyphs, (0.0, 0.0), tint, vp, dpi);
+        }
         DrawCommand::TextRun { origin, text, font_size, color } => {
             let shaped = text_engine.shape_line_cached_polarity(text, cfg.default_style, *font_size, dpi, is_light_on_dark(*color));
             push_shaped_glyphs(plan.text(scissor), &shaped, *origin, color_to_linear(*color, opacity), vp, dpi);

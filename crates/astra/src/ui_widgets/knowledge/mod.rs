@@ -6,7 +6,7 @@
 //!   Calendar, Gallery) plus OCP `DatabaseViewRegistry`.
 //! - [`graph_physics`] & [`graph_view`]: Obsidian-style interactive force-directed Knowledge Graph
 //!   on `Camera2D` + `DrawCtx`.
-//! - [`rich_blocks`]: TeX math layout preview, OCP syntax-highlighted code blocks,
+//! - [`rich_blocks`]: OxiTeX math previews, OCP syntax-highlighted code blocks,
 //!   bidirectional PDF highlight overlay, and spaced-repetition flashcard review UI.
 
 pub mod block_doc;

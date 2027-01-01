@@ -41,6 +41,8 @@ pub mod kit;
 pub mod knowledge;
 #[cfg(feature = "sci-viz")]
 pub mod lab_controls;
+#[cfg(feature = "math")]
+pub mod math;
 #[cfg(feature = "media-fx")]
 pub mod media;
 pub mod menus;

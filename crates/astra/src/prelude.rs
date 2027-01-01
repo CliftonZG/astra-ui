@@ -7,6 +7,8 @@ pub use crate::paint::hover_anim::{clear_hover_transitions, has_active_hover_tra
 pub use crate::paint::painter::{paint_animation_phase, set_paint_animation_phase};
 pub use crate::events::{EventOutcome, PointerButton, UiEvent};
 pub use crate::lazy::{lazy_column, lazy_row, LazyColumn, LazyRow};
+#[cfg(feature = "math")]
+pub use crate::math::{math, Math};
 pub use crate::rich_text::{rich_text, rich_text_from_styled, shared_text, RichText};
 pub use crate::rich_widgets::{
     grid, image_view, rgba_image, rgba_image_id, text_editor, Grid, ImageFit, ImageView,

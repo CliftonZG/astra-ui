@@ -287,7 +287,18 @@ fn push_shaped_glyphs(
 ) {
     let ox = (origin.0 * dpi).round() / dpi;
     let oy = (origin.1 * dpi).round() / dpi;
-    for g in &shaped.glyphs {
+    push_glyphs(out, &shaped.glyphs, (ox, oy), color, viewport, dpi);
+}
+
+pub(crate) fn push_glyphs(
+    out: &mut Vec<MetalTextVertex>,
+    glyphs: &[astra_text::PositionedGlyph],
+    (ox, oy): (f32, f32),
+    color: ColorRgba,
+    viewport: (f32, f32),
+    dpi: f32,
+) {
+    for g in glyphs {
         let r = &g.region;
         let rect = Rect::new(
             ox + g.x,

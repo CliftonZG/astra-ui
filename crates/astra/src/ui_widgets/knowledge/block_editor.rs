@@ -7,9 +7,10 @@
 
 use super::block_doc::{BlockDoc, BlockId, BlockKind, BlockNode, CalloutTone, EditorMode};
 use super::inline_parse::{detect_active_trigger, parse_inline_spans, ActiveTrigger, InlineMark, TriggerKind};
+use crate::math::math;
 use crate::ui::{button, container, divider, hstack, text, vstack};
 use astra_style_layout::{Color, ThemeTokens};
-use astra_widgets::{ButtonStyle, View, ViewExt, ViewNode};
+use astra_widgets::{ButtonStyle, CrossAlign, View, ViewExt, ViewNode};
 use std::collections::BTreeMap;
 
 /// Open/Closed plugin contract for registering custom block types and slash commands.
@@ -370,7 +371,10 @@ fn render_block_body(
         .rounded(8.0)
         .background(theme.surface)
         .into_node(&mut next_id),
-        BlockKind::MathDisplay => container(text(format!("∑ {}", node.text)).font_size(15.0))
+        BlockKind::MathDisplay if doc.mode == EditorMode::Source => {
+            text(&node.text).into_node(&mut next_id)
+        }
+        BlockKind::MathDisplay => container(math(&node.text).display())
             .pad(8.0)
             .rounded(8.0)
             .background(theme.surface)
@@ -384,12 +388,16 @@ fn render_inline_row(raw: &str, mode: EditorMode) -> ViewNode {
     if mode == EditorMode::Source {
         return text(raw).into_node(&mut next_id);
     }
-    let mut row = hstack(2.0);
+    let mut row = hstack(2.0).align_items(CrossAlign::Center);
     for span in parse_inline_spans(raw) {
         let label = match span.mark {
             InlineMark::Code => format!("`{}`", span.text),
             InlineMark::PageLink(_) | InlineMark::BlockRef(_) => format!("[{}]", span.text),
-            InlineMark::InlineMath => format!("∑{}", span.text),
+            InlineMark::InlineMath => {
+                let source = &raw[span.raw_start..span.raw_end];
+                row = row.push(math(source).font_size(16.0));
+                continue;
+            }
             _ => span.text,
         };
         row = row.push(text(label));

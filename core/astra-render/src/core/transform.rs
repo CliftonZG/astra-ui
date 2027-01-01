@@ -140,6 +140,11 @@ impl DrawCommand {
                 fill: *fill,
                 stroke: *stroke,
             },
+            Self::GlyphRun { origin, run, color } => Self::GlyphRun {
+                origin: (origin.0 + dx, origin.1 + dy),
+                run: run.clone(),
+                color: *color,
+            },
             Self::TextRun {
                 origin: (ox, oy),
                 text,

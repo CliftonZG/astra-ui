@@ -171,14 +171,14 @@ pub(crate) fn map_text_style(style: TextWeightStyle) -> FontStyle {
     }
 }
 
-pub(crate) fn push_shaped_line(
+pub(crate) fn push_glyphs(
     out: &mut Vec<Vertex>,
-    shaped: &ShapedLine,
+    glyphs: &[astra_text::PositionedGlyph],
     origin: (f32, f32),
     color: [f32; 4],
     surface: SurfaceMetrics,
 ) {
-    for g in &shaped.glyphs {
+    for g in glyphs {
         let gw = g.region.width as f32 * g.scale / surface.dpi;
         let gh = g.region.height as f32 * g.scale / surface.dpi;
         let r = Rect::new(origin.0 + g.x, origin.1 + g.y, gw, gh);

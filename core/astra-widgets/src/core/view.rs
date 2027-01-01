@@ -56,6 +56,9 @@ pub struct ViewModifier {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_args: Option<Vec<(String, String)>>,
     pub font_size: Option<f32>,
+    /// Compact scripts and limits for a formula alongside prose.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inline_math: bool,
     pub font_weight: Option<FontWeightMode>,
     pub width_fill: bool,
     #[serde(default)]

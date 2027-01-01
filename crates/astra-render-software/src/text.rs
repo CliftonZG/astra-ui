@@ -46,9 +46,20 @@ fn draw_run(cv: &mut RgbaCanvas, engine: &mut TextEngine, run: &Run<'_>, place: 
             (x, r.y + (r.height - shaped.line_height) * 0.5)
         }
     };
+    blit_glyphs(cv, engine, &shaped.glyphs, (ox, oy), run.scale, run.color);
+}
+
+fn blit_glyphs(
+    cv: &mut RgbaCanvas,
+    engine: &TextEngine,
+    glyphs: &[astra_text::PositionedGlyph],
+    (ox, oy): (f32, f32),
+    scale: f32,
+    color: ColorRgba,
+) {
     let atlas = engine.atlas();
     let (aw, ah) = (atlas.width() as f32, atlas.height() as f32);
-    for g in &shaped.glyphs {
+    for g in glyphs {
         let r = &g.region;
         if r.width == 0 || r.height == 0 {
             continue;
@@ -60,10 +71,10 @@ fn draw_run(cv: &mut RgbaCanvas, engine: &mut TextEngine, run: &Run<'_>, place: 
             r.height as usize,
         );
         let dst = (
-            ((ox + g.x) * run.scale).round() as i32,
-            ((oy + g.y) * run.scale).round() as i32,
+            ((ox + g.x) * scale).round() as i32,
+            ((oy + g.y) * scale).round() as i32,
         );
-        cv.blit_mask(atlas.pixels(), aw as usize, src, dst, run.color);
+        cv.blit_mask(atlas.pixels(), aw as usize, src, dst, color);
     }
 }
 
@@ -161,9 +172,14 @@ fn draw_icon(cv: &mut RgbaCanvas, engine: &mut TextEngine, rect: Rect, name: &st
 }
 
 impl RgbaCanvas {
-    /// Renders shapes plus `TextRun` / `StyledTextRun` / `AlignedTextRun` glyphs and `Icon`s from `engine`.
+    /// Renders shapes, text, pre-positioned glyph runs and icons using `engine`.
     pub fn render_with_text(&mut self, list: &DisplayList, scale: f32, engine: &mut TextEngine, default_style: FontStyle) {
         self.render_inner(list, scale, |cv, cmd| match cmd {
+            DrawCommand::GlyphRun { origin, run, color } => {
+                let glyphs =
+                    engine.rasterize_glyph_run(&run.font, run.positions(*origin), scale, false);
+                blit_glyphs(cv, engine, &glyphs, (0.0, 0.0), scale, *color);
+            }
             DrawCommand::TextRun {
                 origin,
                 text,

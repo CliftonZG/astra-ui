@@ -129,6 +129,12 @@ fn measure_content(
     let raw_label = resolved.as_deref().or(node.label.as_deref()).unwrap_or("");
     use astra_widgets::WidgetKind as K;
     let kind = node.typed_kind();
+    // Bypass normal text shaping for a typeset expression. An incomplete
+    // expression uses the ordinary text path so its source stays editable.
+    #[cfg(feature = "math")]
+    if let Some(formula) = crate::math::Formula::for_node(node, raw_label) {
+        return (formula.width, formula.height);
+    }
     let display_label = match kind {
         K::Switch => split_bool_suffix(raw_label).0,
         K::Checkbox => split_checkbox_state(raw_label).0,
@@ -147,7 +153,7 @@ fn measure_content(
     );
 
     match kind {
-        K::Text => {
+        K::Text | K::Math => {
             let ls = node.modifiers.letter_spacing;
             let wrap_w = node
                 .modifiers
@@ -341,6 +347,10 @@ pub(crate) fn wrapped_height(
         .as_deref()
         .or(node.label.as_deref())
         .unwrap_or_default();
+    #[cfg(feature = "math")]
+    if let Some(formula) = crate::math::Formula::for_node(node, label) {
+        return Some(formula.height_at(width));
+    }
     let paragraph = layout_label(
         label,
         modifiers,

@@ -193,6 +193,11 @@ impl DrawCommand {
                 fill: fill.map(|c| c.scale_alpha(factor)),
                 stroke: stroke.map(|(w, c)| (w, c.scale_alpha(factor))),
             },
+            Self::GlyphRun { origin, run, color } => Self::GlyphRun {
+                origin: *origin,
+                run: run.clone(),
+                color: color.scale_alpha(factor),
+            },
             Self::TextRun {
                 origin,
                 text,

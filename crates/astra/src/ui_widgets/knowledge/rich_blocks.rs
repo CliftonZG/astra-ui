@@ -1,5 +1,5 @@
 //! GUI-side rich knowledge blocks:
-//! - Lightweight TeX math layout box preview (`parse_math_preview`, `paint_math_box`)
+//! - OxiTeX math preview for custom canvases (`parse_math_preview`, `paint_math_box`)
 //! - OCP `SyntaxHighlighter` + syntax-highlighted code block GUI (`code_block_view`)
 //! - PDF page + bidirectional `((pdf-highlight))` overlay (`PdfAnnotationOverlay`)
 //! - Spaced-Repetition Flashcard GUI with cloze reveal & SM-2 interval preview
@@ -11,82 +11,8 @@ use astra_render::Rect;
 use astra_style_layout::{Color, ThemeTokens};
 use astra_widgets::{ButtonStyle, View, ViewExt, ViewNode};
 
-// ---------------------------------------------------------------------------
-// 1. TeX Math Layout Preview
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MathBox {
-    Text(String),
-    Fraction { num: String, den: String },
-    Sqrt(String),
-    Row(Vec<MathBox>),
-}
-
-/// Converts a common TeX subset (`\frac{a}{b}`, `\sqrt{x}`, Greek symbols) into visual boxes.
-#[must_use]
-pub fn parse_math_preview(tex: &str) -> MathBox {
-    let cleaned = tex
-        .replace("\\alpha", "α")
-        .replace("\\beta", "β")
-        .replace("\\gamma", "γ")
-        .replace("\\delta", "δ")
-        .replace("\\theta", "θ")
-        .replace("\\lambda", "λ")
-        .replace("\\pi", "π")
-        .replace("\\sigma", "σ")
-        .replace("\\omega", "ω")
-        .replace("\\sum", "∑")
-        .replace("\\int", "∫")
-        .replace("\\infty", "∞")
-        .replace("\\pm", "±")
-        .replace("\\times", "×")
-        .replace("\\le", "≤")
-        .replace("\\ge", "≥")
-        .replace("\\neq", "≠");
-
-    if let Some(rest) = cleaned.trim().strip_prefix("\\frac{") {
-        if let Some((num, after_num)) = rest.split_once("}{") {
-            if let Some(den) = after_num.strip_suffix('}') {
-                return MathBox::Fraction {
-                    num: num.to_string(),
-                    den: den.to_string(),
-                };
-            }
-        }
-    }
-    if let Some(rest) = cleaned.trim().strip_prefix("\\sqrt{") {
-        if let Some(inner) = rest.strip_suffix('}') {
-            return MathBox::Sqrt(inner.to_string());
-        }
-    }
-    MathBox::Text(cleaned)
-}
-
-pub fn paint_math_box(ctx: &mut DrawCtx<'_>, mbox: &MathBox, x: f32, y: f32, theme: &ThemeTokens) {
-    match mbox {
-        MathBox::Fraction { num, den } => {
-            let w = ((num.len().max(den.len()) as f32) * 9.0 + 16.0).max(40.0);
-            ctx.text(x, y, w, 18.0, num.clone(), 14.0, theme.foreground);
-            ctx.line(x, y + 20.0, x + w, y + 20.0, 1.5, theme.foreground);
-            ctx.text(x, y + 23.0, w, 18.0, den.clone(), 14.0, theme.foreground);
-        }
-        MathBox::Sqrt(inner) => {
-            let w = (inner.len() as f32 * 9.0 + 24.0).max(48.0);
-            ctx.text(x, y + 4.0, w, 20.0, format!("√({inner})"), 15.0, theme.foreground);
-        }
-        MathBox::Text(s) => {
-            ctx.text(x, y + 4.0, 260.0, 20.0, s.clone(), 15.0, theme.foreground);
-        }
-        MathBox::Row(items) => {
-            let mut cursor_x = x;
-            for item in items {
-                paint_math_box(ctx, item, cursor_x, y, theme);
-                cursor_x += 72.0;
-            }
-        }
-    }
-}
+mod math_preview;
+pub use math_preview::{paint_math_box, parse_math_preview, MathBox};
 
 // ---------------------------------------------------------------------------
 // 2. OCP Syntax Highlighter & Code Block View

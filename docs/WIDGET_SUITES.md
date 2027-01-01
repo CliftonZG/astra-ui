@@ -34,7 +34,7 @@ astra = { path = "crates/astra", default-features = false, features = ["spreadsh
 
 ## Domain Widget Suites (Opt-In Cargo Features)
 
-Enable any of the 24 suites below (or pass `--features full` on `astra-app` when running feature-gated examples):
+Enable any of the 24 suites below. For just the [formula widget](COOKBOOK.md#16-typeset-a-latex-formula), use `features = ["math"]` with `default-features = false`. The `knowledge` suite includes it. The `astra-app` examples enable the full catalog through a development dependency.
 
 | Feature | Preview | Scope & Demo Command (`--features full --example <name>`) |
 | --- | --- | --- |
@@ -52,7 +52,8 @@ Enable any of the 24 suites below (or pass `--features full` on `astra-app` when
 | `gantt` | <img src="assets/gantt.png" width="240" alt="Gantt" /> | Dependency-linked Gantt timeline (critical path, cascade shift), milestones, capacity heatmap<br/>`demo_gantt` |
 | `telemetry` | <img src="assets/telemetry.png" width="240" alt="Telemetry" /> | Multi-channel phosphor sweep waveforms (ECG/SpO2), avionics PFD artificial horizon, radial gauges<br/>`demo_telemetry` |
 | `sci-viz` | <img src="assets/sci_finance_viz.png" width="118" alt="Sci Finance" /> <img src="assets/geo_map.png" width="118" alt="Geo Map" /> <img src="assets/blueprint_lab.png" width="118" alt="Blueprint Lab" /> | Scientific plots, finance charts, geospatial map, blueprint canvas & lab controls<br/>`demo_sci_finance_viz` · `demo_geo_map` · `demo_blueprint_lab` |
-| `knowledge` | <img src="assets/knowledge_graph.png" width="240" alt="Knowledge Graph" /> | Block editor, slash commands, Notion-style DB views, Obsidian graph, math & flashcards<br/>`demo_knowledge_graph` |
+| `knowledge` | <img src="assets/knowledge_graph.png" width="240" alt="Knowledge Graph" /> | Block editor, slash commands, Notion-style DB views, Obsidian graph, inline and display math, flashcards<br/>`demo_knowledge_graph` |
+| `math` (also in `knowledge`) | <img src="assets/oxitex.png" width="240" alt="OxiTeX editor typesetting the quadratic formula" /> | Live formula editing, inline and display styles, diagnostics, and five examples<br/>`demo_oxitex` |
 | `whiteboard` | <img src="assets/whiteboard.png" width="240" alt="Whiteboard" /> | Infinite canvas, rough shapes, freehand ink, connectors & snap guides<br/>`demo_whiteboard` |
 | `viewport-3d` | <img src="assets/viewport_3d.png" width="240" alt="Viewport 3D" /> | Optional `astra-3d` GPU viewport, orbit camera & gizmo hit-testing<br/>`demo_viewport_3d` |
 | `particles` | <img src="assets/particles_fx.png" width="240" alt="Particles FX" /> | 2D particle emitters, force fields, glow halos, shockwaves, trails & screen shake<br/>`demo_particles_fx` |

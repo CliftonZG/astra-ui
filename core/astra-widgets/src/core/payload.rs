@@ -269,6 +269,8 @@ pub enum WidgetKind {
     Spinbox,
     TabRow,
     Custom(String),
+    /// A formula measured and painted by the host's math typesetter.
+    Math,
 }
 
 impl WidgetKind {
@@ -309,6 +311,7 @@ impl WidgetKind {
             "List" => Self::List,
             "Text" => Self::Text,
             "RichText" => Self::RichText,
+            "Math" => Self::Math,
             "Icon" => Self::Icon,
             "Dot" => Self::Dot,
             "Image" => Self::Image,
@@ -375,6 +378,7 @@ impl WidgetKind {
             Self::List => "List",
             Self::Text => "Text",
             Self::RichText => "RichText",
+            Self::Math => "Math",
             Self::Icon => "Icon",
             Self::Dot => "Dot",
             Self::Image => "Image",

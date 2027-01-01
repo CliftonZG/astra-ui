@@ -49,3 +49,9 @@ Platform Adapters (astra-platform)
 For custom hosts, `AstraApp::reconcile_and_render` compares a new view with the current tree. `refresh` renders pending changes to the existing tree. `mount_and_render` explicitly replaces the tree, releasing transient focus and drag state. Compatible named text buffers and scroll positions can survive replacement.
 
 The optional AccessKit bridge queues native requests for execution on the UI thread. The desktop devtools command `get_metrics` reports the last submitted frame's elapsed time on that thread, from the start of the build or refresh through the renderer call. It does not measure GPU completion. `capture_screenshot` reads back the wgpu surface on demand. It returns an error when readback is unavailable or a requested output file cannot be created. Use a new `.png` or `.ppm` path.
+
+## Math typesetting
+
+The optional [math widget](../crates/astra/src/ui_widgets/math/mod.rs) delegates syntax to [OxiTeX](https://github.com/CliftonZG/OxiTeX) and typesetting to [OxiTeX Render](https://github.com/CliftonZG/OxiTeX-Render). Cargo fetches both at pinned Git revisions. The renderer maps the syntax tree to Formel's typed layout elements and uses STIX Two Math for font metrics. Astra shares the resulting geometry across measurement, accessibility and painting. It keeps up to 64 small layouts or diagnostics on each UI thread, keyed by source, style and size.
+
+`DrawCommand::GlyphRun` retains the typesetter's font and glyph positions, including variants used to stretch delimiters. `astra-text` rasterizes those IDs at device scale without changing the host's font selection. wgpu, Metal and the software `RgbaCanvas::render_with_text` path use the same atlas interface. The embedded 5×7 strip renderer does not support positioned glyphs. The standalone SVG exporter is disabled in Astra.

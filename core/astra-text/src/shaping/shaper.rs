@@ -128,6 +128,7 @@ pub trait GlyphRasterizer: Send + Sync {
 pub struct TextEngine {
     pub(super) fonts: [Option<LoadedFont>; PRIMARY_FONT_COUNT],
     pub(super) fallbacks: Vec<(u8, LoadedFont)>,
+    pub(super) positioned_fonts: Vec<Arc<[u8]>>,
     pub(super) mono_luts: [Option<AsciiMonoLut>; PRIMARY_FONT_COUNT],
     pub(super) scale_ctx: ScaleContext,
     pub(super) rasterizer: Option<Arc<dyn GlyphRasterizer>>,
@@ -150,6 +151,7 @@ impl TextEngine {
         Self {
             fonts,
             fallbacks,
+            positioned_fonts: Vec::new(),
             mono_luts: std::array::from_fn(|_| None),
             scale_ctx: ScaleContext::new(),
             rasterizer: None,
@@ -167,6 +169,7 @@ impl TextEngine {
         Self {
             fonts: std::array::from_fn(|_| None),
             fallbacks: Vec::new(),
+            positioned_fonts: Vec::new(),
             mono_luts: std::array::from_fn(|_| None),
             scale_ctx: ScaleContext::new(),
             rasterizer: None,

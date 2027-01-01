@@ -117,9 +117,9 @@ pub(crate) fn push_rich_text_run(
             );
         }
         let text_x = cursor_x + pill_pad;
-        push_shaped_line(
+        push_glyphs(
             out,
-            &shaped,
+            &shaped.glyphs,
             (text_x, params.origin.1),
             scale_alpha(seg.color, params.opacity),
             surface,

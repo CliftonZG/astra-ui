@@ -278,7 +278,8 @@ fn to_embedded_op(cmd: &DrawCommand) -> Option<EmbeddedOp<'_>> {
             region: rect_to_display_region(*rect),
             color: to_rgb(*color),
         }),
-        DrawCommand::GradientTextRun { .. }
+        DrawCommand::GlyphRun { .. }
+        | DrawCommand::GradientTextRun { .. }
         | DrawCommand::RotatedTextRun { .. }
         | DrawCommand::Ripple { .. }
         | DrawCommand::Line { .. }

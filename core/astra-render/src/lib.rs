@@ -31,6 +31,7 @@ pub mod fx;
 pub mod retained;
 pub mod tree_sys;
 
+pub use core::glyph_run::{Glyph, GlyphRun};
 pub use core::scale::PixelScale;
 pub use core::{backend, display_list, geometry, image_source, rich_text, transform, video_source};
 pub use image_source::{allocate_image_id, submit_rgba_image, take_pending_rgba_images, PendingRgbaImage};

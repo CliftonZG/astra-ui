@@ -8,6 +8,7 @@ license = "MIT OR Apache-2.0"
 [features]
 default = []
 full = ["astra/full"]
+math = ["astra/math"]
 accesskit = ["dep:accesskit", "dep:accesskit_winit"]
 
 [dependencies]

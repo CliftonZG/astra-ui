@@ -36,6 +36,8 @@ pub use runtime::{events, hit_test, host, reactive_bind, resources};
 pub mod recording;
 pub mod testing;
 pub use text::{text_input, text_layout};
+#[cfg(feature = "math")]
+pub use ui_widgets::math;
 pub use ui_widgets::{rich_text, rich_widgets, text_area, ui};
 
 pub use astra_animation as animation;

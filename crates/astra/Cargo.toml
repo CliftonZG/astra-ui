@@ -36,7 +36,8 @@ full = [
 classics = []
 whiteboard = []
 porting = ["classics"]
-knowledge = []
+knowledge = ["math"]
+math = ["dep:oxitex-render"]
 ai-chat = []
 particles = []
 creative-studio = []
@@ -70,6 +71,7 @@ astra-render = { path = "../../core/astra-render" }
 astra-platform = { path = "../../core/astra-platform" }
 astra-text = { path = "../../core/astra-text" }
 astra-widgets = { path = "../../core/astra-widgets" }
+oxitex-render = { git = "https://github.com/CliftonZG/OxiTeX-Render.git", rev = "fb2836b50ea3b660b1b34d923729496c8d92d627", default-features = false, optional = true }
 
 [dev-dependencies]
 serde_json = "1"

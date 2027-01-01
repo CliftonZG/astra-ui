@@ -146,6 +146,11 @@ pub(super) fn paint_text_node(ctx: TextNodePaintCtx<'_>, dl: &mut DisplayList) {
         TextAlign::Start
     };
     let align = resolve_text_align_for_dir(node.modifiers.text_align, fallback_align, is_rtl);
+    #[cfg(feature = "math")]
+    if let Some(formula) = crate::math::Formula::for_node(node, label) {
+        crate::math::paint_in(dl, &formula, inner, align, text_col);
+        return;
+    }
     let paragraph = layout_label(
         label,
         &node.modifiers,

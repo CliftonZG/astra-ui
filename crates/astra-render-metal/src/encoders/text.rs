@@ -62,7 +62,7 @@ pub fn push_metal_glyph_quad_rotated(
     });
 }
 
-/// Shapes and batches all `TextRun`, `StyledTextRun`, `AlignedTextRun`, and `Icon` commands in `list`.
+/// Batches text, pre-positioned glyph runs and icons in `list`.
 ///
 /// Automatically retries once if the glyph atlas recycles (`atlas_epoch` advances) mid-frame.
 pub fn build_scissored_text_batches(
@@ -145,6 +145,23 @@ fn build_scissored_text_batches_once(
             DrawCommand::PopClip => {
                 flush(&clips, &mut current, &mut batches);
                 clips.pop();
+            }
+            DrawCommand::GlyphRun { origin, run, color } => {
+                use crate::encoders::frame::unified::{is_light_on_dark, push_glyphs};
+                if clips
+                    .active_scissor(dpi, drawable_size.0, drawable_size.1)
+                    .is_none()
+                {
+                    continue;
+                }
+                let glyphs = text_engine.rasterize_glyph_run(
+                    &run.font,
+                    run.positions(*origin),
+                    dpi,
+                    is_light_on_dark(*color),
+                );
+                let tint = color_to_linear(*color, opacity);
+                push_glyphs(&mut current, &glyphs, (0.0, 0.0), tint, viewport, dpi);
             }
             DrawCommand::TextRun {
                 origin,

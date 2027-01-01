@@ -339,6 +339,13 @@ pub enum DrawCommand {
         blend_mode: BlendMode,
     },
     PopLayer,
+    /// A pre-positioned run in the typesetter's own font. Render glyph IDs directly;
+    /// re-shaping the source would lose mathematical variants and script positions.
+    GlyphRun {
+        origin: (f32, f32),
+        run: crate::GlyphRun,
+        color: ColorRgba,
+    },
 }
 
 /// Recorded sequence of [`DrawCommand`]s for a node or composed frame.

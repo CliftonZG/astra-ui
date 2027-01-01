@@ -94,7 +94,7 @@ pub fn detect_active_trigger(
     })
 }
 
-/// Parses inline hybrid rich-text spans (`**bold**`, `*italic*`, `` `code` ``, `$math$`,
+/// Parses inline hybrid rich-text spans (`**bold**`, `*italic*`, `` `code` ``, `$math$`, `\(math\)`,
 /// `[[Page]]`, `((12))`, `#tag`, `@mention`).
 #[must_use]
 pub fn parse_inline_spans(input: &str) -> Vec<InlineSpan> {
@@ -116,6 +116,10 @@ pub fn parse_inline_spans(input: &str) -> Vec<InlineSpan> {
 
     while i < bytes.len() {
         let rest = &input[i..];
+        if rest.starts_with(r"\$") || rest.starts_with(r"\\") {
+            i += 2;
+            continue;
+        }
         if let Some((span, next_i)) = try_delim(rest, i, "[[", "]]", |s| {
             InlineMark::PageLink(s.to_string())
         })
@@ -132,7 +136,7 @@ pub fn parse_inline_spans(input: &str) -> Vec<InlineSpan> {
             })
         })
         .or_else(|| try_delim(rest, i, "`", "`", |_| InlineMark::Code))
-        .or_else(|| try_delim(rest, i, "$", "$", |_| InlineMark::InlineMath))
+        .or_else(|| try_math(rest, i))
         .or_else(|| try_delim(rest, i, "*", "*", |_| InlineMark::Italic))
         {
             flush_plain(&mut spans, plain_start, i);
@@ -177,6 +181,40 @@ pub fn parse_inline_spans(input: &str) -> Vec<InlineSpan> {
     }
     flush_plain(&mut spans, plain_start, bytes.len());
     spans
+}
+
+fn try_math(rest: &str, base: usize) -> Option<(InlineSpan, usize)> {
+    use crate::math::oxitex::{Lexer, TokenKind};
+
+    let (open, close) = [("$$", "$$"), ("$", "$"), (r"\(", r"\)"), (r"\[", r"\]")]
+        .into_iter()
+        .find(|(open, _)| rest.starts_with(open))?;
+    let body = &rest[open.len()..];
+    // The lexer treats escaped dollars, comments and verbatim text as whole
+    // tokens. A dollar inside a text group may start another math subtree.
+    let mut depth = 0_usize;
+    for token in Lexer::new(body) {
+        let end = token.span().start;
+        if depth == 0 && body[end..].starts_with(close) {
+            if end == 0 {
+                return None;
+            }
+            let raw_end = base + open.len() + end + close.len();
+            let span = InlineSpan {
+                text: body[..end].to_owned(),
+                mark: InlineMark::InlineMath,
+                raw_start: base,
+                raw_end,
+            };
+            return Some((span, raw_end));
+        }
+        match token.kind {
+            TokenKind::Char('{') => depth += 1,
+            TokenKind::Char('}') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn try_delim<F: FnOnce(&str) -> InlineMark>(
