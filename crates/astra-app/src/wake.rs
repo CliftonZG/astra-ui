@@ -43,6 +43,19 @@ pub(crate) fn set_frame_time(secs: f32) {
     FRAME_TIME.with(|t| t.set(secs));
 }
 
+/// Set the value [`frame_time`] returns, for headless tests that drive time-based animation.
+///
+/// The managed app overwrites the clock from the real elapsed time before each `run_app`
+/// build, so outside `run_app` (in a `TestScene` or a unit test) the clock is frozen at `0.0`
+/// with no way to move it. This lets a test stamp "now", advance it, and re-render so a view
+/// built on [`frame_time`] animates deterministically. `#[doc(hidden)]` and named `_for_test`
+/// because it has no use in a running app; it is always compiled so tests in dependent crates
+/// (which cannot see this crate's `cfg(test)` items) can call it across the crate boundary.
+#[doc(hidden)]
+pub fn set_frame_time_for_test(secs: f32) {
+    set_frame_time(secs);
+}
+
 pub(crate) fn take_want_frame() -> bool {
     WANT_FRAME.with(|f| f.replace(false))
 }

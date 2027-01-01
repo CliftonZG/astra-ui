@@ -29,7 +29,10 @@ pub use windows::{WindowEntry, WindowManager};
 pub use platform::a11y;
 pub mod host;
 mod wake;
-pub use wake::{cursor_pos, frame_time, request_animation_frame, set_app_theme, wake, window_size};
+pub use wake::{
+    cursor_pos, frame_time, request_animation_frame, set_app_theme, set_frame_time_for_test, wake,
+    window_size,
+};
 /// Font slots for [`AppConfig::font`].
 pub use astra_text::FontStyle;
 
