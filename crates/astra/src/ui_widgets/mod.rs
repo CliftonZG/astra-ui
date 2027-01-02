@@ -55,6 +55,7 @@ pub mod osk;
 pub mod overlay_hud;
 pub mod paper_editorial;
 pub mod patterns;
+pub mod platform_widgets;
 #[cfg(feature = "porting")]
 pub mod porting;
 pub mod retro_hud;
